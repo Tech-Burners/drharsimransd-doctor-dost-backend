@@ -16,6 +16,7 @@ import { runWithContext } from './shared/requestContext';
 import { startOutboxWorker } from './app/modules/outbox/outbox.worker';
 import { startCallWorkers } from './app/modules/call/call.worker';
 import { startPrescriptionWorkers } from './app/modules/prescription/prescription.worker';
+import { startPresenceWorkers } from './app/modules/presence/presence.worker';
 
 initSentry('worker');
 
@@ -26,6 +27,7 @@ const startWorkers = async (): Promise<Worker[]> => [
   await startOutboxWorker(),
   ...(await startCallWorkers()),
   ...(await startPrescriptionWorkers()),
+  ...(await startPresenceWorkers()),
 ];
 
 const shutdown = async (signal: string, code = 0) => {

@@ -1,0 +1,303 @@
+// Doctor self-service and public list (Phase 8). Ownership always resolves the Doctor by the
+// authenticated user id — never from the body, query or path.
+import httpStatus from 'http-status';
+import { Types } from 'mongoose';
+import AppError from '../../error/AppError';
+import { Doctor } from './doctor.model';
+import { DOCTOR_APPROVAL_STATUS } from './doctor.constants';
+import { assertDoctorMayGoOnline } from './doctor.gate';
+import { presenceService } from '../presence/presence.service';
+import { SettingChangeLog } from '../settingChangeLog/settingChangeLog.model';
+import { SETTING_CHANGE_ENTITY_TYPE } from '../settingChangeLog/settingChangeLog.constants';
+import { WITHDRAWAL_DESTINATION_TYPE } from '../withdrawalRequest/withdrawalRequest.constants';
+
+type Actor = { userId: string; role: string };
+
+type PopulatedUser = { name?: string; profileImage?: string } | null;
+
+const doctorOf = async (actor: Actor) => {
+  const doctor = await Doctor.findOne({ userId: actor.userId });
+  if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor profile not found');
+  return doctor;
+};
+
+export type UpdateRatesInput = {
+  consultationRateDayPaise: number;
+  consultationRateNightPaise: number;
+};
+
+/**
+ * Update the doctor's day/night rates. Snapshots on existing Calls are never touched.
+ * Appends SettingChangeLog rows only for fields whose value actually changes.
+ */
+const updateRates = async (actor: Actor, input: UpdateRatesInput) => {
+  const doctor = await doctorOf(actor);
+
+  const changes: Array<{ field: string; oldValue: number | null; newValue: number }> = [];
+  if (doctor.consultationRateDayPaise !== input.consultationRateDayPaise) {
+    changes.push({
+      field: 'consultationRateDayPaise',
+      oldValue: doctor.consultationRateDayPaise,
+      newValue: input.consultationRateDayPaise,
+    });
+  }
+  if (doctor.consultationRateNightPaise !== input.consultationRateNightPaise) {
+    changes.push({
+      field: 'consultationRateNightPaise',
+      oldValue: doctor.consultationRateNightPaise,
+      newValue: input.consultationRateNightPaise,
+    });
+  }
+
+  doctor.consultationRateDayPaise = input.consultationRateDayPaise;
+  doctor.consultationRateNightPaise = input.consultationRateNightPaise;
+  doctor.rateUpdatedAt = new Date();
+  await doctor.save();
+
+  if (changes.length > 0) {
+    await SettingChangeLog.insertMany(
+      changes.map((c) => ({
+        entityType: SETTING_CHANGE_ENTITY_TYPE.DOCTOR,
+        entityId: doctor._id,
+        field: c.field,
+        oldValue: c.oldValue,
+        newValue: c.newValue,
+        changedBy: doctor.userId,
+      })),
+    );
+  }
+
+  return {
+    consultationRateDayPaise: doctor.consultationRateDayPaise,
+    consultationRateNightPaise: doctor.consultationRateNightPaise,
+    rateUpdatedAt: doctor.rateUpdatedAt,
+  };
+};
+
+export type UpdateProfileInput = {
+  bio?: string;
+  qualification?: string;
+  specialty?: string | null;
+  registrationNumber?: string;
+  medicalCouncil?: string;
+  experienceYears?: number;
+  languagesSpoken?: string[];
+  conditionsTreated?: string[];
+  isAvailableForUrgentCalls?: boolean;
+  preferredPayout?: 'bank' | 'upi' | null;
+  bankAccountName?: string | null;
+  bankAccountNumber?: string | null;
+  bankName?: string | null;
+  bankIfsc?: string | null;
+  upiId?: string | null;
+};
+
+const maskAccount = (v: string | null | undefined) =>
+  v ? `${'*'.repeat(Math.max(v.length - 4, 0))}${v.slice(-4)}` : v ?? null;
+
+const emptyToNull = (v: string | null | undefined) => {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  const t = v.trim();
+  return t === '' ? null : t;
+};
+
+/** Own-profile view: never pan; bank account number masked (same idea as withdrawal snapshots). */
+const toOwnProfileView = (doctor: InstanceType<typeof Doctor>) => ({
+  bio: doctor.bio,
+  qualification: doctor.qualification,
+  specialty: doctor.specialty,
+  registrationNumber: doctor.registrationNumber,
+  medicalCouncil: doctor.medicalCouncil,
+  experienceYears: doctor.experienceYears,
+  languagesSpoken: doctor.languagesSpoken,
+  conditionsTreated: doctor.conditionsTreated,
+  isAvailableForUrgentCalls: doctor.isAvailableForUrgentCalls,
+  preferredPayout: doctor.preferredPayout,
+  bankAccountName: doctor.bankAccountName,
+  bankAccountNumber: maskAccount(doctor.bankAccountNumber),
+  bankName: doctor.bankName,
+  bankIfsc: doctor.bankIfsc,
+  upiId: doctor.upiId,
+  // Read-only media refs (updated only via legacy complete-doctor-profile upload).
+  certificatePath: doctor.certificatePath,
+  signaturePath: doctor.signaturePath,
+});
+
+/**
+ * Partial profile update for the authenticated doctor. Does not touch rates, approval,
+ * presence, commission, payoutMode, ratings, pan, or media paths.
+ */
+const updateProfile = async (actor: Actor, input: UpdateProfileInput) => {
+  const doctor = await doctorOf(actor);
+
+  if (input.bio !== undefined) doctor.bio = input.bio;
+  if (input.qualification !== undefined) doctor.qualification = input.qualification;
+  if (input.specialty !== undefined) doctor.specialty = input.specialty as typeof doctor.specialty;
+  if (input.registrationNumber !== undefined) doctor.registrationNumber = input.registrationNumber;
+  if (input.medicalCouncil !== undefined) doctor.medicalCouncil = input.medicalCouncil;
+  if (input.experienceYears !== undefined) doctor.experienceYears = input.experienceYears;
+  if (input.languagesSpoken !== undefined) doctor.languagesSpoken = input.languagesSpoken;
+  if (input.conditionsTreated !== undefined) doctor.conditionsTreated = input.conditionsTreated;
+  if (input.isAvailableForUrgentCalls !== undefined) {
+    doctor.isAvailableForUrgentCalls = input.isAvailableForUrgentCalls;
+  }
+  if (input.preferredPayout !== undefined) doctor.preferredPayout = input.preferredPayout;
+
+  const bankAccountName = emptyToNull(input.bankAccountName);
+  if (bankAccountName !== undefined) doctor.bankAccountName = bankAccountName;
+  const bankAccountNumber = emptyToNull(input.bankAccountNumber);
+  if (bankAccountNumber !== undefined) doctor.bankAccountNumber = bankAccountNumber;
+  const bankName = emptyToNull(input.bankName);
+  if (bankName !== undefined) doctor.bankName = bankName;
+  const bankIfsc = emptyToNull(input.bankIfsc);
+  if (bankIfsc !== undefined) doctor.bankIfsc = bankIfsc;
+  const upiId = emptyToNull(input.upiId);
+  if (upiId !== undefined) doctor.upiId = upiId;
+
+  await doctor.save();
+  return toOwnProfileView(doctor);
+};
+
+/** Same rules withdrawal uses: preferredPayout bank|upi with the matching destination fields. */
+const assertPayoutDestinationReady = (doctor: InstanceType<typeof Doctor>) => {
+  if (doctor.preferredPayout === WITHDRAWAL_DESTINATION_TYPE.BANK) {
+    if (!doctor.bankAccountName || !doctor.bankAccountNumber || !doctor.bankIfsc) {
+      throw new AppError(
+        httpStatus.UNPROCESSABLE_ENTITY,
+        'Add your bank account name, number and IFSC to your profile first',
+      );
+    }
+    return;
+  }
+  if (doctor.preferredPayout === WITHDRAWAL_DESTINATION_TYPE.UPI) {
+    if (!doctor.upiId) {
+      throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Add your UPI id to your profile first');
+    }
+    return;
+  }
+  throw new AppError(
+    httpStatus.UNPROCESSABLE_ENTITY,
+    'Choose bank transfer or UPI and add the details to your profile first',
+  );
+};
+
+/**
+ * Go online / offline via presenceService (Redis truth + Mongo cache). Online requires
+ * phone gate, both rates, and a payout destination — checked before any presence write.
+ */
+const setAvailability = async (actor: Actor, input: { isOnline: boolean }) => {
+  const doctor = await doctorOf(actor);
+  const doctorId = String(doctor._id);
+
+  if (input.isOnline) {
+    await assertDoctorMayGoOnline({ userId: actor.userId });
+
+    if (doctor.consultationRateDayPaise == null || doctor.consultationRateNightPaise == null) {
+      throw new AppError(
+        httpStatus.UNPROCESSABLE_ENTITY,
+        'Set both day and night consultation rates before going online',
+      );
+    }
+    assertPayoutDestinationReady(doctor);
+
+    const onlineId = await presenceService.goOnline(actor.userId);
+    if (!onlineId) {
+      // Gate already checked phone; a null here means account/role state rejected by presence.
+      throw new AppError(httpStatus.FORBIDDEN, 'Unable to go online right now');
+    }
+  } else {
+    await presenceService.goOffline(doctorId);
+  }
+
+  return { isOnline: await presenceService.isOnline(doctorId) };
+};
+
+/** Patient-facing public card. No PAN, bank, UPI, commission, approval internals, or user PII. */
+const toPublicDoctorView = (doctor: InstanceType<typeof Doctor> | Record<string, unknown>) => {
+  const row = doctor as InstanceType<typeof Doctor> & { userId?: PopulatedUser | Types.ObjectId };
+  const user = row.userId && typeof row.userId === 'object' && !(row.userId instanceof Types.ObjectId)
+    ? (row.userId as PopulatedUser)
+    : null;
+
+  return {
+    id: String(row._id),
+    name: user?.name ?? '',
+    profileImage: user?.profileImage ?? '',
+    bio: row.bio,
+    qualification: row.qualification,
+    specialty: row.specialty,
+    registrationNumber: row.registrationNumber,
+    medicalCouncil: row.medicalCouncil,
+    experienceYears: row.experienceYears,
+    languagesSpoken: row.languagesSpoken,
+    conditionsTreated: row.conditionsTreated,
+    isAvailableForUrgentCalls: row.isAvailableForUrgentCalls,
+    consultationRateDayPaise: row.consultationRateDayPaise,
+    consultationRateNightPaise: row.consultationRateNightPaise,
+    isOnline: row.isOnline,
+    ratingAvg: row.ratingAvg,
+    ratingCount: row.ratingCount,
+  };
+};
+
+export type ListPublicInput = {
+  specialty?: string;
+  online?: 'true' | 'false';
+  page: number;
+  limit: number;
+};
+
+/**
+ * Approved, non-deleted doctors for patients. Soft-delete plugin excludes deleted rows.
+ * Filters: specialty, online (Mongo isOnline cache). Sort: ratingAvg desc (plan).
+ */
+const listPublic = async (input: ListPublicInput) => {
+  const page = input.page;
+  const limit = input.limit;
+  const filter: Record<string, unknown> = {
+    approvalStatus: DOCTOR_APPROVAL_STATUS.APPROVED,
+  };
+  if (input.specialty !== undefined) filter.specialty = input.specialty;
+  if (input.online !== undefined) filter.isOnline = input.online === 'true';
+
+  const [total, rows] = await Promise.all([
+    Doctor.countDocuments(filter),
+    Doctor.find(filter)
+      .sort({ ratingAvg: -1, _id: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .populate('userId', 'name profileImage')
+      .lean(),
+  ]);
+
+  return {
+    rows: rows.map((r) => toPublicDoctorView(r as InstanceType<typeof Doctor>)),
+    meta: { page, limit, total, totalPage: Math.max(1, Math.ceil(total / limit)) },
+  };
+};
+
+/** Public detail. Missing, unapproved, or soft-deleted → 404 (same shape; no existence leak). */
+const getPublicById = async (doctorId: string) => {
+  if (!Types.ObjectId.isValid(doctorId)) {
+    throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
+  }
+
+  const doctor = await Doctor.findOne({
+    _id: doctorId,
+    approvalStatus: DOCTOR_APPROVAL_STATUS.APPROVED,
+  })
+    .populate('userId', 'name profileImage')
+    .lean();
+
+  if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
+  return toPublicDoctorView(doctor as InstanceType<typeof Doctor>);
+};
+
+export const doctorService = {
+  updateRates,
+  updateProfile,
+  setAvailability,
+  listPublic,
+  getPublicById,
+};

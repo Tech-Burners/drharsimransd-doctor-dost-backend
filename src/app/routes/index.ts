@@ -11,6 +11,7 @@ import { recoveryRoutes } from "../modules/doctorEarning/recovery.route";
 import { callRoutes } from "../modules/call/call.route";
 import { prescriptionCallRoutes, prescriptionRoutes } from "../modules/prescription/prescription.route";
 import { adminWithdrawalRoutes, doctorFinanceRoutes } from "../modules/withdrawalRequest/withdrawal.route";
+import { doctorPublicRoutes, doctorSelfRoutes } from "../modules/doctor/doctor.route";
 
 const router = Router();
 
@@ -67,6 +68,14 @@ const moduleRoutes = [
   {
     path: "/doctor",
     route: doctorFinanceRoutes
+  },
+  {
+    path: "/doctor",
+    route: doctorSelfRoutes
+  },
+  {
+    path: "/doctors",
+    route: doctorPublicRoutes
   },
   {
     path: "/admin/withdrawals",

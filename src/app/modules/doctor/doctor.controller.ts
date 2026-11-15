@@ -1,0 +1,77 @@
+import { Request, Response } from 'express';
+import httpStatus from 'http-status';
+import catchAsync from '../../utils/catchAsync';
+import sendResponse from '../../utils/sendResponse';
+import { doctorService } from './doctor.service';
+
+const actorOf = (req: Request) => ({
+  userId: req.user.userId as string,
+  role: req.user.role as string,
+});
+
+const updateRates = catchAsync(async (req: Request, res: Response) => {
+  const data = await doctorService.updateRates(actorOf(req), {
+    consultationRateDayPaise: req.body.consultationRateDayPaise,
+    consultationRateNightPaise: req.body.consultationRateNightPaise,
+  });
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Rates updated successfully',
+    data,
+  });
+});
+
+const updateProfile = catchAsync(async (req: Request, res: Response) => {
+  const data = await doctorService.updateProfile(actorOf(req), req.body);
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Profile updated successfully',
+    data,
+  });
+});
+
+const setAvailability = catchAsync(async (req: Request, res: Response) => {
+  const data = await doctorService.setAvailability(actorOf(req), { isOnline: req.body.isOnline });
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: data.isOnline ? 'You are now online' : 'You are now offline',
+    data,
+  });
+});
+
+const listPublic = catchAsync(async (req: Request, res: Response) => {
+  const { rows, meta } = await doctorService.listPublic({
+    specialty: req.query.specialty as string | undefined,
+    online: req.query.online as 'true' | 'false' | undefined,
+    page: Number(req.query.page) || 1,
+    limit: Number(req.query.limit) || 20,
+  });
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Doctors retrieved successfully',
+    data: rows,
+    meta,
+  });
+});
+
+const getPublicById = catchAsync(async (req: Request, res: Response) => {
+  const data = await doctorService.getPublicById(req.params.id);
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Doctor retrieved successfully',
+    data,
+  });
+});
+
+export const doctorController = {
+  updateRates,
+  updateProfile,
+  setAvailability,
+  listPublic,
+  getPublicById,
+};

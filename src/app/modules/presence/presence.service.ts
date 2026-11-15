@@ -11,6 +11,7 @@
 // reconciles it with the keys. Redis is the source of truth.
 import config from '../../config';
 import { withStore } from '../../../shared/rateLimit';
+import { logger } from '../../../shared/logger';
 import { Doctor } from '../doctor/doctor.model';
 import { User } from '../user/user.model';
 
@@ -60,4 +61,48 @@ const goOffline = async (doctorId: string): Promise<void> => {
   await cacheIsOnline(doctorId, false);
 };
 
-export const presenceService = { heartbeat, isOnline, goOnline, goOffline, mayBeOnline, clear };
+export interface PresenceSweepStats {
+  checked: number;
+  cleared: number;
+  errors: number;
+}
+
+/**
+ * Phase 8: reconcile Mongo `Doctor.isOnline` with Redis. Worker-only.
+ * For every doctor whose cache says online, if the Redis key is gone, clear the cache and
+ * stamp `lastOnlineAt`. Doctors already offline are not queried. Live keys are left alone.
+ * Does not touch Redis keys, heartbeats, or call-start rules.
+ */
+export const runPresenceSweep = async (): Promise<PresenceSweepStats> => {
+  const stats: PresenceSweepStats = { checked: 0, cleared: 0, errors: 0 };
+  const online = await Doctor.find({ isOnline: true }).select('_id').lean();
+
+  for (const row of online) {
+    stats.checked += 1;
+    const doctorId = String(row._id);
+    try {
+      if (await isOnline(doctorId)) continue;
+
+      const result = await Doctor.updateOne(
+        { _id: row._id, isOnline: true },
+        { $set: { isOnline: false, lastOnlineAt: new Date() } },
+      );
+      if (result.modifiedCount > 0) stats.cleared += 1;
+    } catch (err) {
+      stats.errors += 1;
+      logger.error({ err, doctorId }, 'presence sweep: could not clear stale online cache');
+    }
+  }
+
+  return stats;
+};
+
+export const presenceService = {
+  heartbeat,
+  isOnline,
+  goOnline,
+  goOffline,
+  mayBeOnline,
+  clear,
+  runPresenceSweep,
+};

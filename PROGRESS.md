@@ -10,16 +10,60 @@ Preflight before Phase 8: `docs/PHASE8_PREFLIGHT.md`. Decisions index: `docs/TEC
 
 **Wave 1 (A, B, C, D, F, L2):** package `doctordost-backend`; dead deps removed; typo/export
 renames; config/logger ownership; legacy setting/contactUs/user polish.  
-**Committed locally** in `0c76971` (message says wave 1; that commit also contains Phase 7).  
-`main` is **ahead of `origin/main` by 1** — not pushed as of the 2026-11-15 preflight.
+**Committed locally** in `0c76971` (message says wave 1; that commit also contains Phase 7).
 
 **Wave 2 (L3-1/2/3, E1, E2):** refund/withdrawal/recovery controllers extracted (services
 untouched); Socket.IO moved to `src/socket/` with Frafol debris cleaned. E3 and J not done.  
-**Still uncommitted** (working tree) as of the 2026-11-15 preflight.
+**Committed locally** in `090d7c8` (app) + `9159afe` (docs).
 
-Verified when Wave 2 was finished (per implementation log): `npm run build`; `test:unit` (73);
-`refund`+`withdrawal` ints (81); `call.int.test.ts` (57, includes presence). Preflight did not
-re-run that suite.
+`main` is **ahead of `origin/main` by 3** — not pushed.
+
+## Phase 8 — Doctors, verification, ratings (IN PROGRESS)
+
+Preflight: `docs/PHASE8_PREFLIGHT.md`. Order: presence sweep → doctor HTTP → verification →
+SettingChangeLog → ratings (schema defaults + admin-only hide; policy unconfirmed).
+
+**Task 8.1 — Presence sweep: DONE (uncommitted).** Worker-only BullMQ job every
+`PRESENCE_SWEEP_SECONDS` (default 60): doctors with `isOnline: true` whose Redis key is gone
+get `isOnline: false` and `lastOnlineAt` stamped. Live keys and already-offline doctors are
+left alone. Heartbeat / goOnline / goOffline / socket / call-start untouched.
+
+Verified: `npm run build`; `presence.sweep.int.test.ts` (3); `call.int.test.ts` filtered
+`doctor presence` (7).
+
+**Task 8.2a + 8.2b — Doctor HTTP scaffold + rates: DONE (uncommitted).** Module slice under
+`doctor/`; `PUT /api/v1/doctor/rates` (doctor role, actor-owned Doctor only, integer paise,
+strict body); `rateUpdatedAt`; append-only `SettingChangeLog` for changed fields only; dual
+mount at `/doctor` alongside finance routes.
+
+Verified: `npm run build`; `doctor.rates.int.test.ts` (8); `withdrawal.int.test.ts` filtered
+`GET /doctor/earnings` (5).
+
+**Task 8.2c — Doctor profile: DONE (uncommitted).** `PUT /api/v1/doctor/profile` partial
+update; strict whitelist (bio, specialty, qualification, registration, languages, payout
+destination fields, urgent flag); rejects system fields; response masks bank account and
+omits pan; legacy `completeDoctorProfile` untouched.
+
+Verified: `npm run build`; `doctor.profile.int.test.ts` + `doctor.rates.int.test.ts` (15).
+
+**Task 8.2d — Doctor availability: DONE (uncommitted).** `PUT /api/v1/doctor/availability`
+with `{ isOnline: boolean }` (strict). Doctor resolved from `actor.userId` only. Online path:
+`assertDoctorMayGoOnline` → both day/night rates set → payout destination ready →
+`presenceService.goOnline`. Offline path: `presenceService.goOffline`. Failed prerequisites
+write neither Redis nor Mongo. Heartbeat / sweep / socket / call-start unchanged. `doctor.gate`
+untouched.
+
+Verified: `npm run build`; `doctor.availability.int.test.ts` + `doctor.profile.int.test.ts` +
+`presence.sweep.int.test.ts` (18); `call.int.test.ts` filtered `doctor presence` (7).
+
+**Task 8.2e — Public doctor list & detail: DONE (uncommitted).** `GET /api/v1/doctors` and
+`GET /api/v1/doctors/:id` (public, no auth). Approved + non-deleted only; filters `specialty`
+and `online` (Mongo `isOnline` cache); fixed sort `ratingAvg` desc; pagination `page`/`limit`
+(max 50). Public card: name/profileImage + professional/rate/rating/online fields. Never PAN,
+bank, UPI, commission, approval, email, phone. No new indexes (existing
+`approvalStatus`+`ratingAvg` / `isOnline` indexes used). Self-service PUTs unchanged.
+
+Verified: `npm run build`; full `src/app/modules/doctor/` — **32** tests.
 
 ## Done
 
@@ -50,6 +94,11 @@ re-run that suite.
   Several client confirmations and real-service checks are still pending (see below).
 - **Phase 7 - Prescriptions, earnings, withdrawals.** Implemented. **Committed locally in
   `0c76971`** (same commit as architecture Wave 1; not yet on origin). See "Phase 7 notes".
+- **Phase 8 Task 8.1 - Presence sweep.** Implemented, uncommitted. See section above.
+- **Phase 8 Task 8.2a/b - Doctor scaffold + rates.** Implemented, uncommitted. See section above.
+- **Phase 8 Task 8.2c - Doctor profile.** Implemented, uncommitted. See section above.
+- **Phase 8 Task 8.2d - Doctor availability.** Implemented, uncommitted. See section above.
+- **Phase 8 Task 8.2e - Public doctor list & detail.** Implemented, uncommitted. See section above.
 
 ### Git history (`main`)
 

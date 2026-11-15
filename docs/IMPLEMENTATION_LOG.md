@@ -157,3 +157,139 @@ Authorized: **L3-1, L3-2, L3-3, E1, E2**. Deferred: **E3**. Out of scope: **J**.
 - E3 — optional `emitNotification` file split  
 - J — S3 profile uploads  
 - L1 / L4
+
+---
+
+## Phase 8 — Task 8.1 Presence sweep (completed, uncommitted)
+
+Authorized: **Task 8.1 only**. Next (not started): doctor HTTP, verification, SettingChangeLog, ratings.
+
+| Item | Detail |
+|---|---|
+| Added | `runPresenceSweep` in `presence.service.ts` |
+| Created | `presence.worker.ts` (`presence-sweep` queue, `upsertJobScheduler` every `presence_sweep_seconds`) |
+| Edited | `src/worker.ts` — registers `startPresenceWorkers()` |
+| Tests | `presence.sweep.int.test.ts` (stale clear + stamp, live key untouched, offline not updated) |
+| Untouched | `heartbeat` / `goOnline` / `goOffline` / socket handlers / call-start / billing |
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `presence.sweep.int.test.ts` | Pass — **3** tests |
+| `call.int.test.ts` `-t "doctor presence"` | Pass — **7** tests |
+
+### Not in this task
+
+Doctor availability/rates/profile HTTP, verification HTTP, SettingChangeLog writes, ratings, Phase 9.
+
+---
+
+## Phase 8 — Task 8.2a + 8.2b Doctor scaffold + rates (completed, uncommitted)
+
+Authorized: **8.2a + 8.2b only**. SettingChangeLog for rate changes included here (not deferred).  
+Next (not started): **8.2c** profile, **8.2d** availability, **8.2e** public list/detail.
+
+| Item | Detail |
+|---|---|
+| Created | `doctor.service.ts`, `doctor.controller.ts`, `doctor.validation.ts`, `doctor.route.ts` (`doctorSelfRoutes`) |
+| Edited | `src/app/routes/index.ts` — second `/doctor` mount for `doctorSelfRoutes` (finance mount unchanged) |
+| Endpoint | `PUT /api/v1/doctor/rates` — auth + DOCTOR, Zod `.strict()`, integer paise, `rateUpdatedAt`, SettingChangeLog per changed field |
+| Tests | `doctor.rates.int.test.ts` |
+| Untouched | `doctor.gate`, presence, call/wallet/refund/payment/billing, Task 8.1 |
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `doctor.rates.int.test.ts` | Pass — **8** tests |
+| `withdrawal.int.test.ts` `-t "GET /doctor/earnings"` | Pass — **5** tests |
+
+### Not in this task
+
+Profile, availability, `GET /doctors`, verification, ratings, Phase 9.
+
+---
+
+## Phase 8 — Task 8.2c Doctor profile (completed, uncommitted)
+
+Authorized: **8.2c only**. Next: **8.2d** availability, then **8.2e** public list/detail.
+
+| Item | Detail |
+|---|---|
+| Endpoint | `PUT /api/v1/doctor/profile` |
+| Allowed | bio, qualification, specialty, registrationNumber, medicalCouncil, experienceYears, languagesSpoken, conditionsTreated, isAvailableForUrgentCalls, preferredPayout, bank*, upiId |
+| Rejected | approvalStatus, ratings, commissionPercent, payoutMode, isOnline, rates, pan, media paths, unknown keys |
+| Response | Own profile view; bank account masked; pan never returned |
+| Untouched | rates / SettingChangeLog rate path, gate, presence, legacy complete-doctor-profile, call/wallet/billing |
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `doctor.profile.int.test.ts` + `doctor.rates.int.test.ts` | Pass — **15** tests |
+
+### Not in this task
+
+Availability, `GET /doctors`, verification, ratings, Phase 9, S3/media uploads.
+
+---
+
+## Phase 8 — Task 8.2d Doctor availability (completed, uncommitted)
+
+Authorized: **8.2d only**. Next: **8.2e** public list/detail (not started — awaiting approval).
+
+| Item | Detail |
+|---|---|
+| Endpoint | `PUT /api/v1/doctor/availability` |
+| Auth | `authenticate` → `requireRole(DOCTOR)` |
+| Body | `{ isOnline: boolean }` strict; no doctor id |
+| Online | `assertDoctorMayGoOnline` → rates both non-null → payout (bank name+number+IFSC or upiId) → `presenceService.goOnline` |
+| Offline | `presenceService.goOffline(doctorId)` |
+| Response | `{ isOnline }` from Redis truth after the change |
+| Untouched | `doctor.gate`, rates/profile/SettingChangeLog, presence service internals, heartbeat/sweep/socket/call-start |
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `doctor.availability.int.test.ts` + `doctor.profile.int.test.ts` + `presence.sweep.int.test.ts` | Pass — **18** tests |
+| `call.int.test.ts` filtered `doctor presence` | Pass — **7** tests |
+
+### Not in this task
+
+`GET /doctors` / public detail (8.2e), verification, ratings, Phase 9.
+
+---
+
+## Phase 8 — Task 8.2e Public doctor list & detail (completed, uncommitted)
+
+Authorized: **8.2e only**. Next Phase 8 work (verification / ratings) awaits approval — not started.
+
+| Item | Detail |
+|---|---|
+| Endpoints | `GET /api/v1/doctors`, `GET /api/v1/doctors/:id` |
+| Auth | None (public patient-facing) |
+| List filter | `approvalStatus=approved`; soft-delete excluded by plugin; optional `specialty`, `online` (`true`/`false` → Mongo `isOnline`) |
+| Sort | Fixed `ratingAvg` desc, `_id` asc (stable). No sort query param |
+| Pagination | `page` (default 1), `limit` (default 20, max 50); strict query |
+| Public fields | id, name, profileImage, bio, qualification, specialty, registration/council, experience, languages, conditions, urgent flag, day/night rates, isOnline, ratingAvg, ratingCount |
+| Excluded | pan, bank*, upi, preferredPayout, commission, payoutMode, approvalStatus, email, phone, userId, media paths |
+| Detail 404 | Missing, unapproved, or soft-deleted (same message) |
+| Indexes | None added; uses existing `{ approvalStatus, ratingAvg }` and `{ approvalStatus, isOnline }` |
+| Untouched | rates / profile / availability PUTs, gate, presence, call/wallet/billing, verification |
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `src/app/modules/doctor/` (public + availability + profile + rates) | Pass — **32** tests |
+
+### Not in this task
+
+Verification HTTP, ratings HTTP, Phase 9.
