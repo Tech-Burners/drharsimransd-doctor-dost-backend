@@ -1,17 +1,12 @@
-import { Request, Response, Router } from 'express';
-import httpStatus from 'http-status';
+import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
 import { requireIdempotency } from '../../middleware/requireIdempotency';
-import catchAsync from '../../utils/catchAsync';
-import sendResponse from '../../utils/sendResponse';
 import { USER_ROLE } from '../user/user.constants';
 import { registerRoute } from '../../../shared/openapi';
 import { withdrawalBodies, withdrawalValidation } from './withdrawal.validation';
-import { withdrawalService } from './withdrawal.service';
-
-const actorOf = (req: Request) => ({ userId: req.user.userId as string, role: req.user.role as string });
+import { withdrawalController } from './withdrawal.controller';
 
 // ---- mounted at /doctor -------------------------------------------------------------------------
 export const doctorFinanceRoutes = Router();
@@ -22,14 +17,7 @@ doctorFinanceRoutes
     authenticate,
     requireRole(USER_ROLE.DOCTOR),
     validateRequest(withdrawalValidation.earningsSchema),
-    catchAsync(async (req: Request, res: Response) => {
-      const { meta, ...data } = await withdrawalService.earnings(actorOf(req), {
-        status: req.query.status as string | undefined,
-        page: Number(req.query.page) || 1,
-        limit: Number(req.query.limit) || 10,
-      });
-      sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Earnings fetched successfully', data, meta });
-    }),
+    withdrawalController.earnings,
   )
   .post(
     '/withdrawals',
@@ -37,19 +25,7 @@ doctorFinanceRoutes
     requireRole(USER_ROLE.DOCTOR),
     validateRequest(withdrawalValidation.requestSchema),
     requireIdempotency(),
-    catchAsync(async (req: Request, res: Response) => {
-      const data = await withdrawalService.request(actorOf(req), {
-        amountPaise: req.body.amountPaise,
-        destinationType: req.body.destinationType,
-      });
-      // A retainer doctor gets a message (200), not an error.
-      sendResponse(res, {
-        statusCode: data.created ? httpStatus.CREATED : httpStatus.OK,
-        success: true,
-        message: data.created ? 'Withdrawal requested' : data.message,
-        data,
-      });
-    }),
+    withdrawalController.request,
   );
 
 // ---- mounted at /admin/withdrawals --------------------------------------------------------------
@@ -61,24 +37,14 @@ adminWithdrawalRoutes
     authenticate,
     requireRole(USER_ROLE.ADMIN),
     validateRequest(withdrawalValidation.adminListSchema),
-    catchAsync(async (req: Request, res: Response) => {
-      const { rows, meta } = await withdrawalService.list({
-        status: req.query.status as string | undefined,
-        page: Number(req.query.page) || 1,
-        limit: Number(req.query.limit) || 20,
-      });
-      sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Withdrawals fetched successfully', data: rows, meta });
-    }),
+    withdrawalController.list,
   )
   .post(
     '/:id/decide',
     authenticate,
     requireRole(USER_ROLE.ADMIN),
     validateRequest(withdrawalValidation.decideSchema),
-    catchAsync(async (req: Request, res: Response) => {
-      const data = await withdrawalService.decide({ userId: req.user.userId }, req.params.id, req.body);
-      sendResponse(res, { statusCode: httpStatus.OK, success: true, message: `Withdrawal ${data.status}`, data });
-    }),
+    withdrawalController.decide,
   );
 
 // ---- OpenAPI ------------------------------------------------------------------------------------

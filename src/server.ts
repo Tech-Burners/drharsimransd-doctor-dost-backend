@@ -7,7 +7,7 @@ import app from './app';
 import colors from 'colors'; // Ensure correct import
 import config from './app/config';
 import createDefaultAdmin from './app/DB/createDefaultAdmin';
-import { initSocketIO } from './socketIo';
+import { initSocketIO } from './socket';
 import { logger } from './shared/logger';
 import { connectMongo } from './shared/db';
 import { captureException, flushSentry, initSentry } from './shared/sentry';
