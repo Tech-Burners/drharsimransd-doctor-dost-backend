@@ -6,7 +6,7 @@ Track completed migration batches here. Do not claim a test passed without runni
 
 ## Wave 1 (approved and completed)
 
-Authorized: **A, B, C, D, F, L2**. Not started: L3, E, J, Wave 2.
+Authorized: **A, B, C, D, F, L2**. Wave 2 (L3 + E1/E2) completed below. Still out: E3, J.
 
 ### Batch A — Documentation
 
@@ -85,13 +85,75 @@ All imports + `auth.int.test.ts` mock path updated.
 | ESLint on Wave 1 rewritten paths | Pass (0 errors on cleaned set) |
 | Full-repo `npm run lint` | Not claimed clean — legacy files still have pre-existing errors (otp.service, socketIo, user.controller `any`, etc.) |
 
-### Not in Wave 1 (awaiting separate approval)
-
-- L3 — refund / withdrawal controller extraction
-- E — Socket.IO → `src/socket/`
-- J — profile uploads → S3
-- L1 / L4 — optional later
-
 ### Minor behavioural note (settings)
 
 `GET /api/v1/settings/:key` now rejects unknown keys with Zod `400` instead of returning `200` with `data: null`. Valid keys (`privacyPolicy`, `cookiesPolicy`, `termsAndConditions`) unchanged.
+
+---
+
+## Wave 2 (approved and completed)
+
+Authorized: **L3-1, L3-2, L3-3, E1, E2**. Deferred: **E3**. Out of scope: **J**.
+
+### L3-1 — Refund controller + validation
+
+| Item | Detail |
+|---|---|
+| Created | `refund.controller.ts`, `refund.validation.ts` |
+| Edited | `refund.route.ts` (middleware + OpenAPI only) |
+| Untouched | `refund.service.ts` (`git diff` empty) |
+
+### L3-2 — Withdrawal controller
+
+| Item | Detail |
+|---|---|
+| Created | `withdrawal.controller.ts` |
+| Edited | `withdrawal.route.ts` (idempotency kept before create) |
+| Untouched | `withdrawal.service.ts`, `withdrawal.validation.ts` |
+
+### L3-3 — Recovery controller + validation
+
+| Item | Detail |
+|---|---|
+| Created | `recovery.controller.ts`, `recovery.validation.ts` |
+| Edited | `recovery.route.ts` |
+| Untouched | `recovery.service.ts` |
+
+### L3 verification (ran)
+
+| Check | Result |
+|---|---|
+| Service diffs (`refund` / `withdrawal` / `recovery` services) | Empty |
+| `refund.int.test.ts` + `withdrawal.int.test.ts` | Pass — **81** tests |
+| `npm run build` | Pass |
+
+### E1 — Socket move
+
+| Item | Detail |
+|---|---|
+| Created | `src/socket/index.ts` |
+| Deleted | `src/socketIo.ts` |
+| Imports updated | `server.ts` → `./socket`; `user.service.ts` → `../../../socket` |
+| Preserved | Port model, CORS, Redis adapter, handshake, rooms, presence, `emitNotification`, `connectedUsers` |
+
+### E2 — Socket cleanup
+
+| Removed | Chat comment imports, unused `callbackFn` / `moment` / local Express `app`, `@ts-ignore` console banner |
+| Replaced | Connect/disconnect `console.*` → `logger` |
+| Unchanged | Event names, payloads, `emitNotification` (not rewritten onto rooms) |
+
+### E verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `npm run test:unit` | Pass — 73 tests |
+| `call.int.test.ts` | Pass — **57** tests (includes presence socket handlers) |
+| ESLint on L3/E new files + `src/socket` | Pass (0 errors) |
+| Pre-existing | `server.ts` still has legacy `require('dns')` / console lint — not introduced by Wave 2 |
+
+### Still not approved
+
+- E3 — optional `emitNotification` file split  
+- J — S3 profile uploads  
+- L1 / L4

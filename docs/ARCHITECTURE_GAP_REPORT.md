@@ -2,8 +2,8 @@
 
 **Date:** 2026-11-15  
 **Scope:** Align the existing DoctorDost backend with `docs/STANDARD_BACKEND_ARCHITECTURE.md` and related standards, without rebuilding or changing business behaviour.  
-**Status:** Audit only. No application code was changed for this report.  
-**Follow-up:** Module-by-module checklist in `docs/MODULE_ALIGNMENT_CHECKLIST.md`.
+**Status:** Living audit. Wave 1 + Wave 2 (L3-1/2/3, E1, E2) implemented. E3 deferred; J not approved.  
+**Follow-up:** `docs/MODULE_ALIGNMENT_CHECKLIST.md`, `docs/IMPLEMENTATION_LOG.md`.
 
 ---
 
@@ -187,13 +187,14 @@ These exist because DoctorDost product rules override the Frafol starter. Changi
 | G5 | Dual file storage: profile uploads use **disk** (`fileUpload` diskStorage + `fileHelper.storeFile`); prescriptions use **S3** (`shared/storage.ts`) | CLAUDE requires S3-compatible private storage; local disk breaks multi-instance and privacy | Medium–high for profile media; do not change blindly |
 | G6 | Export / filename inconsistency | Slows navigation; standard is explicit | Low |
 | G7 | `otp.routes.ts` vs `*.route.ts`; `*.constants.ts` vs `auth.constant.ts` | Same as coding standards inconsistency table | Low |
-| G8 | `src/socketIo.ts` monolith + commented Frafol chat/message imports; still reads `process.env.SOCKET_PORT` | Standard prefers `src/socket/`; env should go through `config` | Medium (move) |
+| G8 | `src/socketIo.ts` monolith + commented Frafol chat/message imports | Standard prefers `src/socket/`; Wave 1 already routes port via `config.socket_port` | Medium — **Wave 2 Batch E** |
 | G9 | `QueryBuilder` unused; `filter()` regexes every leftover query key | Fine until first admin list; then domain filters must stay in services | Low now |
-| G10 | `process.env` outside config (`socketIo.ts`, `shared/logger.ts`, `serverHomePage.ts`, tests) | Violates “config is the only env reader” for app code | Low–medium |
+| G10 | Remaining `process.env` outside config | Mostly cleared in Wave 1 D; tests/`setupEnv` still set env by design | Low |
 | G11 | `server.ts` still has Frafol-style DNS override, spinner UX, weak catch logging | Harder to reason about startup; not a product bug | Low |
 | G12 | Controller export pluralization mixed (`userController` vs `authControllers` / `callControllers` / `walletControllers`) | Coding standards prefer singular `*Controller` | Low |
 | G13 | `ContactRoutes` / `ContactService` PascalCase | Should be camelCase `contactUsRoutes` | Low |
-| G14 | Withdrawal/recovery routes live under non-matching names (`withdrawal.route.ts` exports `doctorFinanceRoutes` / `adminWithdrawalRoutes`) | Understandable for URL layout; document rather than force-rename paths | Low (docs); medium if URLs change |
+| G14 | Withdrawal/recovery/refund HTTP handlers inline in route files (no `*.controller.ts`) | Standard wants thin controllers like `call`/`wallet` | Medium wiring — **Wave 2 Batch L3** (do not rename URLs) |
+| G14b | Withdrawal route export names (`doctorFinanceRoutes` / `adminWithdrawalRoutes`) | Intentional for multi-mount; leave names; extract controllers only | Low |
 | G15 | Legacy signup routes still mounted | Intentional until `LEGACY_SIGNUP_MODE` flip (decision 28) | **Do not remove** without client confirmation |
 | G16 | Empty `docs/requirements/` and `docs/figma/` | Task asked to review them; no content to reconcile | N/A |
 
@@ -374,8 +375,33 @@ Changes that only rearrange folders to mirror Frafol without improving clarity (
 
 ---
 
-## 11. Conclusion
+## 11. Wave 2 review summary (2026-11-15, docs only)
 
-DoctorDost is already structurally close to the standard module architecture. The highest-value work is **cleanup of Frafol leftovers**, **naming consistency**, and **documented intentional divergences** — not a rebuild and not a wholesale folder transplant.
+### L3 — Refund / withdrawal / recovery controller extraction
 
-Await approval of `docs/ARCHITECTURE_MIGRATION_PLAN.md` before any application code changes.
+**Finding:** Business logic is already correctly placed in services with transactions, `AppError`, and actor/ownership arguments. The gap is **layering cosmetics**: HTTP `catchAsync` + `sendResponse` and some Zod schemas sit in route files instead of controllers/validation files.
+
+**Safe approach:** Move handlers and Zod **verbatim** into `*.controller.ts` / `*.validation.ts`. Leave `*.service.ts` untouched. Keep URL mounts and OpenAPI on the route files. Include recovery (same defect, same money-adjacent risk profile).
+
+**Must not:** touch ledger/refund math, change status codes/messages, drop idempotency middleware, rename `/admin/refunds` or `/doctor/withdrawals`.
+
+### E — Socket.IO → `src/socket/`
+
+**Finding:** Socket bootstrap is a root-level Frafol leftover with unused chat imports, but production-critical pieces (Redis adapter, `verifyAccessToken` handshake, user rooms, presence registration, `setRealtimeEmitter`) are correct. Call signalling already goes through `shared/realtime` (good). `emitNotification` + `connectedUsers` remain for legacy signup → admin notify (single-instance map).
+
+**Safe approach:** Move to `src/socket/index.ts`, update `server.ts` + `user.service` imports, strip dead imports. Do not reattach socket to the API HTTP server, do not change CORS, do not rewrite `emitNotification` onto rooms without a separate decision.
+
+### Recommended Wave 2 order
+
+1. L3 (L3-1 → L3-2 → L3-3) + full refund/withdrawal integration tests  
+2. E (E1 → E2; E3 optional) + call presence tests  
+
+Detail: `ARCHITECTURE_MIGRATION_PLAN.md` § Wave 2.
+
+---
+
+## 12. Conclusion
+
+DoctorDost is structurally close to the standard after Wave 1. Remaining structural gaps of note are **inline money-adjacent HTTP handlers (L3)** and **root `socketIo.ts` (E)**. Neither requires business-logic changes.
+
+Wave 2 implementation waits for explicit approval. Batch J (S3 profiles) remains separately gated.

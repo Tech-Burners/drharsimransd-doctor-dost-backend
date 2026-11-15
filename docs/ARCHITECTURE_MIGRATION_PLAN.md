@@ -5,7 +5,8 @@
 **Module checklist:** `docs/MODULE_ALIGNMENT_CHECKLIST.md` (module-by-module status + batches A–J / L1–L4)  
 **Rule:** No application code changes until this plan (or named batches) is explicitly approved.  
 **Constraint:** Preserve API contracts, schemas, money logic, auth behaviour, Redis/BullMQ/Socket.IO behaviour.  
-**Wave 1 progress:** Batches **A, B, C, D, F, L2 completed** (2026-11-15). See `IMPLEMENTATION_LOG.md`. Wave 2 (L3, E) and J remain blocked pending separate approval.
+**Wave 1 progress:** Batches **A, B, C, D, F, L2 completed** (2026-11-15). See `IMPLEMENTATION_LOG.md`.  
+**Wave 2 progress:** **L3-1, L3-2, L3-3, E1, E2 completed** (2026-11-15). E3 deferred. J out of scope.
 
 ---
 
@@ -245,37 +246,283 @@
 
 ---
 
-## Batch E — Socket layout (structural, medium risk)
+## Wave 2 — Detailed plans (review only; awaiting approval)
 
-### TASK-E1 — Move Socket.IO to `src/socket/`
+Wave 2 = **L3** then **E**. Do not implement until explicitly approved. Do not combine with J.
+
+Recommended order: **L3 → verify money tests → E → verify call/presence + build**.
+
+---
+
+## Batch L3 — Refund / withdrawal / recovery controller extraction
+
+### Current state (reviewed 2026-11-15)
+
+| Module | Route file | Controller file | Validation | Service | Tests |
+|---|---|---|---|---|---|
+| `refund` | Inline `catchAsync` + Zod body in `refund.route.ts` | **Missing** | Inline in route | `refund.service.ts` owns all money logic | `refund.int.test.ts` (service + HTTP) |
+| `withdrawalRequest` | Inline handlers in `withdrawal.route.ts` (two routers) | **Missing** | `withdrawal.validation.ts` already exists | `withdrawal.service.ts` owns all money logic | `withdrawal.int.test.ts` (HTTP-heavy) |
+| `doctorEarning` recovery | Inline handlers in `recovery.route.ts` | **Missing** | Inline Zod in route | `recovery.service.ts` | Covered inside refund/withdrawal ints |
+
+**What already follows the standard (do not change):**
+
+- Services throw `AppError`; no `req`/`res` in services.
+- Auth: `authenticate` → `requireRole` before handlers.
+- Ownership / actor: `{ userId }` or `actorOf(req)` passed into services.
+- Transactions: entirely inside `refundService` / `withdrawalService` / `recoveryService` via `runInTransaction`.
+- Withdrawal validation file already separates Zod schemas.
+- Response envelope via `sendResponse`; OpenAPI `registerRoute` on the route files.
+- Dual mount paths (`/doctor` + `/admin/withdrawals`) and recovery under `/admin/recoveries` are intentional URL design.
+
+**What is inconsistent:**
+
+- HTTP mapping lives in route files instead of `*.controller.ts` (unlike `call`, `wallet`, `auth`, `prescription` after Wave 1).
+- Refund and recovery Zod schemas live in the route file instead of `*.validation.ts`.
+
+**Frozen (out of L3 scope):**
+
+- Any line of calculation in `refund.service.ts`, `withdrawal.service.ts`, `recovery.service.ts`.
+- Ledger keys, statuses, session boundaries, outbox writes.
+- URL paths, status codes, message strings, response `data` shapes.
+- `requireIdempotency` on `POST /doctor/withdrawals`.
+- Retainer doctor `200` vs funded `201` branching (must stay identical in the controller).
+
+### Target shape (mirror `call.controller.ts`)
+
+```
+refund/
+  refund.route.ts          # middleware chain + OpenAPI only
+  refund.controller.ts     # NEW — catchAsync + sendResponse
+  refund.validation.ts     # NEW — move refundBody
+  refund.service.ts        # UNCHANGED
+  refund.int.test.ts       # UNCHANGED (or import path only if any)
+
+withdrawalRequest/
+  withdrawal.route.ts      # middleware + OpenAPI only
+  withdrawal.controller.ts # NEW
+  withdrawal.validation.ts # UNCHANGED (already correct)
+  withdrawal.service.ts    # UNCHANGED
+
+doctorEarning/
+  recovery.route.ts
+  recovery.controller.ts   # NEW
+  recovery.validation.ts   # NEW
+  recovery.service.ts      # UNCHANGED
+```
+
+### TASK-L3-1 — Extract `refund` controller + validation
+
+| Field | Detail |
+|---|---|
+| **Task ID** | TASK-L3-1 |
+| **Description** | Create `refund.validation.ts` exporting `refundValidation` / `refundBodies` with the existing Zod `refundBody` (no amount field). Create `refund.controller.ts` with `refundCall` handler that maps `req.user.userId` + body → `refundService.refundCall` and `sendResponse` with the **same** statusCode `201`, message `'Refund recorded'`, and `data`. Slim `refund.route.ts` to: auth → role → validate → controller. Keep OpenAPI registration in the route file. |
+| **Current** | Handler + Zod inline in `refund.route.ts` |
+| **Expected** | Standard route → controller → service; identical HTTP behaviour |
+| **Files affected** | `refund.route.ts` (edit), `refund.controller.ts` (new), `refund.validation.ts` (new) |
+| **Dependencies** | None |
+| **Risk** | Medium (money-adjacent wiring only). Mistake modes: wrong status code, dropping `note`, changing actor shape. |
+| **Acceptance criteria** | Diff of service file is empty. Route mounts unchanged at `/admin/refunds`. Same middleware order. OpenAPI still registered. |
+| **Testing** | `npm run build`; full `refund.int.test.ts`; spot-check any HTTP assertions for `POST /api/v1/admin/refunds` |
+
+### TASK-L3-2 — Extract `withdrawal` controller
+
+| Field | Detail |
+|---|---|
+| **Task ID** | TASK-L3-2 |
+| **Description** | Create `withdrawal.controller.ts` with `earnings`, `request`, `list`, `decide` — move the four inline handlers from `withdrawal.route.ts` verbatim (including retainer `data.created ? 201 : 200` and dynamic message). Keep `actorOf` in the controller (same as call). Leave `withdrawal.validation.ts` and both route exports (`doctorFinanceRoutes`, `adminWithdrawalRoutes`) and OpenAPI blocks in the route file. Do **not** rename mount paths or export names in this task (URLs stay `/doctor/*` and `/admin/withdrawals`). |
+| **Current** | Four inline `catchAsync` blocks in the route file |
+| **Expected** | Thin route; controller owns HTTP mapping only |
+| **Files affected** | `withdrawal.route.ts` (edit), `withdrawal.controller.ts` (new) |
+| **Dependencies** | None (can parallel L3-1) |
+| **Risk** | Medium — HTTP integration tests are the safety net; especially retainer 200 and idempotency path |
+| **Acceptance criteria** | `withdrawal.service.ts` untouched. `routes/index.ts` still imports the same route exports. Idempotency middleware still immediately before the create handler. |
+| **Testing** | Full `withdrawal.int.test.ts` |
+
+### TASK-L3-3 — Extract `recovery` controller + validation
+
+| Field | Detail |
+|---|---|
+| **Task ID** | TASK-L3-3 |
+| **Description** | Same pattern as refund: move `listQuery` / `writeOffBody` / `writeOffParams` into `recovery.validation.ts`; handlers into `recovery.controller.ts` (`listOpen`, `writeOff`). Route keeps auth, role, validate, OpenAPI. |
+| **Current** | Inline in `recovery.route.ts` |
+| **Expected** | Standard slice for admin recovery HTTP |
+| **Files affected** | `recovery.route.ts`, new controller + validation under `doctorEarning/` |
+| **Dependencies** | None |
+| **Risk** | Medium-low; write-off tests live mainly in `refund.int.test.ts` |
+| **Acceptance criteria** | `recovery.service.ts` untouched; paths `/admin/recoveries` unchanged |
+| **Testing** | Refund suite write-off section; `npm run build` |
+
+### L3 dependency / import map
+
+| Importer | Today | After L3 |
+|---|---|---|
+| `routes/index.ts` | `refundRoutes`, `doctorFinanceRoutes`, `adminWithdrawalRoutes`, `recoveryRoutes` | **Same export names** — no index change required if route files keep exporting them |
+| Controllers | n/a | Import services + `sendResponse` / `catchAsync` only |
+| Services | unchanged | unchanged |
+| Tests | Call services and/or `supertest` against app | Prefer no test edits; if any import a Zod schema from the route, retarget to validation file |
+
+### L3 risk assessment
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| Accidental edit inside a service while “cleaning imports” | Med | High (money) | Diff services must be empty; refuse any service hunk |
+| Status code / message drift | Med | Med (clients) | Copy-paste handlers; compare response assertions in ints |
+| Dropping `requireIdempotency` | Low | High | Checklist on withdrawal create chain |
+| Renaming URLs “for consistency” | — | Forbidden | Keep `/admin/refunds`, `/doctor/withdrawals`, etc. |
+| Combining with J or business tweaks | — | Forbidden | Scope lock |
+
+### L3 testing strategy
+
+1. `npm run build` after each TASK-L3-*  
+2. `npx jest src/app/modules/refund/refund.int.test.ts`  
+3. `npx jest src/app/modules/withdrawalRequest/withdrawal.int.test.ts`  
+4. `npm run test:unit` (sanity)  
+5. ESLint on new/edited route+controller+validation files only  
+6. Manual diff review: **zero** changes in `*.service.ts` for refund/withdrawal/recovery  
+
+### L3 acceptance criteria (batch)
+
+- [ ] Controllers exist and are the only place calling `sendResponse` for these endpoints  
+- [ ] Routes only wire middleware + controller + OpenAPI  
+- [ ] Validation lives in `*.validation.ts`  
+- [ ] Service files binary-identical in behaviour (prefer git diff empty)  
+- [ ] All refund + withdrawal integration tests pass  
+- [ ] No schema, envelope, or URL changes  
+
+---
+
+## Batch E — Socket.IO move to `src/socket/` (detailed)
+
+### Current architecture (reviewed 2026-11-15)
+
+| Piece | Location | Role |
+|---|---|---|
+| Bootstrap | `src/socketIo.ts` | `initSocketIO(httpServer)`, listen on `config.socket_port`, Redis adapter, handshake auth, connection handlers |
+| Process entry | `src/server.ts` | Creates a **separate** `http.createServer()` for sockets (not the Express HTTP server), then `initSocketIO(socketServer)` after API listen |
+| Auth | `verifyAccessToken` from `middleware/auth` | Same rules as HTTP (typ, tokenVersion, status) |
+| Presence | `modules/presence/presence.socket.ts` | `presence`, `go-offline`, disconnect; Redis TTL + Mongo `isOnline` cache |
+| Call / Rx signalling | `shared/realtime.emitToUser` | Rooms `user:<id>`; Redis emitter for worker; **not** the in-memory map |
+| Legacy notify helper | `emitNotification` in `socketIo.ts` | Used by `user.service` on signup; uses `connectedUsers` Map + DB Notification + optional email |
+| In-memory map | `connectedUsers` | Local socket id lookup; **not** multi-instance safe; call path correctly avoids it |
+
+**Events / behaviour that must stay:**
+
+- Handshake token from `auth.token` / `headers.token` / `Authorization`
+- Join `user:<id>` room on connect
+- `registerPresenceHandlers` for doctors
+- Redis adapter when `config.redis_url` set
+- `setRealtimeEmitter` wiring to `io.to(userRoom).emit`
+- Listen port = `config.socket_port`
+- Exports: `initSocketIO`, `io`, `connectedUsers`, `emitNotification` (until callers updated)
+
+**Dead / Frafol debris (safe to remove in E2):**
+
+- Commented Chat / Message / ChatService imports  
+- Unused `callbackFn`, `moment-timezone` imports  
+- Unused local `express()` `app` in socket file  
+- Prefer `logger` over `console.log` for connect/disconnect (behaviour-preserving log level only)
+
+**Do not change without separate approval:**
+
+- Separate socket port vs attaching to API server  
+- CORS `origin: '*'` on Socket.IO (product/security decision)  
+- `emitNotification` semantics for signup → admin  
+- Presence event names or Redis key model  
+- Call events (`call:incoming`, etc.) — they go through `shared/realtime`, not this file’s handlers  
+
+### Target layout
+
+```
+src/socket/
+  index.ts              # initSocketIO, io, connectedUsers; re-export emitNotification
+  emitNotification.ts   # optional split of emitNotification (same exports via index)
+src/socketIo.ts         # DELETE after imports updated
+```
+
+Presence stays in `modules/presence/` (correct vertical slice). Do not move presence into `src/socket/`.
+
+### TASK-E1 — Move file + update imports
 
 | Field | Detail |
 |---|---|
 | **Task ID** | TASK-E1 |
-| **Description** | Move `src/socketIo.ts` → `src/socket/index.ts` (export `initSocketIO`, `connectedUsers` as today). Update `server.ts` import. Keep separate socket HTTP port behaviour unchanged. |
-| **Current** | Root `socketIo.ts` (standard calls this out as Frafol inconsistency) |
-| **Expected** | `src/socket/index.ts`; same public API |
-| **Files affected** | New `src/socket/index.ts`, delete old file, `server.ts`, any other importers |
-| **Dependencies** | TASK-D2 can land in the same PR |
-| **Risk** | Medium — wrong import or listen order breaks realtime |
-| **Acceptance criteria** | API still starts; socket listens on `config.socket_port`; Redis adapter still attaches when `redis_url` set; presence handlers still register. |
-| **Testing** | `npm run build`; call/presence unit or redis-gated tests that mock emitter; manual connect if credentials available |
+| **Description** | Create `src/socket/index.ts` with the current `socketIo.ts` contents (paths adjusted). Update `server.ts` → `from './socket'`. Update `user.service.ts` → `from '../../../socket'` (or `../../../socket/index`). Delete `src/socketIo.ts`. Keep public export names identical. |
+| **Current** | Root `socketIo.ts` |
+| **Expected** | Standard `src/socket/` entry; same runtime behaviour |
+| **Files affected** | `src/socket/index.ts` (new), `src/socketIo.ts` (delete), `src/server.ts`, `src/app/modules/user/user.service.ts` |
+| **Dependencies** | Wave 1 D already routes port via `config.socket_port` |
+| **Risk** | Medium — missed import breaks boot or signup notifications |
+| **Acceptance criteria** | Grep for `socketIo` empty (except docs). API + socket listen as today. Redis adapter still conditional on `redis_url`. |
+| **Testing** | `npm run build`; `call.int.test.ts` presence sections; `auth.int.test.ts` if signup path exercises notifications; manual socket connect if available |
 
-### TASK-E2 — Strip dead Frafol chat debris from socket
+### TASK-E2 — Strip unused Frafol debris (behaviour-preserving)
 
 | Field | Detail |
 |---|---|
 | **Task ID** | TASK-E2 |
-| **Description** | Remove commented chat/message imports and unused Frafol-era dead code paths in the socket file **only if** they are unused. Do not change presence, auth handshake, rooms, or call signalling. |
-| **Current** | Commented Chat/Message imports; moment usage may be unused |
-| **Expected** | Lean socket bootstrap calling module handlers |
-| **Files affected** | `src/socket/index.ts` |
+| **Description** | In `src/socket/index.ts`: remove commented chat imports; remove unused `callbackFn`, `moment`, unused Express `app`; replace connect/disconnect `console.log` with `logger` (same information). Do **not** remove `connectedUsers`, `userConnected`, or `emitNotification` — still used. Do **not** change handshake or presence registration. |
+| **Current** | Debris + console noise |
+| **Expected** | Lean bootstrap |
+| **Files affected** | `src/socket/index.ts` only |
 | **Dependencies** | TASK-E1 |
-| **Risk** | Low–medium — verify notification emit paths still used |
-| **Acceptance criteria** | No commented dead module imports; behaviour unchanged. |
-| **Testing** | Same as E1; `npm run lint` on touched files |
+| **Risk** | Low if limited to unused imports; medium if `emitNotification` or map cleanup is over-eager |
+| **Acceptance criteria** | No chat/message comments; lint clean on socket file for unused imports; presence + call emit paths still work |
+| **Testing** | Same as E1; ESLint on `src/socket/**` |
 
-**Why Batch E is necessary:** Aligns with standard optional `src/socket/` layout and reduces Frafol noise. Risk is real; isolate from money-path PRs.
+### TASK-E3 — Optional: split `emitNotification` (same batch or defer)
+
+| Field | Detail |
+|---|---|
+| **Task ID** | TASK-E3 |
+| **Description** | Optional: move `emitNotification` to `src/socket/emitNotification.ts` and re-export from `index.ts` so `user.service` import path stays `from '../../../socket'`. **Do not** rewrite it onto `emitToUser` rooms in this wave without approval (that would change multi-instance delivery for signup notifications). |
+| **Risk** | Low if move-only; **High** if reimplemented against rooms |
+| **Recommendation** | Defer E3 unless E1/E2 leave the file still too large; prefer move-only |
+
+### E dependency / import map
+
+| File | Change |
+|---|---|
+| `src/server.ts` | `import { initSocketIO } from './socket'` |
+| `src/app/modules/user/user.service.ts` | `import { emitNotification } from '../../../socket'` |
+| `src/app/modules/call/call.service.ts` | **None** (uses `shared/realtime`) |
+| `src/app/modules/prescription/prescription.service.ts` | **None** |
+| `src/app/modules/presence/*` | **None** (still registered from socket index) |
+| Tests | Usually none; update only if they import `socketIo` |
+
+### E risk assessment
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| Missed import of deleted `socketIo.ts` | Med | High (boot fail) | Project-wide grep |
+| Breaking Redis adapter wiring | Low | High (cross-instance call:incoming) | Keep adapter block identical |
+| Breaking presence | Low | High (offline doctors still rung / stuck online) | Run call.int presence tests; keep `registerPresenceHandlers` call site |
+| Changing emit path for calls | — | Forbidden in E | Do not touch `shared/realtime` |
+| “Improving” CORS or attaching socket to API server | — | Out of scope | Separate product decision |
+
+### E testing strategy
+
+1. `npm run build`  
+2. `npm run test:unit`  
+3. `npx jest src/app/modules/call/call.int.test.ts` (includes presence handler tests)  
+4. Redis-gated presence tests if `TEST_REDIS_URL` available  
+5. Grep: no remaining `socketIo` imports  
+6. Manual: socket handshake with access token; doctor `presence` renews Redis key  
+
+### E acceptance criteria (batch)
+
+- [ ] `src/socket/index.ts` exists; `src/socketIo.ts` gone  
+- [ ] Same exports available to callers  
+- [ ] Port, adapter, handshake, rooms, presence unchanged  
+- [ ] Call/prescription still use `shared/realtime`  
+- [ ] Dead chat imports gone  
+- [ ] Build + call/presence tests pass  
+
+---
+
+## Wave 2 approval gate
+
+**Approved and implemented:** L3-1, L3-2, L3-3, E1, E2 (2026-11-15).  
+**Still deferred:** E3 (optional emitNotification split), J (S3 profiles).
 
 ---
 

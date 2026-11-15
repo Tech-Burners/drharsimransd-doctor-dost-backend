@@ -3,17 +3,23 @@
 Read this first in a fresh session, then `CLAUDE.md` and the current phase in
 `BUILD_PLAN.md`. Update it at the end of every phase.
 
-## Architecture alignment (Wave 1) — UNCOMMITTED
+## Architecture alignment (Waves 1–2)
 
-Completed batches **A, B, C, D, F, L2** per `docs/MODULE_ALIGNMENT_CHECKLIST.md` and
-`docs/ARCHITECTURE_MIGRATION_PLAN.md`. Details: `docs/IMPLEMENTATION_LOG.md`.
+Details: `docs/IMPLEMENTATION_LOG.md`. Plans: `docs/ARCHITECTURE_MIGRATION_PLAN.md`.  
+Preflight before Phase 8: `docs/PHASE8_PREFLIGHT.md`. Decisions index: `docs/TECHNICAL_DECISIONS.md`.
 
-- Package renamed to `doctordost-backend`; removed unused `stripe` / `openai`
-- Typo filenames fixed; export names normalized to `*Controller` / `*Service`
-- Config owns log/socket/monitor env; pino is the app logger
-- Legacy `setting` / `contactUs` / `user` polish (catchAsync, Zod); profile disk storage unchanged
-- Verified: `npm run build`, `npm run test:unit` (73), `auth.int.test.ts` (62)
-- **Not started:** Wave 2 (L3, E), Batch J (S3 profiles)
+**Wave 1 (A, B, C, D, F, L2):** package `doctordost-backend`; dead deps removed; typo/export
+renames; config/logger ownership; legacy setting/contactUs/user polish.  
+**Committed locally** in `0c76971` (message says wave 1; that commit also contains Phase 7).  
+`main` is **ahead of `origin/main` by 1** — not pushed as of the 2026-11-15 preflight.
+
+**Wave 2 (L3-1/2/3, E1, E2):** refund/withdrawal/recovery controllers extracted (services
+untouched); Socket.IO moved to `src/socket/` with Frafol debris cleaned. E3 and J not done.  
+**Still uncommitted** (working tree) as of the 2026-11-15 preflight.
+
+Verified when Wave 2 was finished (per implementation log): `npm run build`; `test:unit` (73);
+`refund`+`withdrawal` ints (81); `call.int.test.ts` (57, includes presence). Preflight did not
+re-run that suite.
 
 ## Done
 
@@ -42,8 +48,8 @@ Completed batches **A, B, C, D, F, L2** per `docs/MODULE_ALIGNMENT_CHECKLIST.md`
 - **Phase 6 - Calls and billing.** Call lifecycle, Agora webhook and duration derivation, billing
   with the free short call, presence heartbeat, the overdue-call sweep. Committed (`208c674`).
   Several client confirmations and real-service checks are still pending (see below).
-- **Phase 7 - Prescriptions, earnings, withdrawals.** Implemented, UNCOMMITTED, awaiting review.
-  See "Phase 7 notes" at the end of this file.
+- **Phase 7 - Prescriptions, earnings, withdrawals.** Implemented. **Committed locally in
+  `0c76971`** (same commit as architecture Wave 1; not yet on origin). See "Phase 7 notes".
 
 ### Git history (`main`)
 
@@ -574,7 +580,8 @@ NOT verified (environment unavailable) - do these before relying on them:
 
 ## Phase 7 notes - prescriptions, earnings, withdrawals
 
-Status: implemented, UNCOMMITTED, awaiting review.
+Status: implemented; committed locally in `0c76971` (bundled with architecture Wave 1);
+not pushed to origin as of 2026-11-15 preflight. Client confirmation items below still open.
 
 Endpoints: `POST /calls/:id/prescription` (doctor, Idempotency-Key), `GET /prescriptions/:callId`
 (patient or doctor of that call, signed PDF URL), `GET /doctor/earnings`, `POST /doctor/withdrawals`

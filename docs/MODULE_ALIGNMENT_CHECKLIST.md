@@ -1,8 +1,8 @@
 # Module Alignment Checklist — DoctorDost Backend
 
 **Date:** 2026-11-15  
-**Status:** Checklist active. **Wave 1 (A, B, C, D, F, L2) implemented** — see `IMPLEMENTATION_LOG.md`. Wave 2 not started.  
-**References:** `STANDARD_BACKEND_ARCHITECTURE.md`, `CODING_STANDARDS.md`, `ARCHITECTURE_GAP_REPORT.md`, `ARCHITECTURE_MIGRATION_PLAN.md`, `CLAUDE.md`
+**Status:** Checklist active. **Wave 1 done. Wave 2 (L3-1/2/3, E1, E2) done.** E3 deferred; J not approved.  
+**References:** `STANDARD_BACKEND_ARCHITECTURE.md`, `CODING_STANDARDS.md`, `ARCHITECTURE_GAP_REPORT.md`, `ARCHITECTURE_MIGRATION_PLAN.md`, `CLAUDE.md`, `IMPLEMENTATION_LOG.md`
 
 ---
 
@@ -177,29 +177,52 @@
 
 ---
 
-### 9. `refund`
+### 9. `refund` — Wave 2 L3 target
 
 | Rule | Status | Notes |
 |---|---|---|
-| Service | ✅ / 🔒 | Transactional refund path — freeze logic |
-| Route | ⚠️ | Inline handler (no `refund.controller.ts`); validation inline in route |
-| Tests | ✅ | Integration present |
+| Service | ✅ / 🔒 | `refundCall` / `refundCallInSession` / expiry path — **freeze**; full-only, ledger key `call:<id>:refund` |
+| Route | ✅ | Middleware + OpenAPI only (Wave 2) |
+| Controller | ✅ | `refund.controller.ts` (Wave 2 L3-1) |
+| Validation | ✅ | `refund.validation.ts` |
+| Auth | ✅ | `authenticate` + `requireRole(ADMIN)` |
+| Tests | ✅ | `refund.int.test.ts` — run full suite after L3 |
 
-**Align:** extract `refund.controller.ts` + `refund.validation.ts` **without** changing request/response shape.  
-**Batch:** L3 (controller extraction for money modules — careful)
+**Align:** extract controller + validation; copy HTTP mapping verbatim (`201`, `'Refund recorded'`).  
+**Batch:** L3-1  
+**Forbidden:** any service edit; accepting an amount; URL change
 
 ---
 
-### 10. `doctorEarning` + recovery
+### 10. `doctorEarning` + recovery — Wave 2 L3 target
 
 | Rule | Status | Notes |
 |---|---|---|
 | Model / constants | ✅ | Schema-complete |
-| Recovery HTTP | ⚠️ | `recovery.route.ts` / `recovery.service.ts` — naming OK for sub-feature; may inline controller like refund |
-| Business | 🚫 | Freeze recovery math |
+| Recovery HTTP | ✅ | `recovery.controller.ts` + `recovery.validation.ts` (Wave 2 L3-3) |
+| Service | 🔒 | Write-off / apply recovery — freeze |
+| Tests | ✅ | Write-off coverage inside refund ints |
 
-**Align:** if recovery route uses inline handlers, extract controller for consistency; no logic change.  
-**Batch:** L3
+**Align:** TASK-L3-3 — `recovery.controller.ts` + `recovery.validation.ts`.  
+**Batch:** L3-3  
+**Forbidden:** changing `recoveryPeriodDays` behaviour or write-off rules
+
+---
+
+### 10b. `withdrawalRequest` — Wave 2 L3 target
+
+| Rule | Status | Notes |
+|---|---|---|
+| Service | 🔒 | `earnings` / `request` / `list` / `decide` + sessions — freeze |
+| Validation | ✅ | `withdrawal.validation.ts` already correct |
+| Route | ✅ | Dual routers kept; middleware only (Wave 2) |
+| Controller | ✅ | `withdrawal.controller.ts` (Wave 2 L3-2) |
+| Idempotency | 🔒 | Keep on `POST /doctor/withdrawals` |
+| Retainer branch | 🔒 | `data.created ? 201 : 200` must survive move |
+| Tests | ✅ | `withdrawal.int.test.ts` HTTP-heavy |
+
+**Align:** extract `withdrawal.controller.ts` only; keep route export names and mounts.  
+**Batch:** L3-2
 
 ---
 
@@ -294,15 +317,21 @@
 
 ---
 
-### 18. `presence`
+### 18. `presence` + root Socket.IO — Wave 2 E target
 
 | Rule | Status | Notes |
 |---|---|---|
-| Role | 🔒 | Socket + Redis — no HTTP route |
-| Structure | ✅ | service + socket handlers |
+| Presence module | ✅ / 🔒 | `presence.service` + `presence.socket` — keep in module; event names frozen |
+| Socket bootstrap | ✅ | `src/socket/index.ts` (Wave 2 E1); root `socketIo.ts` removed |
+| Auth handshake | ✅ | `verifyAccessToken` — keep |
+| Redis adapter | 🔒 | Keep; required for multi-instance |
+| Call signalling | 🔒 | Via `shared/realtime.emitToUser` + rooms — **do not move into socket file** |
+| Legacy | ⚠️ | `emitNotification` + `connectedUsers` used by `user.service` signup; keep behaviour; optional file split E3 |
+| Debris | ✅ | Stripped in E2; console → pino logger |
 
-**Align:** none beyond socket folder move (global E).  
-**Batch:** E (socket host only)
+**Align:** E1 move + E2 cleanup; presence stays where it is.  
+**Batch:** E  
+**Forbidden:** attaching socket to API HTTP server, CORS product change, rewriting notify onto rooms without approval
 
 ---
 
@@ -413,14 +442,12 @@ Complete does **not** mean every folder looks identical to a Frafol starter. It 
 
 ---
 
-## Approval gate
+## Approval gate — after Wave 2
 
-Please reply with:
+Wave 2 (L3 + E1/E2) is implemented and verified. Remaining optional/gated work:
 
-1. **Approved batches** (e.g. `A, B, C, D, F, L2` first wave).  
-2. **Package name** for Batch B (`doctordost-backend`?).  
-3. **Constants convention:** keep `*.constants.ts` (recommended) vs migrate to `*.constant.ts`.  
-4. **L3 (money-adjacent controller extraction):** in or out of first wave.  
-5. **J (S3 profiles):** in or out.
+1. **E3** — optional `emitNotification` file split (deferred)  
+2. **J** — S3 profile uploads (not approved)  
+3. **L1 / L4** — optional legacy OTP thinning / doctorLedgerAdjustment file split  
 
-No application code will be modified until you approve.
+Full history: `docs/IMPLEMENTATION_LOG.md`.
