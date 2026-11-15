@@ -80,6 +80,43 @@ export const outboxHandlers: OutboxHandlers = {
     if (created) await pushToUser(p.userId, { type: 'withdrawal_decided', requestId: p.requestId, status: p.status });
   },
 
+  [OUTBOX_EVENT_TYPE.VERIFICATION_DECIDED_DOCTOR_NOTICE]: async (event) => {
+    const p = event.payload as {
+      userId: string;
+      verificationId: string;
+      status: 'approved' | 'rejected';
+      rejectionReason: string | null;
+      rejectionNote: string | null;
+      resubmissionAllowed: boolean | null;
+    };
+    const created = await deliverInApp({
+      eventId: event._id,
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.VERIFICATION,
+      title: p.status === 'approved' ? 'Verification approved' : 'Verification rejected',
+      body:
+        p.status === 'approved'
+          ? 'Your doctor verification was approved. You can complete your profile and go online when ready.'
+          : `Your doctor verification was rejected${p.rejectionReason ? ` (${p.rejectionReason})` : ''}${
+              p.rejectionNote ? `: ${p.rejectionNote}` : '.'
+            }${p.resubmissionAllowed === false ? ' Resubmission is not allowed.' : ' You may submit again if allowed.'}`,
+      data: {
+        kind: 'verification_decided',
+        verificationId: p.verificationId,
+        status: p.status,
+        rejectionReason: p.rejectionReason,
+        resubmissionAllowed: p.resubmissionAllowed,
+      },
+    });
+    if (created) {
+      await pushToUser(p.userId, {
+        type: 'verification_decided',
+        verificationId: p.verificationId,
+        status: p.status,
+      });
+    }
+  },
+
   [OUTBOX_EVENT_TYPE.REFUND_PATIENT_NOTICE]: async (event) => {
     const p = event.payload as {
       userId: string; callId: string; amountPaise: number; status: string; reference: string; refundEntryId: string;

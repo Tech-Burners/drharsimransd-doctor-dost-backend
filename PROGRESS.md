@@ -56,14 +56,47 @@ untouched.
 Verified: `npm run build`; `doctor.availability.int.test.ts` + `doctor.profile.int.test.ts` +
 `presence.sweep.int.test.ts` (18); `call.int.test.ts` filtered `doctor presence` (7).
 
-**Task 8.2e — Public doctor list & detail: DONE (uncommitted).** `GET /api/v1/doctors` and
-`GET /api/v1/doctors/:id` (public, no auth). Approved + non-deleted only; filters `specialty`
-and `online` (Mongo `isOnline` cache); fixed sort `ratingAvg` desc; pagination `page`/`limit`
-(max 50). Public card: name/profileImage + professional/rate/rating/online fields. Never PAN,
-bank, UPI, commission, approval, email, phone. No new indexes (existing
-`approvalStatus`+`ratingAvg` / `isOnline` indexes used). Self-service PUTs unchanged.
+**Task 8.2e — Public doctor list & detail: DONE.** Committed in `cfb430e` with 8.1–8.2d.
 
-Verified: `npm run build`; full `src/app/modules/doctor/` — **32** tests.
+**Task 8.3a — Doctor verification submit: DONE (uncommitted).**
+`POST /api/v1/doctor/verification` — doctor role; Doctor from `actor.userId`; empty strict body;
+certificate from existing `Doctor.certificatePath` (422 if missing); `attemptNo = last + 1`;
+blocks pending attempt (409) and `resubmissionAllowed === false` (403); soft-deleted excluded;
+E11000 → 409; does **not** change `approvalStatus`; phone not required at submit. No new index.
+
+Verified: `npm run build`; `doctorVerification.submit.int.test.ts` (11); doctor public +
+availability regression; auth `doctor gates` (3).
+
+**Task 8.3b — Admin verification queue: DONE (uncommitted).**
+`GET /api/v1/admin/verifications` — admin only; non-deleted attempts; pending first then oldest
+`submittedAt`; optional `status` filter; pagination; `waitingSeconds` for pending (`now -
+submittedAt`); doctor summary + `phoneVerified`; no pan/bank/upi/email/phone. Submit (8.3a)
+unchanged. No schema/index changes.
+
+Verified: `npm run build`; full `doctorVerification/` — **18** tests.
+
+**Task 8.3c — Admin verification decide: DONE (uncommitted).**
+`POST /api/v1/admin/verifications/:id/decide` — approve | reject (strict). Approve:
+`assertDoctorMayBeApproved` then attempt + `Doctor.approvalStatus = approved`. Reject: enum
+reason + note + `resubmissionAllowed`; attempt + `approvalStatus = rejected`. Once-only atomic
+claim; concurrent → one 200 / one 409. Session: attempt + doctor + outbox
+`verification.decided_doctor_notice` → in-app `NOTIFICATION_TYPE.VERIFICATION` + best-effort
+push. Gate untouched. No schema/index changes.
+
+Verified: `npm run build`; full `doctorVerification/` — **29** tests; auth `doctor gates` (3);
+refund outbox delivery (1); withdrawal PAID decide (1).
+
+**Task 8.4 — Ratings HTTP: DONE (uncommitted).**
+`POST /calls/:id/rating` (patient; completed only; not free; once; stars 1–5 int);
+`GET /doctors/:id/ratings` (public non-hidden); `GET /admin/ratings`;
+`POST /admin/ratings/:id/hide` (admin; idempotent; aggregate remove once).
+Eligible: `completed` only (not `ended_low_balance`). Free short calls rejected. Aggregates via
+atomic Doctor pipeline updates in a session with create/hide. Schema defaults for Q5
+(`isPublic=true`, `patientDisplay=name`); hide admin-only; **Q5 unconfirmed**. No schema/index
+changes.
+
+Verified: `npm run build`; `rating.int.test.ts` + `doctor.public.int.test.ts` (24); profile +
+call history regressions.
 
 ## Done
 
@@ -98,7 +131,11 @@ Verified: `npm run build`; full `src/app/modules/doctor/` — **32** tests.
 - **Phase 8 Task 8.2a/b - Doctor scaffold + rates.** Implemented, uncommitted. See section above.
 - **Phase 8 Task 8.2c - Doctor profile.** Implemented, uncommitted. See section above.
 - **Phase 8 Task 8.2d - Doctor availability.** Implemented, uncommitted. See section above.
-- **Phase 8 Task 8.2e - Public doctor list & detail.** Implemented, uncommitted. See section above.
+- **Phase 8 Task 8.2e - Public doctor list & detail.** Implemented. See section above.
+- **Phase 8 Task 8.3a - Doctor verification submit.** Implemented, uncommitted. See section above.
+- **Phase 8 Task 8.3b - Admin verification queue.** Implemented, uncommitted. See section above.
+- **Phase 8 Task 8.3c - Admin verification decide.** Implemented, uncommitted. See section above.
+- **Phase 8 Task 8.4 - Ratings HTTP.** Implemented, uncommitted. See section above.
 
 ### Git history (`main`)
 

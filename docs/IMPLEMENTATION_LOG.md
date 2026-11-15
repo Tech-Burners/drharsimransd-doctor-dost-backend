@@ -293,3 +293,142 @@ Authorized: **8.2e only**. Next Phase 8 work (verification / ratings) awaits app
 ### Not in this task
 
 Verification HTTP, ratings HTTP, Phase 9.
+
+---
+
+## Phase 8 — Task 8.3a Doctor verification submit (completed, uncommitted)
+
+Authorized: **8.3a only**. Next: **8.3b** admin queue (not started — awaiting approval).
+
+| Item | Detail |
+|---|---|
+| Endpoint | `POST /api/v1/doctor/verification` |
+| Auth | `authenticate` → `requireRole(DOCTOR)` |
+| Body | `{}` strict (no doctorId, no certificate upload) |
+| Certificate | Existing `Doctor.certificatePath` (trimmed); 422 if empty |
+| attemptNo | Latest non-deleted attempt + 1 (or 1) |
+| Blocks | Pending attempt → 409; latest rejected with `resubmissionAllowed: false` → 403 |
+| Race | Existing unique `{ doctorId, attemptNo }` partial index; E11000 → 409 |
+| Untouched | `approvalStatus`, `assertDoctorMayBeApproved`, admin queue/decide, outbox/notifications, schema/indexes |
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `doctorVerification.submit.int.test.ts` | Pass — **11** tests |
+| doctor public + availability ints | Pass |
+| auth `doctor gates` | Pass — **3** tests |
+
+### Not in this task
+
+Admin verification queue (8.3b), decide + notify (8.3c), Ratings, Phase 9. No single-pending DB index added (service-enforced).
+
+---
+
+## Phase 8 — Task 8.3b Admin verification queue (completed, uncommitted)
+
+Authorized: **8.3b only**. Next: **8.3c** decide + notify (not started — awaiting approval).
+
+| Item | Detail |
+|---|---|
+| Endpoint | `GET /api/v1/admin/verifications` |
+| Auth | `authenticate` → `requireRole(ADMIN)` |
+| Query | Optional `status` (`pending`/`approved`/`rejected`); `page`/`limit` (default 20, max 100); strict |
+| Order | Pending first, then `submittedAt` asc, `_id` asc |
+| Waiting | `waitingSeconds` = floor((now − submittedAt) / 1000) for pending; `null` otherwise |
+| Doctor | id, name, profileImage, specialty, qualification, registration/council, experience, approvalStatus, phoneVerified |
+| Excluded | pan, bank*, upi, email, phone, commission, rates |
+| Soft-delete | Excluded via plugin on count + aggregate |
+| Untouched | 8.3a submit, decide/notify, gates, schema/indexes |
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `doctorVerification/` (submit + adminList) | Pass — **18** tests |
+
+### Not in this task
+
+Decide + notify (8.3c), Ratings, Phase 9.
+
+---
+
+## Phase 8 — Task 8.3c Admin verification decide (completed, uncommitted)
+
+Authorized: **8.3c only**. Next: Ratings HTTP (not started — awaiting approval).
+
+| Item | Detail |
+|---|---|
+| Endpoint | `POST /api/v1/admin/verifications/:id/decide` |
+| Auth | `authenticate` → `requireRole(ADMIN)` |
+| Approve | `assertDoctorMayBeApproved` → attempt `approved` + `Doctor.approvalStatus = approved` |
+| Reject | enum `rejectionReason` + `rejectionNote` (min 3) + `resubmissionAllowed` → attempt `rejected` + `Doctor.approvalStatus = rejected` |
+| Once-only | `findOneAndUpdate` on `status: pending`; second/concurrent → 409 |
+| Session | Attempt + Doctor + OutboxEvent together (`runInTransaction`) |
+| Outbox | New type `verification.decided_doctor_notice`; handler → in-app `verification` + best-effort FCM |
+| Untouched | 8.3a submit, 8.3b list, `doctor.gate` internals, refund/withdrawal handlers, schema/indexes |
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `doctorVerification/` (submit + adminList + decide) | Pass — **29** tests |
+| auth `doctor gates` | Pass — **3** |
+| refund outbox delivery | Pass — **1** |
+| withdrawal PAID decide | Pass — **1** |
+
+### Not in this task
+
+Ratings HTTP, Phase 9.
+
+---
+
+## Phase 8 — Task 8.4 Ratings HTTP (completed, uncommitted)
+
+Authorized: **Ratings HTTP**. Next Phase 8 leftovers / Phase 9 await approval.
+
+### Q5 — UNCONFIRMED (documented, not invented)
+
+| Question | Temporary stance shipped |
+|---|---|
+| Are comments public? | Ratings created with `isPublic: true` (schema default); public list returns `comment` |
+| Reviewer named? | `patientDisplay: 'name'` (schema default); public list shows `patientName` |
+| Who may hide? | **Admin-only** hide endpoint; no patient/doctor hide |
+
+Policy remains unconfirmed per `BUILD_PLAN` / `CLAUDE.md` / `TECHNICAL_DECISIONS` §6.
+
+### Endpoints
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/calls/:id/rating` | Patient; own `completed` only; not free; once; stars 1–5 int |
+| GET | `/doctors/:id/ratings` | Public; `isPublic && hiddenAt==null`; paginated |
+| GET | `/admin/ratings` | Admin; all rows |
+| POST | `/admin/ratings/:id/hide` | Admin; sets hidden*; idempotent; aggregate remove once |
+
+### Approved eligibility / aggregates
+
+- Eligible: `status === completed` only (`ended_low_balance` rejected).
+- Free short calls rejected.
+- Create + hide run in `runInTransaction`; Doctor `ratingAvg`/`ratingCount` updated with atomic aggregation-pipeline `$set` (no full-collection recompute on list).
+- Hide claimed with `hiddenAt: null` filter so concurrent hides cannot double-decrement; `ratingCount >= 1` guard.
+
+### Untouched
+
+Call billing/wallet/verification/presence/notifications; Rating schema defaults; no new indexes.
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `rating.int.test.ts` + `doctor.public.int.test.ts` | Pass — **24** |
+| `doctor.profile.int.test.ts` | Pass — **7** |
+| `call.int.test.ts` `-t "call history"` | Pass — **1** |
+
+### Not in this task
+
+Phase 9; resolving Q5 with the client.

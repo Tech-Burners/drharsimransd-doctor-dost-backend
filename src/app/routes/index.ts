@@ -12,6 +12,15 @@ import { callRoutes } from "../modules/call/call.route";
 import { prescriptionCallRoutes, prescriptionRoutes } from "../modules/prescription/prescription.route";
 import { adminWithdrawalRoutes, doctorFinanceRoutes } from "../modules/withdrawalRequest/withdrawal.route";
 import { doctorPublicRoutes, doctorSelfRoutes } from "../modules/doctor/doctor.route";
+import {
+  adminVerificationRoutes,
+  doctorVerificationRoutes,
+} from "../modules/doctorVerification/doctorVerification.route";
+import {
+  adminRatingRoutes,
+  callRatingRoutes,
+  doctorRatingRoutes,
+} from "../modules/rating/rating.route";
 
 const router = Router();
 
@@ -62,6 +71,10 @@ const moduleRoutes = [
     route: prescriptionCallRoutes
   },
   {
+    path: "/calls",
+    route: callRatingRoutes
+  },
+  {
     path: "/prescriptions",
     route: prescriptionRoutes
   },
@@ -74,12 +87,28 @@ const moduleRoutes = [
     route: doctorSelfRoutes
   },
   {
+    path: "/doctor",
+    route: doctorVerificationRoutes
+  },
+  {
+    path: "/doctors",
+    route: doctorRatingRoutes
+  },
+  {
     path: "/doctors",
     route: doctorPublicRoutes
   },
   {
     path: "/admin/withdrawals",
     route: adminWithdrawalRoutes
+  },
+  {
+    path: "/admin/verifications",
+    route: adminVerificationRoutes
+  },
+  {
+    path: "/admin/ratings",
+    route: adminRatingRoutes
   }
 
 ];

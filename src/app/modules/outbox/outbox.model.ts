@@ -12,6 +12,7 @@ export const OUTBOX_EVENT_TYPE = {
   REFUND_DOCTOR_NOTICE: 'refund.doctor_notice',
   PRESCRIPTION_REMINDER: 'prescription.reminder',
   WITHDRAWAL_DECIDED_DOCTOR_NOTICE: 'withdrawal.decided_doctor_notice',
+  VERIFICATION_DECIDED_DOCTOR_NOTICE: 'verification.decided_doctor_notice',
 } as const;
 
 export const OUTBOX_STATUS = {

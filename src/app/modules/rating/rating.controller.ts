@@ -1,0 +1,65 @@
+import { Request, Response } from 'express';
+import httpStatus from 'http-status';
+import catchAsync from '../../utils/catchAsync';
+import sendResponse from '../../utils/sendResponse';
+import { ratingService } from './rating.service';
+
+const actorOf = (req: Request) => ({
+  userId: req.user.userId as string,
+  role: req.user.role as string,
+});
+
+const create = catchAsync(async (req: Request, res: Response) => {
+  const data = await ratingService.create(actorOf(req), req.params.id, {
+    stars: req.body.stars,
+    comment: req.body.comment,
+  });
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: 'Rating submitted successfully',
+    data,
+  });
+});
+
+const listPublicForDoctor = catchAsync(async (req: Request, res: Response) => {
+  const { rows, meta } = await ratingService.listPublicForDoctor(req.params.id, {
+    page: Number(req.query.page) || 1,
+    limit: Number(req.query.limit) || 20,
+  });
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Ratings retrieved successfully',
+    data: rows,
+    meta,
+  });
+});
+
+const listForAdmin = catchAsync(async (req: Request, res: Response) => {
+  const { rows, meta } = await ratingService.listForAdmin({
+    page: Number(req.query.page) || 1,
+    limit: Number(req.query.limit) || 20,
+  });
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Ratings fetched successfully',
+    data: rows,
+    meta,
+  });
+});
+
+const hide = catchAsync(async (req: Request, res: Response) => {
+  const data = await ratingService.hide(actorOf(req), req.params.id, {
+    reason: req.body.reason,
+  });
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: data.alreadyHidden ? 'Rating was already hidden' : 'Rating hidden successfully',
+    data,
+  });
+});
+
+export const ratingController = { create, listPublicForDoctor, listForAdmin, hide };
