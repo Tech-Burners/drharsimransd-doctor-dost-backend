@@ -6,21 +6,21 @@ import { requireIdempotency } from '../../middleware/requireIdempotency';
 import { USER_ROLE } from '../user/user.constants';
 import { registerRoute } from '../../../shared/openapi';
 import { walletBodies, walletValidation } from './wallet.validation';
-import { walletControllers } from './wallet.controller';
+import { walletController } from './wallet.controller';
 
 export const walletRoutes = Router();
 
 // authenticate -> requireRole -> validation -> idempotency -> controller.
 // Ownership: the service only ever reads and writes the token subject's own wallet.
 walletRoutes
-  .get('/', authenticate, requireRole(USER_ROLE.PATIENT), validateRequest(walletValidation.listSchema), walletControllers.getWallet)
+  .get('/', authenticate, requireRole(USER_ROLE.PATIENT), validateRequest(walletValidation.listSchema), walletController.getWallet)
   .post(
     '/orders',
     authenticate,
     requireRole(USER_ROLE.PATIENT),
     validateRequest(walletValidation.createOrderSchema),
     requireIdempotency(),
-    walletControllers.createOrder,
+    walletController.createOrder,
   );
 
 const bearer = [{ bearerAuth: [] }];

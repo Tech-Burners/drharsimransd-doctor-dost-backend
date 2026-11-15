@@ -8,6 +8,8 @@ import { Notification } from '../notification/notification.model';
 import { NOTIFICATION_TYPE } from '../notification/notification.constants';
 import { NotificationSetting } from '../notificationSetting/notificationSetting.model';
 import { OUTBOX_EVENT_TYPE } from './outbox.model';
+import { DeviceToken } from '../deviceToken/deviceToken.model';
+import { trySendPush } from '../../../shared/fcm';
 import { OutboxHandlers } from './outbox.service';
 
 /** Display only: integer paise to "₹1,234.50". Money is never stored or computed this way. */
@@ -17,27 +19,67 @@ export const formatRupees = (paise: number): string =>
 const deliverInApp = async (input: {
   eventId: unknown;
   userId: string;
+  type?: (typeof NOTIFICATION_TYPE)[keyof typeof NOTIFICATION_TYPE];
   title: string;
   body: string;
   data: Record<string, unknown>;
-}) => {
+}): Promise<boolean> => {
   const eventId = String(input.eventId);
   // Idempotent: at-least-once delivery must not create two notifications.
-  if (await Notification.exists({ userId: input.userId, 'data.outboxEventId': eventId })) return;
+  if (await Notification.exists({ userId: input.userId, 'data.outboxEventId': eventId })) return false;
 
   const prefs = await NotificationSetting.findOne({ userId: input.userId }).lean();
-  if (prefs && (prefs as Record<string, unknown>)[NOTIFICATION_TYPE.PAYMENT] === false) return;
+  const type = input.type ?? NOTIFICATION_TYPE.PAYMENT;
+  if (prefs && (prefs as Record<string, unknown>)[type] === false) return false;
 
   await Notification.create({
     userId: new Types.ObjectId(input.userId),
-    type: NOTIFICATION_TYPE.PAYMENT,
+    type,
     title: input.title,
     body: input.body,
     data: { ...input.data, outboxEventId: eventId },
   });
+  return true;
+};
+
+/** Best-effort FCM data message to every device of the user. Only called when a notice was newly created. */
+const pushToUser = async (userId: string, data: Record<string, string>) => {
+  const tokens = (await DeviceToken.find({ userId }).select('token').lean()).map((t) => t.token);
+  await trySendPush(tokens, data);
 };
 
 export const outboxHandlers: OutboxHandlers = {
+  [OUTBOX_EVENT_TYPE.PRESCRIPTION_REMINDER]: async (event) => {
+    const p = event.payload as { userId: string; callId: string; deadlineAt: string };
+    const created = await deliverInApp({
+      eventId: event._id,
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.PRESCRIPTION,
+      title: 'Prescription due',
+      body: 'Please submit the prescription for your recent consultation. If it is not submitted in time the patient is refunded and the earning is forfeited.',
+      data: { kind: 'prescription_reminder', callId: p.callId, deadlineAt: p.deadlineAt },
+    });
+    if (created) await pushToUser(p.userId, { type: 'prescription_reminder', callId: p.callId, deadlineAt: p.deadlineAt });
+  },
+
+  [OUTBOX_EVENT_TYPE.WITHDRAWAL_DECIDED_DOCTOR_NOTICE]: async (event) => {
+    const p = event.payload as {
+      userId: string; requestId: string; status: 'paid' | 'rejected'; amountPaise: number; referenceNo: string | null; reason: string | null;
+    };
+    const created = await deliverInApp({
+      eventId: event._id,
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.WITHDRAWAL,
+      title: p.status === 'paid' ? 'Withdrawal paid' : 'Withdrawal rejected',
+      body:
+        p.status === 'paid'
+          ? `${formatRupees(p.amountPaise)} has been paid to you. Reference: ${p.referenceNo}.`
+          : `Your withdrawal of ${formatRupees(p.amountPaise)} was rejected: ${p.reason}. The money is back in your available balance.`,
+      data: { kind: 'withdrawal_decided', requestId: p.requestId, status: p.status, amountPaise: p.amountPaise, referenceNo: p.referenceNo },
+    });
+    if (created) await pushToUser(p.userId, { type: 'withdrawal_decided', requestId: p.requestId, status: p.status });
+  },
+
   [OUTBOX_EVENT_TYPE.REFUND_PATIENT_NOTICE]: async (event) => {
     const p = event.payload as {
       userId: string; callId: string; amountPaise: number; status: string; reference: string; refundEntryId: string;

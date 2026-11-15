@@ -4,8 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import osUtils from 'os-utils';
-import dotenv from 'dotenv';
-dotenv.config();
+import config from '../config';
 
 const responseLogFilePath = path.resolve(__dirname, '../../../logs/ResponseTime.log');
 const errorLogFilePath = path.resolve(__dirname, '../../../logs/app.log');
@@ -200,7 +199,7 @@ async function serverHomePage(): Promise<string> {
     <head>
       <meta charset="UTF-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <title>${process.env.PROJECT_NAME} updated Server</title>
+      <title>${config.project_name} updated Server</title>
       <style>
         @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;700&display=swap');
 
@@ -674,7 +673,7 @@ async function serverHomePage(): Promise<string> {
 
       <!-- Main Server Monitoring Content -->
       <div class="container" id="server-container">
-        <h1>${process.env.PROJECT_NAME} Server</h1>
+        <h1>${config.project_name} Server</h1>
         
         <div class="div-center">
         <button class="logout-button" onclick="logout()">Logout</button>
@@ -699,8 +698,8 @@ async function serverHomePage(): Promise<string> {
         function authenticate() {
           const username = document.getElementById('username').value;
           const password = document.getElementById('password').value;
-          const validUsername = "${process.env.MONITOR_USERNAME}";
-          const validPassword = "${process.env.MONITOR_PASSWORD}";
+          const validUsername = "${config.monitor_username}";
+          const validPassword = "${config.monitor_password}";
 
           if (username === validUsername && password === validPassword) {
             localStorage.setItem('isLoggedIn', 'true');

@@ -28,6 +28,8 @@ export interface CallJobs {
   scheduleFinalize(callId: string, key: string, delayMs?: number): Promise<void>;
   /** The 1 hour reminder and 2 hour expiry. Job id = call id on each queue, so enqueuing twice is a no-op. */
   schedulePrescriptionJobs(callId: string, reminderDelayMs: number, expiryDelayMs: number): Promise<void>;
+  /** After a prescription is submitted: remove the reminder and the expiry job (job id = call id). */
+  removePrescriptionJobs(callId: string): Promise<void>;
 }
 
 const queues = new Map<string, Queue>();
@@ -50,6 +52,13 @@ const bullJobs: CallJobs = {
   async schedulePrescriptionJobs(callId, reminderDelayMs, expiryDelayMs) {
     await enqueue(queueOf(CALL_QUEUES.PRESCRIPTION_REMINDER), 'reminder', { callId }, { delay: reminderDelayMs, jobId: callId });
     await enqueue(queueOf(CALL_QUEUES.PRESCRIPTION_EXPIRY), 'expiry', { callId }, { delay: expiryDelayMs, jobId: callId });
+  },
+  async removePrescriptionJobs(callId) {
+    // remove() on a job that is gone, or already running, is harmless: the handlers re-read state anyway.
+    await Promise.allSettled([
+      queueOf(CALL_QUEUES.PRESCRIPTION_REMINDER).remove(callId),
+      queueOf(CALL_QUEUES.PRESCRIPTION_EXPIRY).remove(callId),
+    ]);
   },
 };
 

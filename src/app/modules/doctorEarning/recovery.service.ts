@@ -97,6 +97,46 @@ const applyToWithdrawal = async (
   return applied;
 };
 
+/**
+ * A withdrawal was REJECTED: the doctor was not paid, so the debt that request had settled is owed
+ * again. Done inside the decision's transaction; each reinstatement is an append-only
+ * `recovery_reopened` adjustment pointing at the same request.
+ */
+const reopenForRejectedWithdrawal = async (session: ClientSession, withdrawalRequestId: Id): Promise<number> => {
+  const settled = await DoctorLedgerAdjustment.find({
+    withdrawalRequestId,
+    type: DOCTOR_ADJUSTMENT_TYPE.RECOVERY_SETTLED,
+  })
+    .session(session)
+    .lean();
+  let reopened = 0;
+  for (const s of settled) {
+    const res = await DoctorEarning.updateOne(
+      { _id: s.earningId, recoveredPaise: { $gte: s.amountPaise } },
+      { $inc: { recoveredPaise: -s.amountPaise } },
+      { session },
+    );
+    if (res.modifiedCount !== 1) throw new AppError(httpStatus.CONFLICT, 'Recovery changed while a rejection was recorded');
+    await DoctorLedgerAdjustment.create(
+      [
+        {
+          doctorId: s.doctorId,
+          earningId: s.earningId,
+          callId: s.callId,
+          type: DOCTOR_ADJUSTMENT_TYPE.RECOVERY_REOPENED,
+          amountPaise: s.amountPaise,
+          withdrawalRequestId,
+          idempotencyKey: `earning:${s.earningId}:reopen:${withdrawalRequestId}`,
+          note: 'Withdrawal rejected: the debt it had settled is owed again',
+        },
+      ],
+      { session },
+    );
+    reopened += s.amountPaise;
+  }
+  return reopened;
+};
+
 /** Admin: list open recoveries (read only). */
 const listOpen = async (page: number, limit: number) => {
   const filter = { recoveryPaise: { $gt: 0 } };
@@ -173,4 +213,11 @@ const writeOff = async (actor: { userId: string }, input: { earningId: string; n
   });
 };
 
-export const recoveryService = { outstandingForDoctor, getWithdrawable, applyToWithdrawal, listOpen, writeOff };
+export const recoveryService = {
+  outstandingForDoctor,
+  getWithdrawable,
+  applyToWithdrawal,
+  reopenForRejectedWithdrawal,
+  listOpen,
+  writeOff,
+};

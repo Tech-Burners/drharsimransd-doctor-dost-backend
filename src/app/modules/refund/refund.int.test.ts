@@ -300,7 +300,9 @@ describe('refund, reversal, recovery and outbox', () => {
       expect('alreadyRefunded' in first).toBe(false);
       expect((await reload(earning!._id))!.status).toBe('forfeited');
       expect((await Call.findById(callId).lean())!.prescriptionStatus).toBe('expired');
-      expect(await refundService.refundCallForExpiry(String(callId))).toEqual({ alreadyRefunded: true });
+      // Phase 7: the prescription is no longer pending, so a repeat run is a skipped no-op (it used to report
+      // alreadyRefunded). Either way it moves no money; the single refund row is asserted just below.
+      expect(await refundService.refundCallForExpiry(String(callId))).toEqual({ skipped: true });
       expect(await refundRows(callId)).toBe(1);
     });
 
@@ -766,7 +768,7 @@ describe('refund, reversal, recovery and outbox', () => {
       const adj = await DoctorLedgerAdjustment.find({ earningId }).lean();
       const sum = (t: string) => adj.filter((a) => a.type === t).reduce((s, a) => s + a.amountPaise, 0);
       expect(e.recoveryPaise).toBe(sum('recovery_recorded'));
-      expect(e.recoveredPaise).toBe(sum('recovery_settled'));
+      expect(e.recoveredPaise).toBe(sum('recovery_settled') - sum('recovery_reopened')); // a rejected withdrawal reopens debt
       expect(e.writtenOffPaise).toBe(sum('recovery_write_off'));
       expect(e.recoveredPaise + e.writtenOffPaise).toBeLessThanOrEqual(e.recoveryPaise);
       expect(e.recoveryPaise).toBeLessThanOrEqual(e.netPaise);

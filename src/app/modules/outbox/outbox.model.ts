@@ -10,6 +10,8 @@ import { model, Schema, Model } from 'mongoose';
 export const OUTBOX_EVENT_TYPE = {
   REFUND_PATIENT_NOTICE: 'refund.patient_notice',
   REFUND_DOCTOR_NOTICE: 'refund.doctor_notice',
+  PRESCRIPTION_REMINDER: 'prescription.reminder',
+  WITHDRAWAL_DECIDED_DOCTOR_NOTICE: 'withdrawal.decided_doctor_notice',
 } as const;
 
 export const OUTBOX_STATUS = {

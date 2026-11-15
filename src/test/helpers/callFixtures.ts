@@ -47,7 +47,12 @@ export class FakeJobs implements CallJobs {
   ringing: string[] = [];
   finalize: Array<{ callId: string; key: string }> = [];
   prescription: Array<{ callId: string; reminderDelayMs: number; expiryDelayMs: number }> = [];
+  removed: string[] = [];
   fail = false;
+  async removePrescriptionJobs(callId: string) {
+    if (this.fail) throw new Error('redis down');
+    this.removed.push(callId);
+  }
   async scheduleRingingTimeout(callId: string) {
     if (this.fail) throw new Error('redis down');
     this.ringing.push(callId);

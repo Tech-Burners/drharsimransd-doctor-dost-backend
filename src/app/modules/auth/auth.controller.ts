@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import httpStatus from 'http-status';
 import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
-import { authServices, RequestMeta } from './auth.service';
+import { authService, RequestMeta } from './auth.service';
 import { phoneVerificationService } from './phoneVerification.service';
 
 // Controllers only unwrap the request and delegate. The subject of every authenticated
@@ -14,7 +14,7 @@ const metaOf = (req: Request): RequestMeta => ({
 
 const register = catchAsync(async (req: Request, res: Response) => {
   const { name, email, password, role, phone } = req.body;
-  const result = await authServices.register({ name, email, password, role, phone }, metaOf(req));
+  const result = await authService.register({ name, email, password, role, phone }, metaOf(req));
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
@@ -24,7 +24,7 @@ const register = catchAsync(async (req: Request, res: Response) => {
 });
 
 const login = catchAsync(async (req: Request, res: Response) => {
-  const result = await authServices.login(
+  const result = await authService.login(
     { email: req.body.email, password: req.body.password },
     metaOf(req),
   );
@@ -37,7 +37,7 @@ const login = catchAsync(async (req: Request, res: Response) => {
 });
 
 const refresh = catchAsync(async (req: Request, res: Response) => {
-  const result = await authServices.refresh(req.body.refreshToken, metaOf(req));
+  const result = await authService.refresh(req.body.refreshToken, metaOf(req));
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
@@ -47,12 +47,12 @@ const refresh = catchAsync(async (req: Request, res: Response) => {
 });
 
 const logout = catchAsync(async (req: Request, res: Response) => {
-  await authServices.logout(req.body.refreshToken);
+  await authService.logout(req.body.refreshToken);
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Logged out', data: null });
 });
 
 const logoutAll = catchAsync(async (req: Request, res: Response) => {
-  await authServices.logoutAll({ userId: req.user.userId });
+  await authService.logoutAll({ userId: req.user.userId });
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
@@ -62,7 +62,7 @@ const logoutAll = catchAsync(async (req: Request, res: Response) => {
 });
 
 const forgotPassword = catchAsync(async (req: Request, res: Response) => {
-  const result = await authServices.forgotPassword({ email: req.body.email }, metaOf(req));
+  const result = await authService.forgotPassword({ email: req.body.email }, metaOf(req));
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
@@ -72,7 +72,7 @@ const forgotPassword = catchAsync(async (req: Request, res: Response) => {
 });
 
 const resetPassword = catchAsync(async (req: Request, res: Response) => {
-  await authServices.resetPassword(
+  await authService.resetPassword(
     { email: req.body.email, otp: req.body.otp, newPassword: req.body.newPassword },
     metaOf(req),
   );
@@ -85,7 +85,7 @@ const resetPassword = catchAsync(async (req: Request, res: Response) => {
 });
 
 const verifyEmail = catchAsync(async (req: Request, res: Response) => {
-  const result = await authServices.verifyEmail({ email: req.body.email, otp: req.body.otp }, metaOf(req));
+  const result = await authService.verifyEmail({ email: req.body.email, otp: req.body.otp }, metaOf(req));
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Email verified', data: result });
 });
 
@@ -93,7 +93,7 @@ const changePassword = catchAsync(async (req: Request, res: Response) => {
   const { userId } = req.user;
   const { newPassword, oldPassword } = req.body;
 
-  const result = await authServices.changePassword({ userId, newPassword, oldPassword });
+  const result = await authService.changePassword({ userId, newPassword, oldPassword });
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -119,7 +119,7 @@ const verifyPhoneOtp = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Phone number verified', data: result });
 });
 
-export const authControllers = {
+export const authController = {
   register,
   login,
   refresh,

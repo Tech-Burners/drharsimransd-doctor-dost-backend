@@ -2,14 +2,14 @@ import bcrypt from 'bcrypt';
 import httpStatus from 'http-status';
 import config from '../../config';
 import AppError from '../../error/AppError';
-import { otpSendEmail } from '../../utils/eamilNotifiacation';
-import { otpServices } from '../otp/otp.service';
+import { otpSendEmail } from '../../utils/emailNotification';
+import { otpService } from '../otp/otp.service';
 import { User } from '../user/user.model';
 import { USER_ROLE, USER_STATUS } from '../user/user.constants';
 import { TUserRole } from '../user/user.interface';
 import { clear, enforce, hit, lock, lockRemaining } from '../../../shared/rateLimit';
 import { logger } from '../../../shared/logger';
-import { AUTH_LIMITS as L } from './auth.constant';
+import { AUTH_LIMITS as L } from './auth.constants';
 import {
   issueTokenPair,
   revokeAllRefreshTokens,
@@ -41,7 +41,7 @@ const issueEmailCode = async (
   subject: string,
   name: string,
 ) => {
-  const issued = await otpServices.issueOtp({ sentTo: email, receiverType: 'email', purpose });
+  const issued = await otpService.issueOtp({ sentTo: email, receiverType: 'email', purpose });
   if (issued.ok) sendCodeByEmail(email, subject, name, issued.code, issued.expiredAt);
 };
 
@@ -166,7 +166,7 @@ const resetPassword = async (payload: { email: string; otp: string; newPassword:
   const user = await User.isUserActive(email);
   if (!user) throw new AppError(httpStatus.BAD_REQUEST, INVALID_CODE);
 
-  const consumed = await otpServices.consumeOtp(email, 'reset-password', payload.otp);
+  const consumed = await otpService.consumeOtp(email, 'reset-password', payload.otp);
   if (!consumed.ok) throw new AppError(httpStatus.BAD_REQUEST, INVALID_CODE);
 
   const hashed = await bcrypt.hash(payload.newPassword, Number(config.bcrypt_salt_rounds));
@@ -183,7 +183,7 @@ const verifyEmail = async (payload: { email: string; otp: string }, meta: Reques
   await enforce(`check:ip:${meta.ip}`, L.CHECK_IP_LIMIT, L.CHECK_WINDOW_S, 'Too many attempts. Try again later.');
   await enforce(`check:email:${email}`, L.CHECK_EMAIL_LIMIT, L.CHECK_WINDOW_S, 'Too many attempts. Try again later.');
 
-  const consumed = await otpServices.consumeOtp(email, 'email-verification', payload.otp);
+  const consumed = await otpService.consumeOtp(email, 'email-verification', payload.otp);
   if (!consumed.ok) throw new AppError(httpStatus.BAD_REQUEST, INVALID_CODE);
 
   await User.updateOne({ email }, { $set: { emailVerified: true } });
@@ -217,7 +217,7 @@ const changePassword = async ({
   return User.findByIdAndUpdate(userId, { password: hashedPassword }, { new: true });
 };
 
-export const authServices = {
+export const authService = {
   register,
   login,
   refresh,

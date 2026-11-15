@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { USER_ROLE } from '../user/user.constants';
-import { PASSWORD_MAX, PASSWORD_MIN, PHONE_REGEX } from './auth.constant';
+import { PASSWORD_MAX, PASSWORD_MIN, PHONE_REGEX } from './auth.constants';
 
 const email = z
   .string({ required_error: 'Email is required!' })

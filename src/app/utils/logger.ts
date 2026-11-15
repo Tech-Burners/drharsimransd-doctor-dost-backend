@@ -1,7 +1,9 @@
-
-
-
-
+/**
+ * Winston support for the server home-page monitor only.
+ * Application / worker / socket runtime logs must use `src/shared/logger` (pino).
+ * Keep `errorLineLogger` writing JSONL to logs/app.log for the home-page error table.
+ * Do not expand Winston usage for new features.
+ */
 import { createLogger, format, transports } from "winston";
 import DailyRotateFile from "winston-daily-rotate-file";
 import path from "path";

@@ -2,6 +2,13 @@
 
 Jest with ts-jest. Run everything with `npm test`.
 
+> **DoctorDost vs the Frafol starter guide:** `docs/BACKEND_STARTER_GUIDE.md` and
+> `docs/CODING_STANDARDS.md` describe `node:test` under `src/tests/` for greenfield Frafol-style
+> APIs. This project intentionally uses **Jest + ts-jest**, colocated `*.test.ts` /
+> `*.int.test.ts` next to modules, and `src/test/` for shared harness helpers. Money paths need a
+> real replica-set MongoDB; do not migrate the runner or relocate suites for architectural
+> alignment. See `docs/ARCHITECTURE_GAP_REPORT.md`.
+
 | Script | What it runs |
 |---|---|
 | `npm test` | every suite |

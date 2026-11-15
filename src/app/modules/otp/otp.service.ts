@@ -7,7 +7,7 @@ import config from '../../config';
 import { generateOptAndExpireTime } from './otp.utils';
 import { generateOtp } from '../../utils/otpGenerator';
 import { cooldown, clear as clearKeys } from '../../../shared/rateLimit';
-import { otpSendEmail } from '../../utils/eamilNotifiacation';
+import { otpSendEmail } from '../../utils/emailNotification';
 
 const createOtp = async ({
   name,
@@ -232,7 +232,7 @@ const resendOtpEmail = async ({ token,purpose }: { token: string, purpose: strin
   });
 };
 
-export const otpServices = {
+export const otpService = {
   createOtp,
   checkOtpByEmail,
   checkOtpByNumber,

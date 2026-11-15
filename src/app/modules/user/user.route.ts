@@ -3,7 +3,7 @@ import auth from '../../middleware/auth';
 import fileUpload from '../../middleware/fileUpload';
 import parseData from '../../middleware/parseData';
 import validateRequest from '../../middleware/validateRequest';
-import { verifyOtpValidations } from '../otp/otp.validation';
+import { otpValidation } from '../otp/otp.validation';
 import { userController } from './user.controller';
 import { userValidation } from './user.validation';
 import { USER_ROLE } from './user.constants';
@@ -26,7 +26,7 @@ userRoutes
   .post(
     '/create-user-verify-otp',
     legacySignup,
-    validateRequest(verifyOtpValidations.verifyOtpZodSchema),
+    validateRequest(otpValidation.verifyOtpZodSchema),
     userController.userCreateVarification,
   )
 

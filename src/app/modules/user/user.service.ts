@@ -5,12 +5,12 @@ import mongoose from 'mongoose'
 import AppError from '../../error/AppError'
 import { User } from './user.model'
 import config from '../../config'
-import { otpServices } from '../otp/otp.service'
+import { otpService } from '../otp/otp.service'
 import { generateOptAndExpireTime } from '../otp/otp.utils'
 import { TPurposeType } from '../otp/otp.interface'
-import { otpSendEmail} from '../../utils/eamilNotifiacation'
+import { otpSendEmail} from '../../utils/emailNotification'
 import { createToken, verifyToken } from '../../utils/tokenManage'
-import { getAdminId } from '../../DB/adminStrore'
+import { getAdminId } from '../../DB/adminStore'
 import { emitNotification } from '../../../socketIo'
 import { USER_ROLE, USER_STATUS } from './user.constants'
 import { NOTIFICATION_TYPE } from '../notification/notification.constants'
@@ -35,7 +35,7 @@ const createUserToken = async (payload: TUserCreate) => {
     throw new AppError(httpStatus.BAD_REQUEST, 'User already exist!!')
   }
 
-  const { isExist, isExpireOtp } = await otpServices.checkOtpByEmail(
+  const { isExist, isExpireOtp } = await otpService.checkOtpByEmail(
     email,
     'email-verification'
   )
@@ -52,9 +52,9 @@ const createUserToken = async (payload: TUserCreate) => {
       expiredAt,
     }
 
-    await otpServices.updateOtpByEmail(email, otpPurpose, otpUpdateData)
+    await otpService.updateOtpByEmail(email, otpPurpose, otpUpdateData)
   } else if (!isExist) {
-    await otpServices.createOtp({
+    await otpService.createOtp({
       name: name ?? (role === 'doctor' ? 'Doctor' : 'Patient'),
       sentTo: email,
       receiverType: 'email',
@@ -113,7 +113,7 @@ const otpVerifyAndCreateUser = async ({
   const { name, email, password, role,} = decodeData
 
 
-  const isOtpMatch = await otpServices.otpMatch(email, 'email-verification', otp);
+  const isOtpMatch = await otpService.otpMatch(email, 'email-verification', otp);
 
   if (!isOtpMatch) {
     throw new AppError(httpStatus.BAD_REQUEST, 'OTP did not match');

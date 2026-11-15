@@ -6,7 +6,7 @@ import { requireIdempotency } from '../../middleware/requireIdempotency';
 import { USER_ROLE } from '../user/user.constants';
 import { registerRoute } from '../../../shared/openapi';
 import { callBodies, callValidation } from './call.validation';
-import { callControllers } from './call.controller';
+import { callController } from './call.controller';
 
 export const callRoutes = Router();
 
@@ -15,12 +15,12 @@ const { PATIENT, DOCTOR, ADMIN } = USER_ROLE;
 // authenticate -> requireRole -> validation -> idempotency -> controller. Ownership is inside
 // the service, which takes an actor and a target.
 callRoutes
-  .post('/', authenticate, requireRole(PATIENT), validateRequest(callValidation.startSchema), requireIdempotency(), callControllers.start)
-  .get('/', authenticate, requireRole(PATIENT, DOCTOR, ADMIN), validateRequest(callValidation.listSchema), callControllers.list)
-  .get('/:id', authenticate, requireRole(PATIENT, DOCTOR, ADMIN), validateRequest(callValidation.idSchema), callControllers.getOne)
-  .post('/:id/accept', authenticate, requireRole(DOCTOR), validateRequest(callValidation.idSchema), callControllers.accept)
-  .post('/:id/reject', authenticate, requireRole(DOCTOR), validateRequest(callValidation.idSchema), callControllers.reject)
-  .post('/:id/end', authenticate, requireRole(PATIENT, DOCTOR), validateRequest(callValidation.idSchema), callControllers.end);
+  .post('/', authenticate, requireRole(PATIENT), validateRequest(callValidation.startSchema), requireIdempotency(), callController.start)
+  .get('/', authenticate, requireRole(PATIENT, DOCTOR, ADMIN), validateRequest(callValidation.listSchema), callController.list)
+  .get('/:id', authenticate, requireRole(PATIENT, DOCTOR, ADMIN), validateRequest(callValidation.idSchema), callController.getOne)
+  .post('/:id/accept', authenticate, requireRole(DOCTOR), validateRequest(callValidation.idSchema), callController.accept)
+  .post('/:id/reject', authenticate, requireRole(DOCTOR), validateRequest(callValidation.idSchema), callController.reject)
+  .post('/:id/end', authenticate, requireRole(PATIENT, DOCTOR), validateRequest(callValidation.idSchema), callController.end);
 
 const bearer = [{ bearerAuth: [] }];
 const idempotency = z.object({ 'Idempotency-Key': z.string().min(1).max(255) });

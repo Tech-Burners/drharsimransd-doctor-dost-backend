@@ -3,14 +3,14 @@
 // carries only the code.
 import httpStatus from 'http-status';
 import AppError from '../../error/AppError';
-import { otpServices } from '../otp/otp.service';
+import { otpService } from '../otp/otp.service';
 import { User } from '../user/user.model';
 import { USER_ROLE } from '../user/user.constants';
 import { enforce } from '../../../shared/rateLimit';
 import { logger } from '../../../shared/logger';
 import { sendSms, SmsNotConfiguredError } from '../../../shared/sms';
 import config from '../../config';
-import { AUTH_LIMITS as L, PHONE_REGEX } from './auth.constant';
+import { AUTH_LIMITS as L, PHONE_REGEX } from './auth.constants';
 
 export interface Actor {
   userId: string;
@@ -45,7 +45,7 @@ const sendOtp = async (actor: Actor, ip: string) => {
     throw new AppError(httpStatus.CONFLICT, 'Phone number is already verified');
   }
 
-  const issued = await otpServices.issueOtp({ sentTo: user.phone, receiverType: 'phone', purpose: PURPOSE });
+  const issued = await otpService.issueOtp({ sentTo: user.phone, receiverType: 'phone', purpose: PURPOSE });
   if (!issued.ok) {
     throw new AppError(
       httpStatus.TOO_MANY_REQUESTS,
@@ -60,7 +60,7 @@ const sendOtp = async (actor: Actor, ip: string) => {
     );
   } catch (err) {
     // Not delivered: withdraw the code and the cooldown so the doctor can try again.
-    await otpServices.revokeOtp(user.phone, PURPOSE);
+    await otpService.revokeOtp(user.phone, PURPOSE);
     logger.error({ err, userId: actor.userId }, 'phone OTP SMS failed');
     if (err instanceof SmsNotConfiguredError) {
       throw new AppError(httpStatus.SERVICE_UNAVAILABLE, 'SMS service is not available. Please try again later.');
@@ -90,7 +90,7 @@ const verifyOtp = async (actor: Actor, otp: string) => {
     throw new AppError(httpStatus.CONFLICT, 'Phone number is already verified');
   }
 
-  const result = await otpServices.consumeOtp(user.phone, PURPOSE, otp);
+  const result = await otpService.consumeOtp(user.phone, PURPOSE, otp);
   if (!result.ok) {
     if (result.reason === 'locked') {
       throw new AppError(httpStatus.TOO_MANY_REQUESTS, 'Too many incorrect attempts. Request a new OTP.');

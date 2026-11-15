@@ -1,14 +1,16 @@
 import { Router } from "express";
 import { userRoutes } from "../modules/user/user.route";
 import { authRoutes } from "../modules/auth/auth.route";
-import { otpRoutes } from "../modules/otp/otp.routes";
+import { otpRoutes } from "../modules/otp/otp.route";
 import { settingsRoutes } from "../modules/setting/setting.route";
-import { ContactRoutes } from "../modules/contactUs/contactUs.route";
+import { contactUsRoutes } from "../modules/contactUs/contactUs.route";
 import { healthRoutes } from "../modules/health/health.route";
 import { walletRoutes } from "../modules/wallet/wallet.route";
 import { refundRoutes } from "../modules/refund/refund.route";
 import { recoveryRoutes } from "../modules/doctorEarning/recovery.route";
 import { callRoutes } from "../modules/call/call.route";
+import { prescriptionCallRoutes, prescriptionRoutes } from "../modules/prescription/prescription.route";
+import { adminWithdrawalRoutes, doctorFinanceRoutes } from "../modules/withdrawalRequest/withdrawal.route";
 
 const router = Router();
 
@@ -36,7 +38,7 @@ const moduleRoutes = [
 
   {
     path: "/contactUs",
-    route: ContactRoutes
+    route: contactUsRoutes
   },
   {
     path: "/wallet",
@@ -53,6 +55,22 @@ const moduleRoutes = [
   {
     path: "/calls",
     route: callRoutes
+  },
+  {
+    path: "/calls",
+    route: prescriptionCallRoutes
+  },
+  {
+    path: "/prescriptions",
+    route: prescriptionRoutes
+  },
+  {
+    path: "/doctor",
+    route: doctorFinanceRoutes
+  },
+  {
+    path: "/admin/withdrawals",
+    route: adminWithdrawalRoutes
   }
 
 ];

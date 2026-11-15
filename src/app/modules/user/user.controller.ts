@@ -4,10 +4,9 @@ import sendResponse from '../../utils/sendResponse';
 import { userService } from './user.service';
 
 import httpStatus from 'http-status';
-import { storeFile, storeFiles } from '../../utils/fileHelper';
+import { storeFile } from '../../utils/fileHelper';
 import AppError from '../../error/AppError';
-import { User } from './user.model';
-import { otpSendEmail } from '../../utils/eamilNotifiacation';
+import { otpSendEmail } from '../../utils/emailNotification';
 
 
 const createUser = catchAsync(async (req: Request, res: Response) => {

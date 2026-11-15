@@ -15,13 +15,18 @@ import { randomUUID } from 'crypto';
 import { runWithContext } from './shared/requestContext';
 import { startOutboxWorker } from './app/modules/outbox/outbox.worker';
 import { startCallWorkers } from './app/modules/call/call.worker';
+import { startPrescriptionWorkers } from './app/modules/prescription/prescription.worker';
 
 initSentry('worker');
 
 const workers: Worker[] = [];
 
 // Later phases register their queue workers here via createWorker() from shared/queue.
-const startWorkers = async (): Promise<Worker[]> => [await startOutboxWorker(), ...(await startCallWorkers())];
+const startWorkers = async (): Promise<Worker[]> => [
+  await startOutboxWorker(),
+  ...(await startCallWorkers()),
+  ...(await startPrescriptionWorkers()),
+];
 
 const shutdown = async (signal: string, code = 0) => {
   logger.info({ signal }, 'worker shutting down');

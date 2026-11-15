@@ -52,6 +52,20 @@ export interface RefundInput {
   refundedBy: string | null;
   /** Expiry path: also set the call's prescriptionStatus to 'expired' in the same session. */
   markPrescriptionExpired?: boolean;
+  /**
+   * Expiry path: refund ONLY if the prescription is still pending, decided INSIDE the session. A
+   * prescription submitted a moment earlier must win; it has released the doctor's earning and an
+   * expiry refund would wrongly reverse it.
+   */
+  requirePrescriptionPending?: boolean;
+}
+
+/** Thrown inside the session when requirePrescriptionPending is set and it no longer is. */
+export class PrescriptionNotPendingError extends Error {
+  constructor() {
+    super('prescription is no longer pending');
+    this.name = 'PrescriptionNotPendingError';
+  }
 }
 
 export type EarningAction = 'none' | 'forfeited' | 'reversed';
@@ -216,8 +230,9 @@ const settleEarning = async (
  * snapshot. The callback touches only the database (it is re-run on a transient error).
  */
 export const refundCallInSession = async (session: ClientSession, input: RefundInput): Promise<RefundResult> => {
-  const call = await Call.findById(input.callId).select('_id patientId doctorId').session(session).lean();
+  const call = await Call.findById(input.callId).select('_id patientId doctorId prescriptionStatus').session(session).lean();
   if (!call) throw new AppError(httpStatus.NOT_FOUND, 'Call not found');
+  if (input.requirePrescriptionPending && call.prescriptionStatus !== 'pending') throw new PrescriptionNotPendingError();
 
   // The ledger, not the call document, says what was charged.
   const charge = await WalletLedger.findOne({ idempotencyKey: chargeKey(input.callId) }).session(session).lean();
@@ -324,7 +339,7 @@ const refundCall = async (
  * Expiry-job entry point (Phase 7 will call it). Already refunded is a success, not an error:
  * an admin may have refunded first, and the job must be safely repeatable.
  */
-const refundCallForExpiry = async (callId: string): Promise<RefundResult | { alreadyRefunded: true }> => {
+const refundCallForExpiry = async (callId: string): Promise<RefundResult | { alreadyRefunded: true } | { skipped: true }> => {
   try {
     return await runInTransaction((session) =>
       refundCallInSession(session, {
@@ -333,10 +348,18 @@ const refundCallForExpiry = async (callId: string): Promise<RefundResult | { alr
         reason: 'Prescription not submitted in time',
         refundedBy: null,
         markPrescriptionExpired: true,
+        requirePrescriptionPending: true,
       }),
     );
   } catch (err) {
-    if ((err as { code?: number }).code === 11000) return { alreadyRefunded: true };
+    // The prescription was submitted (or the call already expired) in the meantime: nothing to do.
+    if (err instanceof PrescriptionNotPendingError) return { skipped: true };
+    if ((err as { code?: number }).code === 11000) {
+      // Already refunded (an admin got there first). The prescription state must still converge,
+      // or the call would stay `pending` forever.
+      await Call.updateOne({ _id: callId, prescriptionStatus: 'pending' }, { $set: { prescriptionStatus: 'expired' } });
+      return { alreadyRefunded: true };
+    }
     throw err;
   }
 };

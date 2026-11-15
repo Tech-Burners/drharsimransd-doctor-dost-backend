@@ -106,6 +106,9 @@ Six operations run in a session, and only these six (the sixth, refund, was appr
 client after the Phase 5 review, decision 24; the recovery write-off is part of it, as the same
 kind of financial adjustment):
 
+> **Pending client approval (Phase 7):** the admin withdrawal decision (paid / rejected) also runs in a
+> session, a seventh. Until approved it follows the same rules as the six below.
+
 | Operation | Must commit together |
 |---|---|
 | Call start | The call document, with the balance read inside the session |

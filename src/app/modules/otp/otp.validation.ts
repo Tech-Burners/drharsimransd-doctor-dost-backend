@@ -8,6 +8,6 @@ const verifyOtpZodSchema = z.object({
   }),
 });
 
-export const verifyOtpValidations = {
+export const otpValidation = {
   verifyOtpZodSchema,
 };

@@ -1,17 +1,20 @@
-import catchAsync from "../../utils/catchAsync";
-import { Request, Response } from "express";
-import { ContactService } from "./contactUs.service";
-import sendResponse from "../../utils/sendResponse";
+import catchAsync from '../../utils/catchAsync';
+import { Request, Response } from 'express';
+import { contactUsService } from './contactUs.service';
+import sendResponse from '../../utils/sendResponse';
+import httpStatus from 'http-status';
 
-
-
-export const contactUs = catchAsync(async (req: Request, res: Response) => {
-  const result = await ContactService.contactUs(req.body);
+const contactUs = catchAsync(async (req: Request, res: Response) => {
+  const result = await contactUsService.contactUs(req.body);
 
   sendResponse(res, {
-    statusCode: 200,
+    statusCode: httpStatus.OK,
     success: true,
-    message: "Message sent successfully",
+    message: 'Message sent successfully',
     data: result,
   });
 });
+
+export const contactUsController = {
+  contactUs,
+};

@@ -104,11 +104,13 @@ export default {
   logo_url: process.env.LOGO_URL,
   alert_email: process.env.ALERT_EMAIL,
 
-  // OpenAI (read only by utils/openAi.ts, which nothing imports yet)
-  openai_api_key: process.env.OPENAI_API_KEY,
-
-  // Monitoring
+  // Monitoring / logging
   sentry_dsn: process.env.SENTRY_DSN,
+  log_level:
+    process.env.LOG_LEVEL ||
+    (process.env.NODE_ENV === 'production' ? 'info' : 'debug'),
+  log_pretty: process.env.LOG_PRETTY === 'true',
+  service_name: process.env.SERVICE_NAME || 'doctordost-api',
 
   // Operational Tuning
   presence_ttl_seconds: Number(process.env.PRESENCE_TTL_SECONDS || 90),

@@ -1,0 +1,331 @@
+// Doctor earnings and withdrawals (Phase 7).
+//
+//   earnings   GET  /doctor/earnings            held / released / forfeited ... and what is withdrawable
+//   request    POST /doctor/withdrawals         ONE session: the request, the recovery it settles, and the
+//                                               claim stamped on the funding earnings
+//   list       GET  /admin/withdrawals          the admin's queue (read only)
+//   decide     POST /admin/withdrawals/:id/decide  paid with a reference, or rejected with a reason
+//
+// withdrawable = released, unclaimed net earnings, MINUS what the doctor still owes after refunds
+// (client decision 25/26). The claim `{ withdrawalRequestId: null }` filter is the lock: without it two
+// concurrent requests could both fund themselves from the same earnings.
+import httpStatus from 'http-status';
+import { Types } from 'mongoose';
+import AppError from '../../error/AppError';
+import { runInTransaction } from '../../../shared/transaction';
+import { Doctor } from '../doctor/doctor.model';
+import { DoctorEarning } from '../doctorEarning/doctorEarning.model';
+import { DOCTOR_EARNING_STATUS as ES } from '../doctorEarning/doctorEarning.constants';
+import { recoveryService } from '../doctorEarning/recovery.service';
+import { OUTBOX_EVENT_TYPE } from '../outbox/outbox.model';
+import { outboxService } from '../outbox/outbox.service';
+import { PlatformSetting } from '../platformSetting/platformSetting.model';
+import { WithdrawalRequest } from './withdrawalRequest.model';
+import { WITHDRAWAL_DESTINATION_TYPE, WITHDRAWAL_REQUEST_STATUS as WS } from './withdrawalRequest.constants';
+import { WithdrawalDecisionInput, WithdrawalRequestInput } from './withdrawal.validation';
+
+type Actor = { userId: string; role?: string };
+
+const mask = (v: string | null | undefined) => (v ? `${'*'.repeat(Math.max(v.length - 4, 0))}${v.slice(-4)}` : '');
+
+/** What the doctor sees of a destination: never the full account number. */
+const publicDestination = (snap: Record<string, unknown> | undefined) => {
+  if (!snap) return null;
+  return snap.type === 'bank'
+    ? { type: 'bank', accountName: snap.accountName, accountNumber: mask(snap.accountNumber as string), bankName: snap.bankName, ifsc: snap.ifsc }
+    : { type: 'upi', upiId: snap.upiId };
+};
+
+const doctorOf = async (actor: Actor) => {
+  const doctor = await Doctor.findOne({ userId: actor.userId });
+  if (!doctor) throw new AppError(httpStatus.FORBIDDEN, 'Only a doctor has earnings');
+  return doctor;
+};
+
+// ----------------------------------------------------------------- earnings
+
+const earnings = async (actor: Actor, query: { status?: string; page: number; limit: number }) => {
+  const doctor = await doctorOf(actor);
+  const doctorId = doctor._id;
+  const filter = { doctorId, ...(query.status ? { status: query.status } : {}) };
+
+  const [byStatus, claimed, total, rows, recent, wd, settings] = await Promise.all([
+    DoctorEarning.aggregate([{ $match: { doctorId } }, { $group: { _id: '$status', netPaise: { $sum: '$netPaise' }, count: { $sum: 1 } } }]),
+    // released money already claimed by a pending request: neither available nor paid yet
+    DoctorEarning.aggregate([
+      { $match: { doctorId, status: ES.RELEASED, withdrawalRequestId: { $ne: null } } },
+      { $group: { _id: null, netPaise: { $sum: '$netPaise' } } },
+    ]),
+    DoctorEarning.countDocuments(filter),
+    DoctorEarning.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((query.page - 1) * query.limit)
+      .limit(query.limit)
+      .select('callId grossPaise commissionPaise netPaise status heldAt releasedAt forfeitedAt reversedAt withdrawalRequestId recoveryPaise recoveredPaise writtenOffPaise createdAt')
+      .lean(),
+    WithdrawalRequest.find({ doctorId }).sort({ requestedAt: -1 }).limit(10).lean(),
+    recoveryService.getWithdrawable(doctorId),
+    PlatformSetting.findOne(),
+  ]);
+
+  const sum = (s: string) => byStatus.find((x) => x._id === s)?.netPaise ?? 0;
+  return {
+    summary: {
+      heldPaise: sum(ES.HELD),
+      releasedPaise: sum(ES.RELEASED),
+      forfeitedPaise: sum(ES.FORFEITED),
+      reversedPaise: sum(ES.REVERSED),
+      withdrawnPaise: sum(ES.WITHDRAWN),
+      claimedByPendingRequestPaise: claimed[0]?.netPaise ?? 0,
+      // released, unclaimed: what the plan calls "withdrawable" before any debt is netted
+      releasedUnclaimedPaise: wd.releasedUnclaimedPaise,
+      outstandingRecoveryPaise: wd.outstandingRecoveryPaise,
+      // the figure a withdrawal may use; never negative
+      withdrawablePaise: wd.withdrawablePaise,
+      minWithdrawalPaise: settings?.minWithdrawalPaise ?? null,
+      isRetainer: doctor.payoutMode === 'retainer',
+    },
+    earnings: rows,
+    recentWithdrawals: recent.map((w) => ({
+      id: String(w._id),
+      amountPaise: w.amountPaise,
+      status: w.status,
+      destination: publicDestination(w.destinationSnapshot as Record<string, unknown>),
+      referenceNo: w.referenceNo,
+      rejectionReason: w.rejectionReason,
+      requestedAt: w.requestedAt,
+      decidedAt: w.decidedAt,
+    })),
+    meta: { page: query.page, limit: query.limit, total, totalPage: Math.max(1, Math.ceil(total / query.limit)) },
+  };
+};
+
+// ------------------------------------------------------------------ request
+
+interface DoctorPayoutFields {
+  preferredPayout?: string | null;
+  bankAccountName?: string | null;
+  bankAccountNumber?: string | null;
+  bankName?: string | null;
+  bankIfsc?: string | null;
+  upiId?: string | null;
+}
+
+/** The payout destination, taken from the doctor's OWN profile (bank or UPI, the doctor's choice). */
+const destinationFor = (doctor: DoctorPayoutFields, wanted?: string): Record<string, unknown> => {
+  const type = wanted ?? doctor.preferredPayout;
+  if (type === WITHDRAWAL_DESTINATION_TYPE.BANK) {
+    if (!doctor.bankAccountName || !doctor.bankAccountNumber || !doctor.bankIfsc) {
+      throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Add your bank account name, number and IFSC to your profile first');
+    }
+    return { type: 'bank', accountName: doctor.bankAccountName, accountNumber: doctor.bankAccountNumber, bankName: doctor.bankName ?? '', ifsc: doctor.bankIfsc };
+  }
+  if (type === WITHDRAWAL_DESTINATION_TYPE.UPI) {
+    if (!doctor.upiId) throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Add your UPI id to your profile first');
+    return { type: 'upi', upiId: doctor.upiId };
+  }
+  throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Choose bank transfer or UPI and add the details to your profile first');
+};
+
+const request = async (actor: Actor, input: WithdrawalRequestInput) =>
+  runInTransaction(async (session) => {
+    const doctor = await Doctor.findOne({ userId: actor.userId }).session(session);
+    if (!doctor) throw new AppError(httpStatus.FORBIDDEN, 'Only a doctor can withdraw');
+
+    // A retainer doctor is paid another way. A message, not an error.
+    if (doctor.payoutMode === 'retainer') {
+      return {
+        created: false as const,
+        reason: 'retainer',
+        message: 'You are on a retainer, so your earnings are not withdrawn here.',
+      };
+    }
+
+    const settings = await PlatformSetting.findOne().session(session);
+    if (!settings) throw new AppError(httpStatus.SERVICE_UNAVAILABLE, 'Withdrawals are not configured');
+    const destination = destinationFor(doctor, input.destinationType);
+
+    // Recomputed SERVER-SIDE, inside the session; the app's view of the balance is never trusted.
+    const wd = await recoveryService.getWithdrawable(doctor._id, session);
+    if (input.amountPaise < settings.minWithdrawalPaise) {
+      throw new AppError(httpStatus.BAD_REQUEST, `The minimum withdrawal is ${settings.minWithdrawalPaise} paise`);
+    }
+    if (input.amountPaise > wd.withdrawablePaise) {
+      throw new AppError(httpStatus.BAD_REQUEST, 'The amount is more than your available balance');
+    }
+
+    // The debt from refunded calls is settled by this request: the claim funds payout PLUS that recovery.
+    const requestId = new Types.ObjectId();
+    const applied = await recoveryService.applyToWithdrawal(session, {
+      doctorId: doctor._id,
+      withdrawalRequestId: requestId,
+      maxPaise: wd.outstandingRecoveryPaise,
+    });
+    if (applied !== wd.outstandingRecoveryPaise) {
+      throw new AppError(httpStatus.CONFLICT, 'Your balance changed. Please try again.');
+    }
+    const funding = input.amountPaise + applied;
+
+    // Oldest released, unclaimed earnings first, whole rows, until the funding is covered.
+    const rows = await DoctorEarning.find({ doctorId: doctor._id, status: ES.RELEASED, withdrawalRequestId: null })
+      .sort({ releasedAt: 1, _id: 1 })
+      .select('netPaise')
+      .session(session);
+    const chosen: typeof rows = [];
+    let covered = 0;
+    for (const r of rows) {
+      if (covered >= funding) break;
+      chosen.push(r);
+      covered += r.netPaise;
+    }
+    if (covered < funding) throw new AppError(httpStatus.BAD_REQUEST, 'The amount is more than your available balance');
+
+    // Earnings are claimed whole, so the payout is the claimed total less the debt settled. That can be a
+    // little MORE than asked (by less than one earning); it is the doctor's own released money.
+    const payoutPaise = covered - applied;
+
+    const [created] = await WithdrawalRequest.create(
+      [
+        {
+          _id: requestId,
+          doctorId: doctor._id,
+          amountPaise: payoutPaise,
+          destinationType: destination.type,
+          destinationSnapshot: destination,
+          status: WS.PENDING,
+          requestedAt: new Date(),
+        },
+      ],
+      { session },
+    );
+
+    // THE LOCK: only unclaimed, still-released rows. If any row was taken meanwhile the count is short
+    // and the whole transaction aborts.
+    let stamped = 0;
+    for (const r of chosen) {
+      const res = await DoctorEarning.updateOne(
+        { _id: r._id, status: ES.RELEASED, withdrawalRequestId: null },
+        { $set: { withdrawalRequestId: requestId } },
+        { session },
+      );
+      stamped += res.modifiedCount;
+    }
+    if (stamped !== chosen.length) {
+      throw new AppError(httpStatus.CONFLICT, 'Your earnings changed while the request was made. Please try again.');
+    }
+
+    return {
+      created: true as const,
+      withdrawalId: String(created._id),
+      requestedPaise: input.amountPaise,
+      amountPaise: payoutPaise,
+      recoverySettledPaise: applied,
+      earningsClaimed: chosen.length,
+      status: created.status,
+      destination: publicDestination(destination),
+    };
+  });
+
+// -------------------------------------------------------------------- admin
+
+const list = async (query: { status?: string; page: number; limit: number }) => {
+  const filter = query.status ? { status: query.status } : {};
+  const [total, found] = await Promise.all([
+    WithdrawalRequest.countDocuments(filter),
+    // Status is a string, so sorting on it is alphabetical ('paid' < 'pending'). Rank pending explicitly:
+    // pending first, then oldest first.
+    WithdrawalRequest.aggregate([
+      { $match: filter },
+      { $addFields: { _pendingRank: { $cond: [{ $eq: ['$status', 'pending'] }, 0, 1] } } },
+      { $sort: { _pendingRank: 1, requestedAt: 1, _id: 1 } },
+      { $skip: (query.page - 1) * query.limit },
+      { $limit: query.limit },
+      { $project: { _pendingRank: 0 } },
+    ]),
+  ]);
+  const rows = await WithdrawalRequest.populate(found, { path: 'doctorId', select: 'userId' });
+  return { rows, meta: { page: query.page, limit: query.limit, total, totalPage: Math.max(1, Math.ceil(total / query.limit)) } };
+};
+
+/**
+ * ONE session (a seventh money transaction, see CLAUDE.md): the request, the earnings that funded it, and
+ * any debt it had settled change together.
+ *   paid     -> the funding earnings become `withdrawn`
+ *   rejected -> the claim is cleared from the earnings that are still `released`, and the debt this
+ *               request had settled is owed again
+ * Deciding twice is a 409, and two admins deciding at once cannot both win.
+ */
+const decide = async (actor: Actor, requestId: string, input: WithdrawalDecisionInput) => {
+  if (!Types.ObjectId.isValid(requestId)) throw new AppError(httpStatus.BAD_REQUEST, 'Invalid withdrawal id');
+
+  return runInTransaction(async (session) => {
+    const now = new Date();
+    const decided = await WithdrawalRequest.findOneAndUpdate(
+      { _id: requestId, status: WS.PENDING },
+      {
+        $set: {
+          status: input.decision === 'paid' ? WS.PAID : WS.REJECTED,
+          decidedBy: actor.userId,
+          decidedAt: now,
+          ...(input.decision === 'paid' ? { referenceNo: input.referenceNo } : { rejectionReason: input.reason }),
+        },
+      },
+      { new: true, session },
+    );
+    if (!decided) {
+      const exists = await WithdrawalRequest.exists({ _id: requestId }).session(session);
+      throw exists
+        ? new AppError(httpStatus.CONFLICT, 'This withdrawal has already been decided')
+        : new AppError(httpStatus.NOT_FOUND, 'Withdrawal not found');
+    }
+
+    let earningsTouched = 0;
+    let debtReopenedPaise = 0;
+    if (input.decision === 'paid') {
+      const r = await DoctorEarning.updateMany(
+        { withdrawalRequestId: decided._id, status: ES.RELEASED },
+        { $set: { status: ES.WITHDRAWN } },
+        { session },
+      );
+      earningsTouched = r.modifiedCount;
+    } else {
+      debtReopenedPaise = await recoveryService.reopenForRejectedWithdrawal(session, decided._id);
+      const r = await DoctorEarning.updateMany(
+        { withdrawalRequestId: decided._id, status: ES.RELEASED },
+        { $set: { withdrawalRequestId: null } },
+        { session },
+      );
+      earningsTouched = r.modifiedCount;
+    }
+
+    const doctor = await Doctor.findById(decided.doctorId).select('userId').session(session).lean();
+    if (doctor) {
+      await outboxService.addEvents(session, [
+        {
+          type: OUTBOX_EVENT_TYPE.WITHDRAWAL_DECIDED_DOCTOR_NOTICE,
+          dedupeKey: `withdrawal:${decided._id}:decided`,
+          payload: {
+            userId: String(doctor.userId),
+            requestId: String(decided._id),
+            status: decided.status,
+            amountPaise: decided.amountPaise,
+            referenceNo: decided.referenceNo ?? null,
+            reason: decided.rejectionReason ?? null,
+          },
+        },
+      ]);
+    }
+
+    return {
+      withdrawalId: String(decided._id),
+      status: decided.status,
+      amountPaise: decided.amountPaise,
+      referenceNo: decided.referenceNo ?? null,
+      rejectionReason: decided.rejectionReason ?? null,
+      earningsUpdated: earningsTouched,
+      debtReopenedPaise,
+    };
+  });
+};
+
+export const withdrawalService = { earnings, request, list, decide };

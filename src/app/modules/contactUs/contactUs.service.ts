@@ -1,7 +1,8 @@
-import httpStatus from "http-status";
-import AppError from "../../error/AppError";
-import { sendEmail } from "../../utils/mailSender";
-import config from "../../config";
+import httpStatus from 'http-status';
+import AppError from '../../error/AppError';
+import { sendEmail } from '../../utils/mailSender';
+import config from '../../config';
+import { logger } from '../../../shared/logger';
 
 interface ContactUsPayload {
   name: string;
@@ -56,7 +57,7 @@ const contactUs = async (payload: ContactUsPayload) => {
       message: "Your message has been sent successfully",
     };
   } catch (error) {
-    console.error("Contact Us Email Error:", error);
+    logger.error({ err: error }, 'Contact Us email failed');
 
     throw new AppError(
       httpStatus.INTERNAL_SERVER_ERROR,
@@ -65,6 +66,6 @@ const contactUs = async (payload: ContactUsPayload) => {
   }
 };
 
-export const ContactService = {
+export const contactUsService = {
   contactUs,
 };

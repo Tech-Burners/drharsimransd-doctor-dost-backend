@@ -19,7 +19,7 @@ import { generateOtp } from '../../utils/otpGenerator';
 import config from '../../config';
 
 const mockSendEmail = jest.fn().mockResolvedValue(undefined);
-jest.mock('../../utils/eamilNotifiacation', () => ({
+jest.mock('../../utils/emailNotification', () => ({
   otpSendEmail: (...args: unknown[]) => mockSendEmail(...args),
 }));
 

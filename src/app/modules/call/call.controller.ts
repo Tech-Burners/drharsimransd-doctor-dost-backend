@@ -37,4 +37,4 @@ const getOne = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Call fetched successfully', data });
 });
 
-export const callControllers = { start, accept, reject, end, list, getOne };
+export const callController = { start, accept, reject, end, list, getOne };

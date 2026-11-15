@@ -1,12 +1,5 @@
-import config from "../config";
-import { sendEmail } from "./mailSender";
-
-interface BookingNotificationEmailParams {
-  sentTo: string;       // user email
-  subject: string;      // email subject
-  userName: string;     // sender name (service provider)
-  messageText: string;  // main text
-}
+import config from '../config';
+import { sendEmail } from './mailSender';
 
 interface OtpSendEmailParams {
   sentTo: string;
@@ -16,25 +9,8 @@ interface OtpSendEmailParams {
   expiredAt: string;
 }
 
-
-interface WelcomeEmailParams {
-  sentTo: string;
-  subject: string;
-  name: string;
-  role: 'employer' | 'Candidate';
-}
-
-
-interface EmployerSubscriptionActivatedEmailParams {
-  sentTo: string;
-  subject: string;
-  companyName: string;
-  packageType: 'Platinum' | 'Diamond';
-}
-
 const primaryColor = '#0C3188';
-    const supportEmail = 'doctordost@gmail.com';
-
+const supportEmail = 'doctordost@gmail.com';
 
 const otpSendEmail = async ({
   sentTo,
@@ -43,7 +19,6 @@ const otpSendEmail = async ({
   otp,
   expiredAt,
 }: OtpSendEmailParams): Promise<void> => {
-
   const emailBody = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden;">
 
@@ -111,6 +86,5 @@ const otpSendEmail = async ({
 
   await sendEmail(sentTo, subject, emailBody);
 };
-
 
 export { otpSendEmail };

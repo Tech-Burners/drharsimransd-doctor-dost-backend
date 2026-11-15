@@ -19,6 +19,8 @@ export const DOCTOR_ADJUSTMENT_TYPE = {
   RECOVERY_SETTLED: 'recovery_settled',
   // An admin forgave what was still outstanding, after the recovery period.
   RECOVERY_WRITE_OFF: 'recovery_write_off',
+  // A withdrawal that had settled part of the debt was REJECTED, so the debt is owed again.
+  RECOVERY_REOPENED: 'recovery_reopened',
 } as const;
 
 export type TDoctorAdjustmentType =

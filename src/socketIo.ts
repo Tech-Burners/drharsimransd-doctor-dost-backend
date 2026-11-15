@@ -21,8 +21,8 @@ import { setRealtimeEmitter, userRoom } from './shared/realtime'
 import { logger } from './shared/logger'
 import { registerPresenceHandlers } from './app/modules/presence/presence.socket'
 
-// Define the socket server port
-const socketPort: number = parseInt(process.env.SOCKET_PORT || '9020', 10)
+// Socket listens on config.socket_port (SOCKET_PORT). Move to src/socket/ is Wave 2 (Batch E).
+const socketPort: number = config.socket_port
 
 const app: Application = express()
 

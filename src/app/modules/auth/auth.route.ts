@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authControllers } from './auth.controller';
+import { authController } from './auth.controller';
 import { authenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
 import { authBodies, authValidation } from './auth.validation';
@@ -11,33 +11,33 @@ export const authRoutes = Router();
 
 // Layers: authenticate -> requireRole -> ownership inside the service.
 authRoutes
-  .post('/register', validateRequest(authValidation.registerSchema), authControllers.register)
-  .post('/login', validateRequest(authValidation.loginSchema), authControllers.login)
-  .post('/refresh', validateRequest(authValidation.refreshTokenSchema), authControllers.refresh)
-  .post('/logout', validateRequest(authValidation.logoutSchema), authControllers.logout)
-  .post('/logout-all', authenticate, requireRole(USER_ROLE.PATIENT, USER_ROLE.DOCTOR, USER_ROLE.ADMIN), authControllers.logoutAll)
-  .post('/forgot-password', validateRequest(authValidation.forgotPasswordSchema), authControllers.forgotPassword)
-  .post('/reset-password', validateRequest(authValidation.resetPasswordSchema), authControllers.resetPassword)
-  .post('/verify-email', validateRequest(authValidation.verifyEmailSchema), authControllers.verifyEmail)
+  .post('/register', validateRequest(authValidation.registerSchema), authController.register)
+  .post('/login', validateRequest(authValidation.loginSchema), authController.login)
+  .post('/refresh', validateRequest(authValidation.refreshTokenSchema), authController.refresh)
+  .post('/logout', validateRequest(authValidation.logoutSchema), authController.logout)
+  .post('/logout-all', authenticate, requireRole(USER_ROLE.PATIENT, USER_ROLE.DOCTOR, USER_ROLE.ADMIN), authController.logoutAll)
+  .post('/forgot-password', validateRequest(authValidation.forgotPasswordSchema), authController.forgotPassword)
+  .post('/reset-password', validateRequest(authValidation.resetPasswordSchema), authController.resetPassword)
+  .post('/verify-email', validateRequest(authValidation.verifyEmailSchema), authController.verifyEmail)
   .post(
     '/phone/send-otp',
     authenticate,
     requireRole(USER_ROLE.DOCTOR),
-    authControllers.sendPhoneOtp,
+    authController.sendPhoneOtp,
   )
   .post(
     '/phone/verify',
     authenticate,
     requireRole(USER_ROLE.DOCTOR),
     validateRequest(authValidation.phoneVerifySchema),
-    authControllers.verifyPhoneOtp,
+    authController.verifyPhoneOtp,
   )
   // Existing route, kept as it was apart from the new authentication layers.
   .patch(
     '/change-password',
     authenticate,
     requireRole(USER_ROLE.PATIENT, USER_ROLE.DOCTOR, USER_ROLE.ADMIN),
-    authControllers.changePassword,
+    authController.changePassword,
   );
 
 // ---- OpenAPI -----------------------------------------------------------------------

@@ -10,8 +10,11 @@ export interface NewOutboxEvent {
   payload: Record<string, unknown>;
 }
 
-/** Queue events INSIDE the caller's transaction, so they commit or abort with the money. */
-const addEvents = async (session: ClientSession, events: NewOutboxEvent[]) => {
+/**
+ * Queue events INSIDE the caller's transaction, so they commit or abort with the money. A caller with
+ * no money to move (a reminder) may pass undefined.
+ */
+const addEvents = async (session: ClientSession | undefined, events: NewOutboxEvent[]) => {
   if (events.length === 0) return;
   await OutboxEvent.create(events, { session, ordered: true });
 };

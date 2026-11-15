@@ -97,6 +97,36 @@ Middleware order in `src/app.ts`: request id → helmet → compression → CORS
 webhooks (raw body) → static / body parsers → request id (again) → cookies → rate limit →
 `/api/v1` → `/docs` → home page → 404 → global error handler.
 
+### Architecture notes (standard vs DoctorDost)
+
+The repo follows the shared standard in `docs/STANDARD_BACKEND_ARCHITECTURE.md` and
+`docs/CODING_STANDARDS.md` for module layout (route → controller → service → model), Zod at
+the edge, `catchAsync` / `sendResponse`, and `AppError`. Alignment work is tracked in:
+
+- [`docs/ARCHITECTURE_GAP_REPORT.md`](docs/ARCHITECTURE_GAP_REPORT.md)
+- [`docs/ARCHITECTURE_MIGRATION_PLAN.md`](docs/ARCHITECTURE_MIGRATION_PLAN.md)
+- [`docs/MODULE_ALIGNMENT_CHECKLIST.md`](docs/MODULE_ALIGNMENT_CHECKLIST.md)
+
+These DoctorDost choices are intentional and must **not** be “fixed” toward a generic Frafol
+starter:
+
+| Topic | DoctorDost choice |
+|---|---|
+| Background jobs | Separate `src/worker.ts` process + BullMQ (never register jobs in the API process) |
+| Integrations | First-class `src/shared/` (redis, queue, agora, time, openapi, storage, …) |
+| Logging | Pino via `shared/logger` for app/runtime logs; Winston `errorLineLogger` only feeds the server home-page JSONL |
+| Tests | Jest + colocated `*.test.ts` / `*.int.test.ts` (not the starter’s `node:test` / `src/tests/`) |
+| Soft delete | Only `User`, `Doctor`, `DoctorVerification` |
+| Response envelope | `{ success, message, data, meta }` with `meta.errorSources` and `meta.requestId` on errors |
+| Auth | `authenticate` → `requireRole` → ownership inside the service; token `typ` + `tokenVersion` |
+| API docs | OpenAPI registry + `/docs` |
+| Money POSTs | `Idempotency-Key` middleware |
+| Document types | Project uses `T*` interfaces (`TUser`, `TCall`, …); keep that convention |
+| Constants files | Plural `*.constants.ts` |
+
+**Constants:** use `*.constants.ts` for new and existing modules. Do not rename files that
+already match.
+
 ---
 
 ## Directory Structure
@@ -122,13 +152,19 @@ webhooks (raw body) → static / body parsers → request id (again) → cookies
 └── jest.config.js
 ```
 
-**Modules** (`src/app/modules/`): `user`, `auth`, `otp`, `refreshToken`, `doctor`,
-`doctorVerification`, `call`, `wallet`, `payment`, `doctorEarning`, `prescription`, `rating`,
-`withdrawalRequest`, `notification`, `notificationSetting`, `deviceToken`, `platformSetting`,
-`settingChangeLog`, `researchConsent`, `recordingAccessLog`, `shortCallAllowance`,
-`idempotencyKey`, `agoraCallEvent`, `reconciliationFinding`, `contactUs`, `setting`, `health`.
+**Modules** (`src/app/modules/`):
 
-Many of these are schema-only until their phase is built.
+| Kind | Modules |
+|---|---|
+| Full HTTP | `auth`, `user`, `otp`, `wallet`, `call`, `prescription`, `refund`, `withdrawalRequest`, `contactUs`, `setting`, `health`, recovery routes under `doctorEarning` |
+| Helper / worker (no public route table of their own) | `billing`, `outbox`, `presence`, `payment` (service + Razorpay webhook), `agoraCallEvent` (webhook) |
+| Schema-only / used by other modules | `doctor`, `doctorVerification`, `doctorEarning`, `doctorLedgerAdjustment`, `rating`, `notification`, `notificationSetting`, `deviceToken`, `platformSetting`, `settingChangeLog`, `researchConsent`, `recordingAccessLog`, `shortCallAllowance`, `idempotencyKey`, `refreshToken`, `reconciliationFinding` |
+
+Multi-mount examples (intentional URL layout, not a layering bug): `prescription` under `/calls`
+and `/prescriptions`; doctor finance under `/doctor` and `/admin/withdrawals`.
+
+`setting` (CMS policies) and `platformSetting` (billing/ops knobs) are different concerns — do
+not merge without a product decision.
 
 ---
 
@@ -286,6 +322,10 @@ provider exists; it is refused in production. A real provider is not integrated 
 
   `meta` carries pagination on list endpoints. `stack` appears in `meta` only in development.
   Send `X-Request-Id` to set your own correlation id; it is echoed back.
+
+  This envelope is the **client contract** (Flutter apps + admin dashboard). It nests
+  `errorSources` under `meta` (with `requestId`), which differs from the Frafol starter’s
+  top-level `errorSources` shape. Do not change the envelope for architectural alignment.
 - **Auth:** all three roles sign in with email and password. Every protected route runs
   authenticate → `requireRole` → an ownership check inside the service. The authenticated
   subject comes from the token, never from the body, query or path.

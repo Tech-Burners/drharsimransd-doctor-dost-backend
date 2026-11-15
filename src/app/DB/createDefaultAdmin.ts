@@ -1,7 +1,7 @@
 import config from '../config';
 import { USER_ROLE } from '../modules/user/user.constants';
 import { User } from '../modules/user/user.model';
-import { setAdminData } from './adminStrore';
+import { setAdminData } from './adminStore';
 
 const AdminUser = {
   name: 'Admin',

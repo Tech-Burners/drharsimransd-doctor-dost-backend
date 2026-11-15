@@ -3,6 +3,18 @@
 Read this first in a fresh session, then `CLAUDE.md` and the current phase in
 `BUILD_PLAN.md`. Update it at the end of every phase.
 
+## Architecture alignment (Wave 1) — UNCOMMITTED
+
+Completed batches **A, B, C, D, F, L2** per `docs/MODULE_ALIGNMENT_CHECKLIST.md` and
+`docs/ARCHITECTURE_MIGRATION_PLAN.md`. Details: `docs/IMPLEMENTATION_LOG.md`.
+
+- Package renamed to `doctordost-backend`; removed unused `stripe` / `openai`
+- Typo filenames fixed; export names normalized to `*Controller` / `*Service`
+- Config owns log/socket/monitor env; pino is the app logger
+- Legacy `setting` / `contactUs` / `user` polish (catchAsync, Zod); profile disk storage unchanged
+- Verified: `npm run build`, `npm run test:unit` (73), `auth.int.test.ts` (62)
+- **Not started:** Wave 2 (L3, E), Batch J (S3 profiles)
+
 ## Done
 
 - **Phase 2 - Schema fixes.** Existing model fixes and the new collections (`Wallet`,
@@ -30,6 +42,8 @@ Read this first in a fresh session, then `CLAUDE.md` and the current phase in
 - **Phase 6 - Calls and billing.** Call lifecycle, Agora webhook and duration derivation, billing
   with the free short call, presence heartbeat, the overdue-call sweep. Committed (`208c674`).
   Several client confirmations and real-service checks are still pending (see below).
+- **Phase 7 - Prescriptions, earnings, withdrawals.** Implemented, UNCOMMITTED, awaiting review.
+  See "Phase 7 notes" at the end of this file.
 
 ### Git history (`main`)
 
@@ -557,3 +571,43 @@ NOT verified (environment unavailable) - do these before relying on them:
 - Invalid or expired access token is now 401 (was 403) so clients know to refresh.
 - Mass-assignment fixed: `updateUser` no longer lets a user set `phoneVerified`,
   `emailVerified` or `tokenVersion`; changing the phone resets `phoneVerified`.
+
+## Phase 7 notes - prescriptions, earnings, withdrawals
+
+Status: implemented, UNCOMMITTED, awaiting review.
+
+Endpoints: `POST /calls/:id/prescription` (doctor, Idempotency-Key), `GET /prescriptions/:callId`
+(patient or doctor of that call, signed PDF URL), `GET /doctor/earnings`, `POST /doctor/withdrawals`
+(Idempotency-Key), `GET /admin/withdrawals`, `POST /admin/withdrawals/:id/decide`.
+Worker process: prescription reminder (1 h), expiry + refund (2 h), 15 minute sweep.
+
+Design:
+- Submit generates and stores the PDF BEFORE the session (no external call in a transaction) under a
+  unique key per attempt; the session then re-checks state and releases the earning with the filter
+  `{ status: 'held' }`. Expiry refund and submit serialise on that same earning row (on the Call row for
+  a retainer doctor), so exactly one wins.
+- `refundCallForExpiry` now re-checks `prescriptionStatus === 'pending'` inside the session. A repeat or
+  late run returns `{ skipped: true }` (before: `alreadyRefunded`). An admin-refunded call converges to
+  `prescriptionStatus = 'expired'`.
+- Withdrawal request: balance recomputed on the server; ONE session inserts the request and claims the
+  OLDEST released earnings (`withdrawalRequestId: null` is the lock) and nets any outstanding recovery.
+- Admin decide: `paid` -> funding earnings become `withdrawn`; `rejected` -> claim cleared and any debt the
+  request settled is owed again via the append-only `recovery_reopened` adjustment (recovered = settled
+  minus reopened). Deciding twice is a 409.
+
+NEEDS CLIENT CONFIRMATION (assumptions, nothing invented as policy):
+1. **Seventh transaction.** The admin withdrawal decision runs in a session. CLAUDE.md lists six; this
+   needs the client's approval (CLAUDE.md carries a note).
+2. Claims are whole earnings, so a payout can exceed the requested amount by less than one earning. The
+   response returns both `requestedPaise` and `amountPaise`.
+3. A rejected request re-opens the debt it had settled (`recovery_reopened`).
+4. A retainer doctor asking to withdraw gets HTTP 200 with a message, not an error.
+5. PDF layout, wording and signature placement are a first version; the "ended early" line is set by the
+   server from `Call.endReason`.
+
+Not verified against real services: S3-compatible storage (an in-memory double is used; unconfigured
+storage answers 503), FCM delivery of the reminder push, PDF rendering on a real device.
+
+Tests: 470 of 470 pass, 0 skipped (21 suites) with `TEST_REDIS_URL` (Redis 7.4.12) set; without it the
+real-Redis/BullMQ suites (prescription, call, rate limit) are skipped. `tsc` clean, `npm run build` clean, eslint
+clean on Phase 7 files. One Phase 5 assertion changed (`alreadyRefunded` -> `skipped`, see above).

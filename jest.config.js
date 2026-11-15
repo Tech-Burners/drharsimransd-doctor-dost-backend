@@ -10,9 +10,8 @@ module.exports = {
   // to keep ports and memory predictable.
   maxWorkers: 1,
   setupFiles: ['<rootDir>/src/test/setupEnv.ts'],
-  // Type errors are reported as warnings so two pre-existing errors outside this phase
-  // (otp/otp.utils.ts, utils/openAi.ts) do not block the suites. `npm run build` (tsc)
-  // remains the type gate.
+  // Type errors are reported as warnings so pre-existing issues outside a given suite
+  // do not block the run. `npm run build` (tsc) remains the type gate.
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json', diagnostics: { warnOnly: true } }],
   },

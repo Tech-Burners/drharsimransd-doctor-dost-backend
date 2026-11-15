@@ -25,4 +25,4 @@ const createOrder = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.CREATED, success: true, message: 'Order created', data });
 });
 
-export const walletControllers = { getWallet, createOrder };
+export const walletController = { getWallet, createOrder };
