@@ -122,7 +122,21 @@ kind of financial adjustment; the seventh, the admin withdrawal decision, was ap
 | Refund (admin, or prescription expiry) | Ledger credit `call:<callId>:refund`, wallet cache, the call's `DoctorEarning` (forfeited, or reversed with any recovery recorded), a pending withdrawal request reduced or cancelled, the `DoctorLedgerAdjustment` rows, `prescriptionStatus` on the expiry path, and the `OutboxEvent` rows for notifications. The admin recovery write-off and the admin manual clawback (decision 32) use the same pattern |
 | Retainer period settle (admin) | The `RetainerPeriod` snapshot, the doctor's `retainerUsage` counters reset with a new period start (threshold notice re-armed), and the `SettingChangeLog` row |
 
-All eight: `writeConcern: { w: 'majority' }`, `readConcern: 'snapshot'`, wrapped in a retry on
+**Admin decision operations (client, 2026-12-15).** Besides the eight, an admin decision may run in
+a session when it must save the state change, its audit record and its notification together.
+Only these:
+
+| Admin decision | Must commit together |
+|---|---|
+| Verification decision (approve / reject) | The attempt status, `Doctor.approvalStatus`, on approve the pending rate request approved (or edited `rates` set) with its `SettingChangeLog` rows, and the `OutboxEvent` notices |
+| Payout-mode change | `Doctor.payoutMode`, the retainer period bookkeeping, and the `SettingChangeLog` row |
+| Rate request approve | The request status and approved values, the doctor's rates, the `SettingChangeLog` rows (`changedBy` = admin), and the doctor's `OutboxEvent` notice |
+| Rate request reject | The request status and reason, and the doctor's `OutboxEvent` notice |
+| Retainer period settle | As in the table above (it is also the eighth transaction) |
+
+Any other admin write is not a transaction unless this list is extended.
+
+All of them: `writeConcern: { w: 'majority' }`, `readConcern: 'snapshot'`, wrapped in a retry on
 `TransientTransactionError`.
 
 Retry safety: the driver re-runs the whole callback on a `TransientTransactionError` (for

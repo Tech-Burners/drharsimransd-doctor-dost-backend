@@ -41,9 +41,11 @@ from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 - Admin: `GET /admin/rate-requests` (pending first then newest; status / doctorId filters),
   `POST /admin/rate-requests/:id/approve` (empty body or both edited rates) and `/reject {reason}`.
   Approve = one session: claim the request, `applyRates` (Doctor + SettingChangeLog, changedBy
-  admin), doctor's outbox notice. Reject = one session: claim + notice. This follows the existing
-  practice for audited admin decisions (verification decide, payout mode, reviews visibility); it
-  is not one of the eight money transactions in CLAUDE.md.
+  admin), doctor's outbox notice. Reject = one session: claim + notice. Both are listed in CLAUDE.md
+  under "Admin decision operations" (client, 2026-12-15), with the verification decision, the
+  payout-mode change and the retainer settle.
+  Still using a session but NOT on that list (to confirm or remove): reviews visibility, platform
+  settings update, rating create / hide, the retainer threshold / inactivity notice stamps.
 - Verification approve also approves the pending rate request in its existing session (optional
   edited `rates`; with no pending request `rates` are set directly; neither = no rates).
   Reject leaves the request pending.
