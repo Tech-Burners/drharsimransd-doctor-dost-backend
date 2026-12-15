@@ -73,7 +73,7 @@ describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () 
         ratingAvg: 4.5,
         ratingCount: 12,
         reviewsPublic: true,
-        rates: { consultationRateDayPaise: 1500, consultationRateNightPaise: 2500, editableByDoctor: true },
+        rates: { consultationRateDayPaise: 1500, consultationRateNightPaise: 2500, approved: true, pendingRequest: null },
         profile: { bio: 'GP', bankAccountNumber: '********9012' },
         today: { calls: 0, billedMinutes: 0, talkSeconds: 0, earningsPaise: 0 },
       });
@@ -102,13 +102,12 @@ describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () 
       expect((await doctorService.getMe({ userId: String(doc.user._id), role: 'doctor' }, sameDay)).today.earningsPaise).toBe(0);
     });
 
-    it('a retainer doctor: earnings null (not 0), rates not editable', async () => {
+    it('a retainer doctor: earnings null (not 0)', async () => {
       const doc = await makeDoctor({ payoutMode: 'retainer' });
       const patient = await makePatient(100000);
       await billedCall(patient, doc, 130);
       const me = await doctorService.getMe({ userId: String(doc.user._id), role: 'doctor' }, new Date());
       expect(me.payoutMode).toBe('retainer');
-      expect(me.rates.editableByDoctor).toBe(false);
       expect(me.today).toMatchObject({ calls: 1, billedMinutes: 3, earningsPaise: null });
     });
 
@@ -260,16 +259,16 @@ describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () 
       expect(await User.findById(doc.user._id).lean()).toMatchObject({ phone: '+919800011122', phoneVerified: false });
     });
 
-    it('complete-doctor-profile refuses rates (400, use PUT /doctor/rates) and changes nothing', async () => {
+    it('complete-doctor-profile refuses rates (400, use POST /doctor/rate-requests) and changes nothing', async () => {
       for (const extra of [{ dayRate: 9900 }, { nightRate: 9900 }, { dayRate: 1500, nightRate: 2500 }]) {
         const res = await request(app).patch('/api/v1/users/complete-doctor-profile').set(d0.auth).send({ ...profile, name: 'Changed', ...extra });
         expect(res.status).toBe(400);
-        expect(JSON.stringify(res.body)).toContain('PUT /doctor/rates');
+        expect(JSON.stringify(res.body)).toContain('POST /doctor/rate-requests');
       }
       expect(await Doctor.findById(d0.doctor._id).lean()).toMatchObject({ consultationRateDayPaise: 1500, consultationRateNightPaise: 2500 });
       expect((await User.findById(d0.user._id).lean())!.name).not.toBe('Changed');
-      // The onboarding path the app uses instead: PUT /doctor/rates (audited).
-      expect((await request(app).put('/api/v1/doctor/rates').set(d0.auth).send({ consultationRateDayPaise: 2000, consultationRateNightPaise: 3000 })).status).toBe(200);
+      // The onboarding path the app uses instead: a rate request the admin approves.
+      expect((await request(app).post('/api/v1/doctor/rate-requests').set(d0.auth).send({ consultationRateDayPaise: 2000, consultationRateNightPaise: 3000 })).status).toBe(201);
     });
 
     it('complete-doctor-profile: a phone conflict leaves the doctor profile untouched', async () => {

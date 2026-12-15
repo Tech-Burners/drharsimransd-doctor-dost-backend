@@ -215,11 +215,11 @@ describe('Phase 8: GET /doctors (public list & detail)', () => {
   it('leaves doctor self-service endpoints working', async () => {
     const { auth } = await makeDoctor({ online: false, day: 1500, night: 2500 });
     const rates = await request(app)
-      .put('/api/v1/doctor/rates')
+      .post('/api/v1/doctor/rate-requests')
       .set(auth)
       .send({ consultationRateDayPaise: 1600, consultationRateNightPaise: 2600 });
-    expect(rates.status).toBe(200);
-    expect(rates.body.data.consultationRateDayPaise).toBe(1600);
+    expect(rates.status).toBe(201);
+    expect(rates.body.data.requested.consultationRateDayPaise).toBe(1600);
 
     const profile = await request(app)
       .put('/api/v1/doctor/profile')

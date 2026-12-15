@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { doctorBodies } from '../doctor/doctor.validation';
 import {
   VERIFICATION_REJECTION_REASON,
   VERIFICATION_STATUS,
@@ -30,6 +31,9 @@ const decideBody = z.discriminatedUnion('decision', [
   z
     .object({
       decision: z.literal('approve'),
+      // Optional edited rates. With a pending rate request they replace its values; without
+      // one they are set directly. Omitted: the pending request is approved as submitted.
+      rates: doctorBodies.ratesBody.optional(),
     })
     .strict(),
   z

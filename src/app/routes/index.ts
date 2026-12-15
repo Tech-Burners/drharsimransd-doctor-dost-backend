@@ -16,6 +16,7 @@ import {
   doctorPublicRoutes,
   doctorSelfRoutes,
 } from "../modules/doctor/doctor.route";
+import { adminRateRequestRoutes, doctorRateRequestRoutes } from "../modules/rateRequest/rateRequest.route";
 import { adminPlatformSettingRoutes } from "../modules/platformSetting/platformSetting.route";
 import {
   adminVerificationRoutes,
@@ -123,6 +124,14 @@ const moduleRoutes = [
   {
     path: "/doctor",
     route: doctorSelfRatingRoutes
+  },
+  {
+    path: "/doctor",
+    route: doctorRateRequestRoutes
+  },
+  {
+    path: "/admin/rate-requests",
+    route: adminRateRequestRoutes
   },
   {
     path: "/doctors",

@@ -630,17 +630,17 @@ describe('Retainer doctors', () => {
   });
 
   // ------------------------------------------------------------------ rates
-  describe('rates of retainer doctors', () => {
+  describe('admin-set rates (every doctor, client decision 2026-12-15)', () => {
     const adminRates = (auth: Record<string, string>, id: unknown, body: object) =>
       request(app).put(`/api/v1/admin/doctors/${id}/rates`).set(auth).send(body);
     const doctorRates = (auth: Record<string, string>, body: object) =>
       request(app).put('/api/v1/doctor/rates').set(auth).send(body);
 
-    it('a retainer doctor cannot edit their own rates (403 with a clear message)', async () => {
+    it('a retainer doctor cannot set their own rates either (403 pointing at rate requests)', async () => {
       const doc = await makeDoctor({ online: false, payoutMode: 'retainer' });
       const res = await doctorRates(doc.auth, { consultationRateDayPaise: 9900, consultationRateNightPaise: 9900 });
       expect(res.status).toBe(403);
-      expect(res.body.message).toMatch(/set by the admin while you are on a retainer/);
+      expect(res.body.message).toContain('POST /doctor/rate-requests');
       expect(await reloadDoctor(doc.doctor._id)).toMatchObject({ consultationRateDayPaise: 1500, consultationRateNightPaise: 2500 });
       expect(await SettingChangeLog.countDocuments({ entityId: doc.doctor._id })).toBe(0);
     });
@@ -666,11 +666,20 @@ describe('Retainer doctors', () => {
       expect(call.ratePaisePerMin).toBe(4000);
     });
 
-    it('refusals: commission doctor 409, invalid body 400, unknown 404, admin only', async () => {
+    it('the admin sets a COMMISSION doctor\'s rates too (no more 409), audited', async () => {
       const admin = await adminAuth();
       const commission = await makeDoctor({ online: false });
+      const res = await adminRates(admin.auth, commission.doctor._id, { consultationRateDayPaise: 4000, consultationRateNightPaise: 6000 });
+      expect(res.status).toBe(200);
+      expect(await reloadDoctor(commission.doctor._id)).toMatchObject({ consultationRateDayPaise: 4000, consultationRateNightPaise: 6000 });
+      const logs = await SettingChangeLog.find({ entityId: commission.doctor._id }).lean();
+      expect(logs).toHaveLength(2);
+      expect(logs.every((l) => String(l.changedBy) === String(admin.user._id))).toBe(true);
+    });
+
+    it('refusals: invalid body 400, unknown 404, admin only', async () => {
+      const admin = await adminAuth();
       const ok = { consultationRateDayPaise: 4000, consultationRateNightPaise: 6000 };
-      expect((await adminRates(admin.auth, commission.doctor._id, ok)).status).toBe(409);
       const ret = await makeDoctor({ online: false, payoutMode: 'retainer' });
       for (const body of [
         { consultationRateDayPaise: 40.5, consultationRateNightPaise: 6000 },
@@ -686,16 +695,15 @@ describe('Retainer doctors', () => {
       expect(await reloadDoctor(ret.doctor._id)).toMatchObject({ consultationRateDayPaise: 1500, consultationRateNightPaise: 2500 });
     });
 
-    it('on a switch to commission the admin-set rates stay, and the doctor may edit them again', async () => {
+    it('a switch to commission keeps the admin-set rates; the doctor still cannot set them directly', async () => {
       const admin = await adminAuth();
       const doc = await makeDoctor({ online: false, payoutMode: 'retainer' });
       await adminRates(admin.auth, doc.doctor._id, { consultationRateDayPaise: 4000, consultationRateNightPaise: 6000 });
       await setMode(admin.auth, doc.doctor._id, 'commission');
       expect(await reloadDoctor(doc.doctor._id)).toMatchObject({ consultationRateDayPaise: 4000, consultationRateNightPaise: 6000 });
       const res = await doctorRates(doc.auth, { consultationRateDayPaise: 3000, consultationRateNightPaise: 5000 });
-      expect(res.status).toBe(200);
-      expect(res.body.data).toMatchObject({ consultationRateDayPaise: 3000, consultationRateNightPaise: 5000 });
-      expect(res.body.data.changed).toBeUndefined();
+      expect(res.status).toBe(403);
+      expect(await reloadDoctor(doc.doctor._id)).toMatchObject({ consultationRateDayPaise: 4000, consultationRateNightPaise: 6000 });
     });
   });
 });

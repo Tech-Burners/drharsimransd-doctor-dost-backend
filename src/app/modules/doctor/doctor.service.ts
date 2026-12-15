@@ -1,9 +1,9 @@
 // Doctor self-service and public list (Phase 8) + admin payout-mode (Phase 9 Task 9.8) + admin
-// rates for retainer doctors (client, 2026-12-15).
+// rates for every doctor (client, 2026-12-15: doctors propose, the admin approves).
 // Self-service ownership resolves Doctor by authenticated user id — never from body/query/path.
 // Admin writes target Doctor by path id; payoutMode itself is never doctor-self-service.
 import httpStatus from 'http-status';
-import { Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 import AppError from '../../error/AppError';
 import { runInTransaction } from '../../../shared/transaction';
 import { Doctor } from './doctor.model';
@@ -21,6 +21,12 @@ import { CALL_STATUS } from '../call/call.constants';
 import { DoctorEarning } from '../doctorEarning/doctorEarning.model';
 import { DOCTOR_EARNING_STATUS } from '../doctorEarning/doctorEarning.constants';
 import { istDayRange } from '../../../shared/time';
+import { RateRequest } from '../rateRequest/rateRequest.model';
+import { RATE_REQUEST_STATUS } from '../rateRequest/rateRequest.constants';
+import { toRateRequestView } from '../rateRequest/rateRequest.view';
+
+export const RATES_NOT_APPROVED_MESSAGE =
+  'Your consultation rates must be approved by the admin before you go online. Propose them with POST /doctor/rate-requests.';
 
 type Actor = { userId: string; role: string };
 
@@ -39,13 +45,15 @@ export type UpdateRatesInput = {
 
 /**
  * Write the day/night rates and audit them. Snapshots on existing Calls are never touched.
- * Appends SettingChangeLog rows only for fields whose value actually changes; changedBy is the
- * doctor (self-service) or the admin (retainer doctors).
+ * Appends SettingChangeLog rows only for fields whose value actually changes; changedBy is
+ * always the admin (the admin controls every doctor's rates, client decision 2026-12-15).
+ * With a session, both writes join the caller's transaction (rate-request approval).
  */
-const applyRates = async (
+export const applyRates = async (
   doctor: InstanceType<typeof Doctor>,
   input: UpdateRatesInput,
   changedBy: Types.ObjectId,
+  session?: ClientSession,
 ) => {
   const changes: Array<{ field: string; oldValue: number | null; newValue: number }> = [];
   if (doctor.consultationRateDayPaise !== input.consultationRateDayPaise) {
@@ -66,7 +74,7 @@ const applyRates = async (
   doctor.consultationRateDayPaise = input.consultationRateDayPaise;
   doctor.consultationRateNightPaise = input.consultationRateNightPaise;
   doctor.rateUpdatedAt = new Date();
-  await doctor.save();
+  await doctor.save({ session });
 
   if (changes.length > 0) {
     await SettingChangeLog.insertMany(
@@ -78,6 +86,7 @@ const applyRates = async (
         newValue: c.newValue,
         changedBy,
       })),
+      { session },
     );
   }
 
@@ -89,31 +98,23 @@ const applyRates = async (
   };
 };
 
-export const RETAINER_RATES_LOCKED_MESSAGE =
-  'Your consultation rates are set by the admin while you are on a retainer. Contact the admin to change them.';
+export const RATES_BY_REQUEST_MESSAGE =
+  'Rates are approved by the admin. Propose new rates with POST /doctor/rate-requests.';
 
 /**
- * Doctor self-service rates (decision 3). Refused (403) while the doctor is on a retainer: the
- * admin sets a retainer doctor's rates (client, 2026-12-15).
+ * PUT /doctor/rates no longer changes anything (client decision 2026-12-15: the admin
+ * controls every doctor's rates). 403 pointing at POST /doctor/rate-requests, for every
+ * payout mode, so an old app build cannot set a rate by itself.
  */
-const updateRates = async (actor: Actor, input: UpdateRatesInput) => {
-  const doctor = await doctorOf(actor);
-  if (doctor.payoutMode === DOCTOR_PAYOUT_MODE.RETAINER) {
-    throw new AppError(httpStatus.FORBIDDEN, RETAINER_RATES_LOCKED_MESSAGE);
-  }
-  const out = await applyRates(doctor, input, doctor.userId);
-  return {
-    consultationRateDayPaise: out.consultationRateDayPaise,
-    consultationRateNightPaise: out.consultationRateNightPaise,
-    rateUpdatedAt: out.rateUpdatedAt,
-  };
+const updateRates = async (actor: Actor) => {
+  await doctorOf(actor);
+  throw new AppError(httpStatus.FORBIDDEN, RATES_BY_REQUEST_MESSAGE);
 };
 
 /**
- * Admin: set a RETAINER doctor's day and night rates (client, 2026-12-15). Applies to calls
- * started afterwards (each call snapshots its rate at start). A commission doctor sets their own
- * rates (409). On a later switch to commission the admin-set rates stay, and the doctor may edit
- * them from then on (client's pending answer; default implemented).
+ * Admin: set any doctor's day and night rates directly (retainer or commission). Applies to
+ * calls started afterwards (each call snapshots its rate at start). A pending rate request of
+ * the doctor is left as it is for the admin to decide. Audited (changedBy = admin).
  */
 const adminUpdateRates = async (actor: Actor, doctorId: string, input: UpdateRatesInput) => {
   if (!Types.ObjectId.isValid(doctorId)) {
@@ -121,12 +122,6 @@ const adminUpdateRates = async (actor: Actor, doctorId: string, input: UpdateRat
   }
   const doctor = await Doctor.findById(doctorId);
   if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
-  if (doctor.payoutMode !== DOCTOR_PAYOUT_MODE.RETAINER) {
-    throw new AppError(
-      httpStatus.CONFLICT,
-      'This doctor is on commission and sets their own rates. Switch them to retainer first.',
-    );
-  }
   const out = await applyRates(doctor, input, new Types.ObjectId(actor.userId));
   return { id: String(doctor._id), ...out };
 };
@@ -250,11 +245,10 @@ const setAvailability = async (actor: Actor, input: { isOnline: boolean }) => {
   if (input.isOnline) {
     await assertDoctorMayGoOnline({ userId: actor.userId });
 
+    // Doctor rates are written only by an admin (approval or direct set), so a complete
+    // pair means the rates are approved.
     if (doctor.consultationRateDayPaise == null || doctor.consultationRateNightPaise == null) {
-      throw new AppError(
-        httpStatus.UNPROCESSABLE_ENTITY,
-        'Set both day and night consultation rates before going online',
-      );
+      throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, RATES_NOT_APPROVED_MESSAGE);
     }
     assertPayoutDestinationReady(doctor);
 
@@ -498,6 +492,7 @@ const getMe = async (actor: Actor, now: Date = new Date()) => {
   ]);
 
   const isRetainer = doctor.payoutMode === DOCTOR_PAYOUT_MODE.RETAINER;
+  const pending = await RateRequest.findOne({ doctorId: doctor._id, status: RATE_REQUEST_STATUS.PENDING }).lean();
   let earningsPaise: number | null = null;
   if (!isRetainer) {
     const [earnAgg] = await DoctorEarning.aggregate<{ net: number }>([
@@ -529,8 +524,9 @@ const getMe = async (actor: Actor, now: Date = new Date()) => {
       consultationRateDayPaise: doctor.consultationRateDayPaise,
       consultationRateNightPaise: doctor.consultationRateNightPaise,
       rateUpdatedAt: doctor.rateUpdatedAt,
-      // Retainer doctors' rates are set by the admin (decision 43).
-      editableByDoctor: !isRetainer,
+      // The rates above are the approved ones: only an admin writes them.
+      approved: doctor.consultationRateDayPaise != null && doctor.consultationRateNightPaise != null,
+      pendingRequest: pending ? toRateRequestView(pending) : null,
     },
     payoutMode: doctor.payoutMode,
     approvalStatus: doctor.approvalStatus,

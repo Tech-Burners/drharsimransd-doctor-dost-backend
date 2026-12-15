@@ -12,6 +12,9 @@ import { outboxService } from '../outbox/outbox.service';
 import { DoctorVerification } from './doctorVerification.model';
 import { VERIFICATION_STATUS } from './doctorVerification.constants';
 import { VerificationDecideInput } from './doctorVerification.validation';
+import { rateRequestService } from '../rateRequest/rateRequest.service';
+import { RATE_REQUEST_DECIDED_VIA } from '../rateRequest/rateRequest.constants';
+import { applyRates } from '../doctor/doctor.service';
 
 type Actor = { userId: string; role?: string };
 
@@ -221,6 +224,10 @@ const listForAdmin = async (query: AdminListInput) => {
 /**
  * Admin approve/reject. One session: attempt status, Doctor.approvalStatus, and outbox notice.
  * Atomic pending claim — deciding twice is 409. Approve calls assertDoctorMayBeApproved first.
+ * Approve also settles the doctor's rates in the same session (client decision 2026-12-15): the
+ * pending rate request is approved, as submitted or with the admin's edited `rates`; with no
+ * pending request, edited `rates` are set directly. Neither: the rates stay as they are, and a
+ * doctor without approved rates cannot go online. Reject leaves a pending rate request pending.
  */
 const decide = async (actor: Actor, verificationId: string, input: VerificationDecideInput) => {
   if (!Types.ObjectId.isValid(verificationId)) {
@@ -277,6 +284,26 @@ const decide = async (actor: Actor, verificationId: string, input: VerificationD
       throw new AppError(httpStatus.CONFLICT, 'This verification has already been decided');
     }
 
+    let rateRequestId: string | null = null;
+    let ratesEdited = false;
+    if (input.decision === 'approve') {
+      const pendingRates = await rateRequestService.findPendingInSession(doctor._id, session);
+      if (pendingRates) {
+        const out = await rateRequestService.approveInSession(session, {
+          requestId: pendingRates._id,
+          doctor,
+          adminId: actor.userId,
+          edited: input.rates,
+          via: RATE_REQUEST_DECIDED_VIA.VERIFICATION,
+          now,
+        });
+        rateRequestId = out.request.id;
+        ratesEdited = out.request.edited;
+      } else if (input.rates) {
+        await applyRates(doctor, input.rates, new Types.ObjectId(actor.userId), session);
+      }
+    }
+
     doctor.approvalStatus =
       input.decision === 'approve'
         ? DOCTOR_APPROVAL_STATUS.APPROVED
@@ -309,6 +336,13 @@ const decide = async (actor: Actor, verificationId: string, input: VerificationD
       resubmissionAllowed: decided.resubmissionAllowed,
       reviewedAt: decided.reviewedAt,
       reviewedBy: decided.reviewedBy ? String(decided.reviewedBy) : null,
+      rates: {
+        consultationRateDayPaise: doctor.consultationRateDayPaise ?? null,
+        consultationRateNightPaise: doctor.consultationRateNightPaise ?? null,
+        approved: doctor.consultationRateDayPaise != null && doctor.consultationRateNightPaise != null,
+        rateRequestId,
+        edited: ratesEdited,
+      },
     };
   });
 };

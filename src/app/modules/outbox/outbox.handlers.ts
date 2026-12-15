@@ -138,6 +138,52 @@ export const outboxHandlers: OutboxHandlers = {
     });
   },
 
+  [OUTBOX_EVENT_TYPE.RATE_REQUEST_SUBMITTED_ADMIN_NOTICE]: async (event) => {
+    const p = event.payload as {
+      userId: string; requestId: string; doctorId: string; doctorName: string;
+      requested: { consultationRateDayPaise: number; consultationRateNightPaise: number };
+      previous: { consultationRateDayPaise: number; consultationRateNightPaise: number } | null;
+      replacedPending: boolean;
+    };
+    const now = `day ${formatRupees(p.requested.consultationRateDayPaise)}/min, night ${formatRupees(p.requested.consultationRateNightPaise)}/min`;
+    const was = p.previous
+      ? ` (currently day ${formatRupees(p.previous.consultationRateDayPaise)}/min, night ${formatRupees(p.previous.consultationRateNightPaise)}/min)`
+      : ' (no rates yet)';
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.SYSTEM,
+      title: 'New rate request',
+      body: `${p.doctorName || 'A doctor'} proposes ${now}${was}.${p.replacedPending ? ' It replaces their earlier pending request.' : ''}`,
+      data: { kind: 'rate_request_submitted', ...p },
+      outboxEventId: String(event._id),
+    });
+  },
+
+  [OUTBOX_EVENT_TYPE.RATE_REQUEST_DECIDED_DOCTOR_NOTICE]: async (event) => {
+    const p = event.payload as {
+      userId: string; requestId: string; status: 'approved' | 'rejected';
+      requested: { consultationRateDayPaise: number; consultationRateNightPaise: number };
+      approved: { consultationRateDayPaise: number; consultationRateNightPaise: number } | null;
+      edited: boolean; reason: string | null;
+    };
+    const fmt = (r: { consultationRateDayPaise: number; consultationRateNightPaise: number }) =>
+      `day ${formatRupees(r.consultationRateDayPaise)}/min, night ${formatRupees(r.consultationRateNightPaise)}/min`;
+    const body =
+      p.status === 'approved' && p.approved
+        ? p.edited
+          ? `The admin approved your rates with changes: ${fmt(p.approved)} (you asked for ${fmt(p.requested)}). They apply to new calls.`
+          : `Your rates were approved: ${fmt(p.approved)}. They apply to new calls.`
+        : `Your rate request (${fmt(p.requested)}) was rejected: ${p.reason}. Your current rates stay.`;
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.SYSTEM,
+      title: p.status === 'approved' ? 'Rates approved' : 'Rate request rejected',
+      body,
+      data: { kind: 'rate_request_decided', ...p },
+      outboxEventId: String(event._id),
+    });
+  },
+
   [OUTBOX_EVENT_TYPE.REFUND_PATIENT_NOTICE]: async (event) => {
     const p = event.payload as {
       userId: string; callId: string; amountPaise: number; status: string; reference: string; refundEntryId: string;

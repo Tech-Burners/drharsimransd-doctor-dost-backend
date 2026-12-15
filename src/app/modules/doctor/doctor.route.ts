@@ -5,6 +5,7 @@ import validateRequest from '../../middleware/validateRequest';
 import { requireIdempotency } from '../../middleware/requireIdempotency';
 import { USER_ROLE } from '../user/user.constants';
 import { ok, registerRoute } from '../../../shared/openapi';
+import { RateRequestSchema } from '../rateRequest/rateRequest.route';
 import { doctorBodies, doctorValidation } from './doctor.validation';
 import { doctorController } from './doctor.controller';
 
@@ -88,13 +89,9 @@ doctorPublicRoutes.get(
 
 doctorSelfRoutes.get('/me', authenticate, requireRole(USER_ROLE.DOCTOR), doctorController.getMe);
 
-doctorSelfRoutes.put(
-  '/rates',
-  authenticate,
-  requireRole(USER_ROLE.DOCTOR),
-  validateRequest(doctorValidation.ratesSchema),
-  doctorController.updateRates,
-);
+// Retired as a write (client decision 2026-12-15): always 403 pointing at POST /doctor/rate-requests.
+// No body validation, so any old client gets the same clear answer.
+doctorSelfRoutes.put('/rates', authenticate, requireRole(USER_ROLE.DOCTOR), doctorController.updateRates);
 
 doctorSelfRoutes.put(
   '/profile',
@@ -151,8 +148,9 @@ export const DoctorMeSchema = z
       consultationRateDayPaise: paise.nullable(),
       consultationRateNightPaise: paise.nullable(),
       rateUpdatedAt: z.string().datetime().nullable(),
-      editableByDoctor: z.boolean().openapi({ description: 'false while on a retainer (the admin sets the rates)' }),
-    }),
+      approved: z.boolean().openapi({ description: 'true when both rates are set. Rates are written only by an admin, so these are the approved rates' }),
+      pendingRequest: RateRequestSchema.nullable().openapi({ description: 'The doctor\'s rate request awaiting the admin, if any' }),
+    }).openapi({ description: 'Current approved rates (null until an admin approves them) and any pending request' }),
     payoutMode: z.enum(['commission', 'retainer']),
     approvalStatus: z.enum(['pending', 'approved', 'rejected', 'suspended']),
     isOnline: z.boolean(),
@@ -190,17 +188,13 @@ registerRoute({
   method: 'put',
   path: '/doctor/rates',
   tags: ['doctor'],
+  deprecated: true,
   summary:
-    'Doctor only. Set day and night consultation rates in integer paise. Applies to new calls only; in-progress and past calls keep their snapshotted rate. Writes SettingChangeLog for each changed field. 403 while the doctor is on a retainer (the admin sets those rates: PUT /admin/doctors/{id}/rates)',
+    'Retired. Doctors no longer set their own rates: the admin approves every rate (client decision 2026-12-15). Always answers 403 with a message pointing to POST /doctor/rate-requests; nothing changes',
   security: bearer,
-  request: {
-    body: { required: true, content: { 'application/json': { schema: doctorBodies.ratesBody } } },
-  },
   responses: {
-    200: { description: '{ consultationRateDayPaise, consultationRateNightPaise, rateUpdatedAt }' },
-    400: { description: 'Validation error (floats, missing fields, unknown keys)' },
     401: { description: 'Not authenticated' },
-    403: { description: 'Not a doctor, or the doctor is on a retainer (admin-set rates)' },
+    403: { description: 'Always: propose rates with POST /doctor/rate-requests (or not a doctor)' },
     404: { description: 'Doctor profile not found' },
   },
 });
@@ -229,7 +223,7 @@ registerRoute({
   path: '/doctor/availability',
   tags: ['doctor'],
   summary:
-    'Doctor only. Go online or offline via Redis presence. Online requires phone verification, both consultation rates, and a payout destination. Uses presenceService; does not invent a second presence mechanism',
+    'Doctor only. Go online or offline via Redis presence. Online requires phone verification, admin-approved consultation rates, and a payout destination. Uses presenceService; does not invent a second presence mechanism',
   security: bearer,
   request: {
     body: {
@@ -243,7 +237,7 @@ registerRoute({
     401: { description: 'Not authenticated' },
     403: { description: 'Not a doctor, or phone not verified' },
     404: { description: 'Doctor profile not found' },
-    422: { description: 'Rates or payout destination missing' },
+    422: { description: 'Rates not approved yet, or payout destination missing' },
   },
 });
 
@@ -322,7 +316,7 @@ registerRoute({
   path: '/admin/doctors/{id}/rates',
   tags: ['admin'],
   summary:
-    'Admin only. Set a RETAINER doctor\'s day and night consultation rates in integer paise (the doctor cannot while on retainer: PUT /doctor/rates answers 403). Applies to calls started afterwards; in-progress and past calls keep their snapshotted rate. A commission doctor sets their own rates (409). On a switch to commission the admin-set rates stay and the doctor may edit them. Writes SettingChangeLog (changedBy = admin) for each changed field',
+    'Admin only. Set any doctor\'s day and night consultation rates directly, retainer or commission (the admin controls all rates; doctors propose through POST /doctor/rate-requests). Applies to calls started afterwards; in-progress and past calls keep their snapshotted rate. A pending rate request of the doctor is left for the admin to decide. Writes SettingChangeLog (changedBy = admin) for each changed field',
   security: bearer,
   request: {
     params: doctorBodies.idParams,
@@ -334,7 +328,6 @@ registerRoute({
     401: { description: 'Not authenticated' },
     403: { description: 'Not an admin' },
     404: { description: 'Doctor not found' },
-    409: { description: 'Doctor is on commission' },
   },
 });
 

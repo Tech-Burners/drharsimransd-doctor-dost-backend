@@ -65,9 +65,9 @@ const completeDoctorProfileBody = z.object({
       .int({ message: 'Year of experience must be a whole number' })
       .min(0, { message: 'Year of experience cannot be negative' }),
 });
-// Rates are not set here: PUT /doctor/rates audits them and enforces the retainer lock
-// (decision 43). A body that still carries them is refused rather than silently ignored.
-export const RATES_MOVED_MESSAGE = 'Rates are set with PUT /doctor/rates, not here';
+// Rates are not set here: the doctor proposes them with POST /doctor/rate-requests and the admin
+// approves them. A body that still carries them is refused rather than silently ignored.
+export const RATES_MOVED_MESSAGE = 'Rates are proposed with POST /doctor/rate-requests, not here';
 const completeDoctorProfileSchema = z.object({
   body: completeDoctorProfileBody
     .passthrough()

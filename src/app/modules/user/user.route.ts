@@ -177,7 +177,7 @@ registerRoute({
   path: '/users/complete-doctor-profile',
   tags: ['users'],
   summary:
-    'Doctor only. Professional profile, optional phone (stored unverified when changed, as a claim other doctors cannot take for PHONE_CLAIM_TTL_HOURS; verify it through /auth/phone/*), optional image, signature and certificate. No rates: set them with PUT /doctor/rates (a body with dayRate / nightRate is a 400)',
+    'Doctor only. Professional profile, optional phone (stored unverified when changed, as a claim other doctors cannot take for PHONE_CLAIM_TTL_HOURS; verify it through /auth/phone/*), optional image, signature and certificate. No rates: propose them with POST /doctor/rate-requests, approved by the admin (a body with dayRate / nightRate is a 400)',
   security: bearer,
   request: jsonOrMultipart(userBodies.completeDoctorProfileBody, {
     image: 'Profile image',
@@ -186,7 +186,7 @@ registerRoute({
   }),
   responses: {
     200: ok('The account and the doctor profile', z.object({ user: UserProfileSchema, doctor: z.record(z.unknown()) })),
-    400: { description: 'Validation error, or dayRate / nightRate sent (use PUT /doctor/rates)' },
+    400: { description: 'Validation error, or dayRate / nightRate sent (use POST /doctor/rate-requests)' },
     403: { description: 'Not a doctor' },
     404: { description: 'User not found' },
     409: { description: 'The phone number is verified or claimed by another doctor' },

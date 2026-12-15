@@ -87,8 +87,22 @@ describe('Phase 8: PUT /doctor/availability', () => {
     await withPayout(doctor._id);
     const res = await putAvail(auth, { isOnline: true });
     expect(res.status).toBe(422);
+    expect(res.body.message).toMatch(/approved by the admin/);
     expect(await presenceService.isOnline(String(doctor._id))).toBe(false);
     expect((await Doctor.findById(doctor._id).lean())!.isOnline).toBe(false);
+  });
+
+  it('a pending rate request is not enough to go online', async () => {
+    const { doctor, auth } = await makeDoctor({ online: false, day: null, night: null, phoneVerified: true });
+    await withPayout(doctor._id);
+    const sent = await request(app)
+      .post('/api/v1/doctor/rate-requests')
+      .set(auth)
+      .send({ consultationRateDayPaise: 1500, consultationRateNightPaise: 2500 });
+    expect(sent.status).toBe(201);
+    const res = await putAvail(auth, { isOnline: true });
+    expect(res.status).toBe(422);
+    expect(await presenceService.isOnline(String(doctor._id))).toBe(false);
   });
 
   it('rejects missing or incomplete payout destination without changing presence', async () => {

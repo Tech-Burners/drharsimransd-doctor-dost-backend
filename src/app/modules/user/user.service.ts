@@ -286,9 +286,9 @@ export interface TCompleteDoctorProfile {
 }
 
 /**
- * Doctor onboarding profile. No rates here: they go through PUT /doctor/rates, which audits
- * them and enforces the retainer lock (decision 43); a body carrying dayRate / nightRate is
- * refused at validation. No transaction either (not one of the eight in CLAUDE.md): the
+ * Doctor onboarding profile. No rates here: the doctor proposes them with POST
+ * /doctor/rate-requests and the admin approves them (client decision 2026-12-15); a body
+ * carrying dayRate / nightRate is refused at validation. No transaction either (not one of the eight in CLAUDE.md): the
  * account write goes first, so a phone conflict stops before the doctor profile changes.
  */
 const completeDoctorProfile = async (

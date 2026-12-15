@@ -83,7 +83,7 @@ registerRoute({
   path: '/admin/verifications/{id}/decide',
   tags: ['admin'],
   summary:
-    'Admin only. Approve or reject a pending verification. Approve requires phoneVerified (assertDoctorMayBeApproved). Reject requires enum reason, note, and resubmissionAllowed. Once-only; updates Doctor.approvalStatus; queues outbox notice for the doctor',
+    'Admin only. Approve or reject a pending verification. Approve requires phoneVerified (assertDoctorMayBeApproved). Reject requires enum reason, note, and resubmissionAllowed. Once-only; updates Doctor.approvalStatus; queues outbox notice for the doctor. Approve also settles the rates in the same transaction: the doctor\'s pending rate request (POST /doctor/rate-requests) is approved as submitted, or with the edited values in the optional `rates`; with no pending request, `rates` are set directly (audited). Without either the doctor keeps no approved rates and cannot go online. Reject leaves a pending rate request pending',
   security: bearer,
   request: {
     params: doctorVerificationBodies.idParams,
@@ -93,7 +93,7 @@ registerRoute({
     },
   },
   responses: {
-    200: { description: 'Decided attempt + doctor approvalStatus' },
+    200: { description: 'Decided attempt + doctor approvalStatus + rates { consultationRateDayPaise, consultationRateNightPaise, approved, rateRequestId (the request approved with it, or null), edited }' },
     400: { description: 'Validation error' },
     401: { description: 'Not authenticated' },
     403: { description: 'Not an admin' },

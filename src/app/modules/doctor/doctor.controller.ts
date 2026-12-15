@@ -15,17 +15,9 @@ const getMe = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Doctor profile', data });
 });
 
-const updateRates = catchAsync(async (req: Request, res: Response) => {
-  const data = await doctorService.updateRates(actorOf(req), {
-    consultationRateDayPaise: req.body.consultationRateDayPaise,
-    consultationRateNightPaise: req.body.consultationRateNightPaise,
-  });
-  sendResponse(res, {
-    statusCode: httpStatus.OK,
-    success: true,
-    message: 'Rates updated successfully',
-    data,
-  });
+// Always 403 (rates are proposed with POST /doctor/rate-requests); the service says why.
+const updateRates = catchAsync(async (req: Request) => {
+  await doctorService.updateRates(actorOf(req));
 });
 
 const updateProfile = catchAsync(async (req: Request, res: Response) => {

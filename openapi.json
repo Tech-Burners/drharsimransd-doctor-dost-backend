@@ -911,6 +911,221 @@
           "rating"
         ]
       },
+      "RatePair": {
+        "type": "object",
+        "properties": {
+          "consultationRateDayPaise": {
+            "type": "integer",
+            "description": "Integer paise per minute"
+          },
+          "consultationRateNightPaise": {
+            "type": "integer",
+            "description": "Integer paise per minute"
+          }
+        },
+        "required": [
+          "consultationRateDayPaise",
+          "consultationRateNightPaise"
+        ]
+      },
+      "RateRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "superseded"
+            ]
+          },
+          "requested": {
+            "$ref": "#/components/schemas/RatePair"
+          },
+          "previous": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RatePair"
+              },
+              {
+                "nullable": true,
+                "description": "The doctor's rates when the request was made; null if none"
+              }
+            ]
+          },
+          "approved": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RatePair"
+              },
+              {
+                "nullable": true,
+                "description": "What the admin approved (may be edited); null unless approved"
+              }
+            ]
+          },
+          "edited": {
+            "type": "boolean",
+            "description": "true when the admin approved different values from the requested ones"
+          },
+          "decidedVia": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "rate_request",
+              "verification"
+            ]
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "rejectionReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "requested",
+          "previous",
+          "approved",
+          "edited",
+          "decidedVia",
+          "decidedAt",
+          "rejectionReason",
+          "createdAt"
+        ]
+      },
+      "RateRequestSubmitted": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RateRequest"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "replacedRequestId": {
+                "type": "string",
+                "nullable": true,
+                "description": "The pending request this one replaced (now superseded)"
+              }
+            },
+            "required": [
+              "replacedRequestId"
+            ]
+          }
+        ]
+      },
+      "AdminRateRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RateRequest"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "decidedBy": {
+                "type": "string",
+                "nullable": true
+              },
+              "doctor": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "profileImage": {
+                    "type": "string"
+                  },
+                  "payoutMode": {
+                    "type": "string",
+                    "nullable": true,
+                    "enum": [
+                      "commission",
+                      "retainer"
+                    ]
+                  },
+                  "approvalStatus": {
+                    "type": "string",
+                    "nullable": true,
+                    "enum": [
+                      "pending",
+                      "approved",
+                      "rejected",
+                      "suspended"
+                    ]
+                  },
+                  "currentRates": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/RatePair"
+                      },
+                      {
+                        "nullable": true
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "email",
+                  "profileImage",
+                  "payoutMode",
+                  "approvalStatus",
+                  "currentRates"
+                ]
+              }
+            },
+            "required": [
+              "decidedBy",
+              "doctor"
+            ]
+          }
+        ]
+      },
+      "RateRequestDecided": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RateRequest"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "doctorId": {
+                "type": "string"
+              },
+              "rateUpdatedAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Approve only"
+              }
+            },
+            "required": [
+              "doctorId"
+            ]
+          }
+        ]
+      },
       "DoctorMe": {
         "type": "object",
         "properties": {
@@ -1065,17 +1280,30 @@
                 "nullable": true,
                 "format": "date-time"
               },
-              "editableByDoctor": {
+              "approved": {
                 "type": "boolean",
-                "description": "false while on a retainer (the admin sets the rates)"
+                "description": "true when both rates are set. Rates are written only by an admin, so these are the approved rates"
+              },
+              "pendingRequest": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RateRequest"
+                  },
+                  {
+                    "nullable": true,
+                    "description": "The doctor's rate request awaiting the admin, if any"
+                  }
+                ]
               }
             },
             "required": [
               "consultationRateDayPaise",
               "consultationRateNightPaise",
               "rateUpdatedAt",
-              "editableByDoctor"
-            ]
+              "approved",
+              "pendingRequest"
+            ],
+            "description": "Current approved rates (null until an admin approves them) and any pending request"
           },
           "payoutMode": {
             "type": "string",
@@ -1586,7 +1814,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Doctor only. Professional profile, optional phone (stored unverified when changed, as a claim other doctors cannot take for PHONE_CLAIM_TTL_HOURS; verify it through /auth/phone/*), optional image, signature and certificate. No rates: set them with PUT /doctor/rates (a body with dayRate / nightRate is a 400)",
+        "summary": "Doctor only. Professional profile, optional phone (stored unverified when changed, as a claim other doctors cannot take for PHONE_CLAIM_TTL_HOURS; verify it through /auth/phone/*), optional image, signature and certificate. No rates: propose them with POST /doctor/rate-requests, approved by the admin (a body with dayRate / nightRate is a 400)",
         "security": [
           {
             "bearerAuth": []
@@ -1739,7 +1967,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or dayRate / nightRate sent (use PUT /doctor/rates)",
+            "description": "Validation error, or dayRate / nightRate sent (use POST /doctor/rate-requests)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4878,6 +5106,636 @@
         }
       }
     },
+    "/doctor/rate-requests": {
+      "post": {
+        "tags": [
+          "doctor"
+        ],
+        "summary": "Doctor only. Propose day and night consultation rates (integer paise per minute). They take effect only after an admin approves them (as submitted or edited). Replaces a pending request (the old one becomes superseded). Admins are notified in-app. Also the onboarding step for a new doctor: the admin approves the pending request with the verification",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "consultationRateDayPaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
+                  "consultationRateNightPaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "consultationRateDayPaise",
+                  "consultationRateNightPaise"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new pending request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RateRequestSubmitted"
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error (non-integer, non-positive, missing, unknown keys)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a doctor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Doctor profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another request was submitted at the same moment; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "doctor"
+        ],
+        "summary": "Doctor only. Own rate requests with status, newest first, paginated",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Own rate requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RateRequest"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a doctor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Doctor profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/rate-requests": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only. Rate requests, pending first then newest. Filter by status and doctorId (Doctor id). Paginated",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "approved",
+                "rejected",
+                "superseded"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": false,
+            "name": "doctorId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rate requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminRateRequest"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/rate-requests/{id}/approve": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only. Approve a pending rate request as submitted (empty body) or with edited values (both rates). One transaction: the request, the doctor's rates, SettingChangeLog (changedBy = admin) and the doctor's in-app notice. Applies to calls started afterwards; a call in progress keeps its snapshotted rate",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "consultationRateDayPaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
+                  "consultationRateNightPaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The approved request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RateRequestDecided"
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error (only one edited rate, non-integer, unknown keys)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rate request or doctor not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already approved, rejected or superseded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/rate-requests/{id}/reject": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only. Reject a pending rate request with a reason. The doctor's current rates stay. The doctor is notified in-app",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rejected request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RateRequestDecided"
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error (reason missing or too short)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rate request or doctor not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already approved, rejected or superseded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/doctor/me": {
       "get": {
         "tags": [
@@ -4961,62 +5819,14 @@
         "tags": [
           "doctor"
         ],
-        "summary": "Doctor only. Set day and night consultation rates in integer paise. Applies to new calls only; in-progress and past calls keep their snapshotted rate. Writes SettingChangeLog for each changed field. 403 while the doctor is on a retainer (the admin sets those rates: PUT /admin/doctors/{id}/rates)",
+        "deprecated": true,
+        "summary": "Retired. Doctors no longer set their own rates: the admin approves every rate (client decision 2026-12-15). Always answers 403 with a message pointing to POST /doctor/rate-requests; nothing changes",
         "security": [
           {
             "bearerAuth": []
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "consultationRateDayPaise": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "exclusiveMinimum": true,
-                    "maximum": 9007199254740991
-                  },
-                  "consultationRateNightPaise": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "exclusiveMinimum": true,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": [
-                  "consultationRateDayPaise",
-                  "consultationRateNightPaise"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
         "responses": {
-          "200": {
-            "description": "{ consultationRateDayPaise, consultationRateNightPaise, rateUpdatedAt }",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation error (floats, missing fields, unknown keys)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
           "401": {
             "description": "Not authenticated",
             "content": {
@@ -5028,7 +5838,7 @@
             }
           },
           "403": {
-            "description": "Not a doctor, or the doctor is on a retainer (admin-set rates)",
+            "description": "Always: propose rates with POST /doctor/rate-requests (or not a doctor)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5316,7 +6126,7 @@
         "tags": [
           "doctor"
         ],
-        "summary": "Doctor only. Go online or offline via Redis presence. Online requires phone verification, both consultation rates, and a payout destination. Uses presenceService; does not invent a second presence mechanism",
+        "summary": "Doctor only. Go online or offline via Redis presence. Online requires phone verification, admin-approved consultation rates, and a payout destination. Uses presenceService; does not invent a second presence mechanism",
         "security": [
           {
             "bearerAuth": []
@@ -5393,7 +6203,7 @@
             }
           },
           "422": {
-            "description": "Rates or payout destination missing",
+            "description": "Rates not approved yet, or payout destination missing",
             "content": {
               "application/json": {
                 "schema": {
@@ -5743,7 +6553,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Admin only. Set a RETAINER doctor's day and night consultation rates in integer paise (the doctor cannot while on retainer: PUT /doctor/rates answers 403). Applies to calls started afterwards; in-progress and past calls keep their snapshotted rate. A commission doctor sets their own rates (409). On a switch to commission the admin-set rates stay and the doctor may edit them. Writes SettingChangeLog (changedBy = admin) for each changed field",
+        "summary": "Admin only. Set any doctor's day and night consultation rates directly, retainer or commission (the admin controls all rates; doctors propose through POST /doctor/rate-requests). Applies to calls started afterwards; in-progress and past calls keep their snapshotted rate. A pending rate request of the doctor is left for the admin to decide. Writes SettingChangeLog (changedBy = admin) for each changed field",
         "security": [
           {
             "bearerAuth": []
@@ -5832,16 +6642,6 @@
           },
           "404": {
             "description": "Doctor not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Doctor is on commission",
             "content": {
               "application/json": {
                 "schema": {
@@ -6747,7 +7547,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Admin only. Approve or reject a pending verification. Approve requires phoneVerified (assertDoctorMayBeApproved). Reject requires enum reason, note, and resubmissionAllowed. Once-only; updates Doctor.approvalStatus; queues outbox notice for the doctor",
+        "summary": "Admin only. Approve or reject a pending verification. Approve requires phoneVerified (assertDoctorMayBeApproved). Reject requires enum reason, note, and resubmissionAllowed. Once-only; updates Doctor.approvalStatus; queues outbox notice for the doctor. Approve also settles the rates in the same transaction: the doctor's pending rate request (POST /doctor/rate-requests) is approved as submitted, or with the edited values in the optional `rates`; with no pending request, `rates` are set directly (audited). Without either the doctor keeps no approved rates and cannot go online. Reject leaves a pending rate request pending",
         "security": [
           {
             "bearerAuth": []
@@ -6778,6 +7578,28 @@
                         "enum": [
                           "approve"
                         ]
+                      },
+                      "rates": {
+                        "type": "object",
+                        "properties": {
+                          "consultationRateDayPaise": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          },
+                          "consultationRateNightPaise": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "consultationRateDayPaise",
+                          "consultationRateNightPaise"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -6828,7 +7650,7 @@
         },
         "responses": {
           "200": {
-            "description": "Decided attempt + doctor approvalStatus",
+            "description": "Decided attempt + doctor approvalStatus + rates { consultationRateDayPaise, consultationRateNightPaise, approved, rateRequestId (the request approved with it, or null), edited }",
             "content": {
               "application/json": {
                 "schema": {

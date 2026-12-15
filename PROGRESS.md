@@ -31,6 +31,29 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
+**Admin-controlled rates (client decision 2026-12-15, replaces decision 3; committed).**
+- New `rateRequest` module. `RateRequest` (no soft delete, delete blocked): requested day/night,
+  the doctor's previous rates, status `pending | approved | rejected | superseded`, approved
+  values (may be edited), `decidedVia` (`rate_request` | `verification`), decidedBy/At, reason.
+  Partial unique index: one pending request per doctor.
+- Doctor: `POST /doctor/rate-requests` (supersedes the pending one; outbox notice to every active
+  admin, written after the insert, not in a transaction), `GET /doctor/rate-requests`.
+- Admin: `GET /admin/rate-requests` (pending first then newest; status / doctorId filters),
+  `POST /admin/rate-requests/:id/approve` (empty body or both edited rates) and `/reject {reason}`.
+  Approve = one session: claim the request, `applyRates` (Doctor + SettingChangeLog, changedBy
+  admin), doctor's outbox notice. Reject = one session: claim + notice. This follows the existing
+  practice for audited admin decisions (verification decide, payout mode, reviews visibility); it
+  is not one of the eight money transactions in CLAUDE.md.
+- Verification approve also approves the pending rate request in its existing session (optional
+  edited `rates`; with no pending request `rates` are set directly; neither = no rates).
+  Reject leaves the request pending.
+- `PUT /doctor/rates` always 403 (`RATES_BY_REQUEST_MESSAGE`), no body validation, deprecated in
+  OpenAPI. `PUT /admin/doctors/:id/rates` works for every doctor (409 removed).
+- Online gate: rates are written only by an admin, so a complete pair = approved. Rates a
+  commission doctor set themselves before this change count as approved (grandfathered).
+- `GET /doctor/me`: `rates.approved` + `rates.pendingRequest`; `editableByDoctor` removed.
+- Call start already snapshots `ratePaisePerMin` (and urgent rates stay platform-level).
+
 **Follow-up fixes (committed).**
 - `complete-doctor-profile` no longer sets rates (400 if dayRate / nightRate are sent; the app calls
   the audited `PUT /doctor/rates`) and no longer opens its own transaction: the account write goes
