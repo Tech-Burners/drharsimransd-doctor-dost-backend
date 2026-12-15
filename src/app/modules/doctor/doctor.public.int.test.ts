@@ -96,13 +96,16 @@ describe('Phase 8: GET /doctors (public list & detail)', () => {
     expect(offlineIds).not.toContain(String(on.doctor._id));
   });
 
-  it('sorts by ratingAvg descending', async () => {
+  it('sorts by public ratingAvg descending; a private-review doctor sorts as unrated', async () => {
     const low = await makeDoctor({ online: false });
     const high = await makeDoctor({ online: false });
     const mid = await makeDoctor({ online: false });
-    await Doctor.updateOne({ _id: low.doctor._id }, { $set: { ratingAvg: 2.1, ratingCount: 3 } });
-    await Doctor.updateOne({ _id: mid.doctor._id }, { $set: { ratingAvg: 3.5, ratingCount: 2 } });
-    await Doctor.updateOne({ _id: high.doctor._id }, { $set: { ratingAvg: 4.8, ratingCount: 10 } });
+    const hiddenStar = await makeDoctor({ online: false });
+    await Doctor.updateOne({ _id: low.doctor._id }, { $set: { ratingAvg: 2.1, ratingCount: 3, reviewsPublic: true } });
+    await Doctor.updateOne({ _id: mid.doctor._id }, { $set: { ratingAvg: 3.5, ratingCount: 2, reviewsPublic: true } });
+    await Doctor.updateOne({ _id: high.doctor._id }, { $set: { ratingAvg: 4.8, ratingCount: 10, reviewsPublic: true } });
+    // Highest real rating, but private: must not float to the top or expose its numbers.
+    await Doctor.updateOne({ _id: hiddenStar.doctor._id }, { $set: { ratingAvg: 5, ratingCount: 40 } });
 
     const res = await list({ limit: 50 });
     expect(res.status).toBe(200);
@@ -113,6 +116,10 @@ describe('Phase 8: GET /doctors (public list & detail)', () => {
     expect(iHigh).toBeGreaterThanOrEqual(0);
     expect(iHigh).toBeLessThan(iMid);
     expect(iMid).toBeLessThan(iLow);
+    const iHidden = ids.indexOf(String(hiddenStar.doctor._id));
+    expect(iHidden).toBeGreaterThan(iLow);
+    const hiddenRow = (res.body.data as Array<Record<string, unknown>>)[iHidden];
+    expect(hiddenRow).toMatchObject({ reviewsPublic: false, ratingAvg: null, ratingCount: null });
   });
 
   it('paginates and rejects invalid query params', async () => {
@@ -154,6 +161,7 @@ describe('Phase 8: GET /doctors (public list & detail)', () => {
           isAvailableForUrgentCalls: true,
           ratingAvg: 4.2,
           ratingCount: 7,
+          reviewsPublic: true,
           pan: 'ABCDE1234F',
           bankAccountNumber: '999988887777',
           upiId: 'secret@upi',
@@ -180,6 +188,11 @@ describe('Phase 8: GET /doctors (public list & detail)', () => {
     expect(JSON.stringify(res.body)).not.toContain('ABCDE1234F');
     expect(JSON.stringify(res.body)).not.toContain('999988887777');
     expect(JSON.stringify(res.body)).not.toContain('secret@upi');
+
+    // Reviews made private again: the aggregate is withheld too.
+    await Doctor.updateOne({ _id: doctor._id }, { $set: { reviewsPublic: false } });
+    const priv = await detail(String(doctor._id));
+    expect(priv.body.data).toMatchObject({ reviewsPublic: false, ratingAvg: null, ratingCount: null });
   });
 
   it('returns 404 for missing, unapproved, and deleted doctors', async () => {

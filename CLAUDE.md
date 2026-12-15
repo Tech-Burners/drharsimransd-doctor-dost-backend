@@ -102,12 +102,10 @@ MongoDB multi-document transactions need a replica set. Local dev runs
 `mongod --replSet rs0` with the set initiated. If a transaction call throws because of the
 topology, **fix the topology — never remove the session to silence it.**
 
-Six operations run in a session, and only these six (the sixth, refund, was approved by the
+Seven operations run in a session, and only these seven (the sixth, refund, was approved by the
 client after the Phase 5 review, decision 24; the recovery write-off is part of it, as the same
-kind of financial adjustment):
-
-> **Pending client approval (Phase 7):** the admin withdrawal decision (paid / rejected) also runs in a
-> session, a seventh. Until approved it follows the same rules as the six below.
+kind of financial adjustment; the seventh, the admin withdrawal decision, was approved on
+2026-12-15, decision 40):
 
 | Operation | Must commit together |
 |---|---|
@@ -116,9 +114,10 @@ kind of financial adjustment):
 | Top-up credit | Ledger credit, wallet cache, `PaymentOrder` status + `ledgerEntryId` |
 | Prescription submit | Prescription, call `prescriptionStatus`, earning → `released` |
 | Withdrawal request | The request, plus the claim stamped on the funding earnings rows, and any recovery it settles |
+| Withdrawal decision (admin paid / rejected) | The request status, the claim cleared from the funding earnings on rejection (that money is available again), and the doctor's `OutboxEvent` notice |
 | Refund (admin, or prescription expiry) | Ledger credit `call:<callId>:refund`, wallet cache, the call's `DoctorEarning` (forfeited, or reversed with any recovery recorded), a pending withdrawal request reduced or cancelled, the `DoctorLedgerAdjustment` rows, `prescriptionStatus` on the expiry path, and the `OutboxEvent` rows for notifications. The admin recovery write-off uses the same pattern |
 
-All six: `writeConcern: { w: 'majority' }`, `readConcern: 'snapshot'`, wrapped in a retry on
+All seven: `writeConcern: { w: 'majority' }`, `readConcern: 'snapshot'`, wrapped in a retry on
 `TransientTransactionError`.
 
 Retry safety: the driver re-runs the whole callback on a `TransientTransactionError` (for
@@ -147,7 +146,7 @@ Treat these as fixed. Do not re-litigate them in code.
 | 9 | A call ends automatically when the wallet runs out |
 | 10 | A call cut short for low balance pays the doctor on the same terms as any other call, gated on prescription submission. The prescription must state that the call ended early. The server sets that flag from `Call.endReason`, the doctor does not type it |
 | 11 | Free calls require no prescription |
-| 12 | Ratings are public to patients and visible in the admin dashboard |
+| 12 | ~~Ratings are public to patients~~ **Superseded by decision 33** (reviews private to the doctor and admin by default) |
 | 13 | Doctors raise withdrawal requests; the admin pays manually and records a reference number |
 | 14 | Minimum withdrawal ₹100 (`10000` paise) |
 | 15 | Research consent is required, and the record stores the version and wording shown |
@@ -161,22 +160,38 @@ Treat these as fixed. Do not re-litigate them in code.
 | 23 | **Refunds are full only.** Every refund returns the whole charge recorded in the ledger for the call. No partial refunds, enforced in the backend (no amount is accepted) |
 | 24 | Refund is a transaction (approved), and so is the recovery write-off. Admin refunds and the Phase 7 expiry refund share one code path (`refundCallInSession`) and the ledger key `call:<callId>:refund`, so a call is refunded at most once by either |
 | 25 | A refund never touches the doctor's commission: the patient gets the gross back, only the doctor's **net** earning is reversed or recovered, and the platform absorbs its own commission. `held` -> `forfeited`. `released` -> `reversed`. Claimed by a **pending** withdrawal request -> `reversed` and the request is reduced (`cancelled`, a system status distinct from an admin `rejected`, at zero). Already paid out -> `reversed` plus a recovery the doctor owes. A refund is never blocked by a withdrawal. The earning row is never deleted |
-| 26 | Every doctor-side change is an append-only `DoctorLedgerAdjustment` (`earning_reversal`, `recovery_recorded`, `recovery_settled`, `recovery_write_off`) pointing at the earning and the refund ledger entry. `DoctorEarning.recoveryPaise / recoveredPaise / writtenOffPaise` are running totals of those entries. A recovery is taken from later withdrawals (withdrawable = released unclaimed net minus outstanding). An admin may write off the remainder only after `PlatformSetting.recoveryPeriodDays` (provisional default 180 days, pending business approval; `null` disables write-offs) |
+| 26 | Every doctor-side change is an append-only `DoctorLedgerAdjustment` (`earning_reversal`, `recovery_recorded`, `recovery_settled`, `recovery_write_off`) pointing at the earning and the refund ledger entry. `DoctorEarning.recoveryPaise / recoveredPaise / writtenOffPaise` are running totals of those entries. A recovery is taken from later withdrawals (withdrawable = released unclaimed net minus outstanding). An admin may write off the remainder only after `PlatformSetting.recoveryPeriodDays` (**90 days**, decision 32; admin-editable; `null` disables write-offs) |
 | 27 | Both the patient and the doctor are notified after a refund, through the `OutboxEvent` outbox written in the refund session and delivered by the worker after commit, with retries and duplicate prevention. External calls never run inside a transaction |
 | 28 | The legacy signup flow (`POST /users/create`, `/users/create-user-verify-otp`, `/otp/resend-otp`) is retired through `LEGACY_SIGNUP_MODE`: `enabled` (default, until the Flutter and dashboard teams confirm) or `gone` (`410 Gone` for one release), then the code is deleted. Every call is logged as `legacy_signup_endpoint_used`. `/auth/register` is the only signup |
 | 29 | **Urgent calls are priced from `PlatformSetting` only** (`urgentCallDayRatePaise` / `urgentCallNightRatePaise`, chosen by the same IST day/night window). No hardcoded or fallback rate. A missing, zero, negative, fractional or invalid rate rejects the urgent call with a business error (422), so the affordable duration is never infinite. The rate is copied onto the Call at start and a later settings change never affects a call in progress. Integer paise throughout |
+| 30 | **Urgent calls take the same commission as regular calls**: the doctor's override, else `PlatformSetting.commissionPct` (20%), snapshotted at call start (2026-12-15) |
+| 31 | **PAN / TDS is not in the MVP.** `DoctorEarning.deductionPaise` / `deductionType` stay null and unused. No backfill |
+| 32 | **`recoveryPeriodDays` = 90** (not 180), admin-editable. After 90 days the doctor's payment is final unless fraud or a technical error |
+| 33 | **Reviews** are visible only to that doctor and the admin. An admin can make one doctor's reviews public (`Doctor.reviewsPublic`, intended after ~50 reviews); until then patients see no reviews and no rating average. The reviewer is shown by **first name only**, or **"Patient"** if the patient opts for privacy (`anonymous: true`). Only an admin can hide/remove a review; nobody can edit or delete one after submit |
+| 34 | **Missing Agora end event**: the current behaviour is confirmed. No charge, no earning, no allowance consumed, critical `ReconciliationFinding`, admin reviews manually |
+| 35 | **Refund notices are in-app only for the MVP.** No FCM, no email |
+| 36 | **Retention**: call recordings 3 years, prescriptions 3 years, payment records 7 years. The privacy policy is still pending from the client: DPDP erasure may be built, final sign-off later |
+| 37 | **Agora recording is one combined (composite) recording** per call |
+| 38 | **Reconciliation alert emails (9.11)** go to the client's admin address, configured in env (`ALERT_EMAIL_TO`), never hardcoded |
+| 39 | **Razorpay settlement reconciliation (9.12)**: IST midnight-to-midnight day, by payment success time; check the previous day plus earlier pending orders that completed later; match on Razorpay Payment ID and compare ID + amount + status; mainly successful payments, pending/failed flagged only if unresolved past a threshold. Three CRITICAL mismatch types: (a) success at Razorpay, missing in our DB; (b) success in our DB, not at Razorpay; (c) ID matches but amount or status differ. Never auto-credit or auto-refund, notify the admin only. A new notification each run, history kept. Razorpay API down: ONE warning, no repeats. Built against mocks/fixtures until Razorpay access is given |
+| 40 | **Withdrawals**: approve/reject updates every related record atomically (the seventh transaction). Only the eligible settled amount (released, unclaimed, net of recoveries) is withdrawable; a rejected amount becomes available again. The "Ended Early" prescription label is acceptable |
+| 41 | **Retainer doctors**: an admin sets each doctor to `retainer` or `commission` (at onboarding or later; every change audited in `SettingChangeLog`). Retainer: no earning row, withdrawal blocked, paid outside the app. Call minutes (talk time) and online hours (heartbeat-based sessions, closed by the worker sweep when presence expires) are tracked per retainer doctor; crossing `PlatformSetting.retainerCallMinutesThreshold` (500) **or** `retainerOnlineHoursThreshold` (720) notifies the admins once (`retainerUsage.thresholdNotifiedAt`). The mode is snapshotted on each call at start. After a switch to commission, normal billing with the commission snapshot |
 
 ---
 
-## Still open after the Phase 5 decisions
+## Still open after the 2026-12-15 decisions
 
 Each needs an answer before the work that depends on it. Do not pick a value.
 
 | Open | Blocks |
 |---|---|
-| Business approval of the provisional **180-day** `recoveryPeriodDays` | Write-off (works at 180 until changed) |
 | Which release flips `LEGACY_SIGNUP_MODE` to `gone`, and confirmation from the Flutter and dashboard teams | Legacy signup 410 |
-| Push (FCM) and email for refund notices; today only the in-app notification is delivered | Notification channels (needs the FCM / email services) |
+| Decision 32 says "after 90 days the doctor's payment is final unless fraud or a technical error". Does a refund of a call **older than 90 days** still reverse or recover the doctor's earning? Today it does (decision 25); 90 days is applied only as the write-off period | Refund rules for old calls |
+| Retainer: does the patient still pay for a retainer call (platform keeps 100%)? **Today: yes**, charged normally, no earning row | Retainer pricing |
+| Retainer: do the counters restart on a new retainer period? Configurable, `PlatformSetting.retainerCountersResetOnModeSwitch`, default `false` (cumulative) | Nothing (setting) |
+| Retainer: call minutes are counted as **actual talk time** (`durationSeconds`), including free short calls, not billed minutes | Nothing (reporting) |
+| Privacy policy / DPDP retention sign-off (decision 36) | Final sign-off of erasure, not the build |
+| Razorpay API access (decision 39) | Running 9.12 against the real API; built on fixtures meanwhile |
 
 ---
 
@@ -197,17 +212,16 @@ Implemented with the safest reading; the client should confirm or correct each (
 
 ## Open questions — STOP if a task needs one
 
-Six left, none of them blocking. Each has a field or a settings value holding the place;
-leave it at its placeholder and surface the blocker.
+Closed on 2026-12-15 except research consent; kept here as a record of what was decided.
 
 | Open | Where it is parked |
 |---|---|
 | When does the night window end? | **Answered (client 2026-11-16):** day `08:00`–`20:00`, night `20:00`–`08:00` IST (`dayStartTime` / `nightStartTime`, admin-editable). Defaults updated accordingly |
 | Research consent purpose and wording | **Deferred (client 2026-11-16):** no design page yet — skip Research Consent HTTP/feature until design adds a dedicated section. Schema stays; do not invent purpose/wording. Decision 15 still applies when the feature is built |
-| PAN and TDS: deduction per call or per payout? | `DoctorEarning.deductionPaise` and `deductionType`, both nullable and unused. Only the timing half is urgent, because per-call would need a backfill |
-| Urgent call rate policy. **Decided (decision 29):** platform rate from `PlatformSetting.urgentCall*RatePaise`, validated, no fallback, snapshotted at call start; invalid or zero rejects. **Values (client 2026-11-16):** defaults day ₹35/min (`3500`) and night ₹50/min (`5000`), admin-editable. **Still open:** whether commission applies to urgent calls | `PlatformSetting.urgentCall*RatePaise` |
-| Are review comments public, is the reviewer named, who can take a review down? | `Rating.isPublic`, `patientDisplay`, `hidden*` fields exist. Current schema defaults applied, policy unconfirmed |
-| What is billed when the Agora end event never arrives? | `CALL_END_REASON.NO_END_EVENT`. The sweep closes the call because a call left `active` holds the partial unique index and blocks that doctor from every future call. It writes no ledger entry, no earning, and consumes no free-call allowance, then raises a critical `ReconciliationFinding` for an admin. **That is a deferral to a human, not a decision that the call is free.** Do not promote it to a billing rule without explicit client confirmation |
+| PAN and TDS | **Closed (decision 31):** not in the MVP. Fields stay null and unused, no backfill |
+| Urgent call rate policy. **Decided (decision 29):** platform rate from `PlatformSetting.urgentCall*RatePaise`, validated, no fallback, snapshotted at call start; invalid or zero rejects. **Values (client 2026-11-16):** defaults day ₹35/min (`3500`) and night ₹50/min (`5000`), admin-editable. **Commission (decision 30):** same as regular calls | `PlatformSetting.urgentCall*RatePaise` |
+| Review visibility, naming, takedown | **Closed (decision 33):** `Doctor.reviewsPublic` (admin), first name or "Patient", admin-only hide, no edit/delete |
+| What is billed when the Agora end event never arrives? | **Closed (decision 34):** `CALL_END_REASON.NO_END_EVENT`: no charge, no earning, no allowance, critical `ReconciliationFinding`, admin manual review |
 
 ---
 
@@ -219,7 +233,7 @@ leave it at its placeholder and surface the blocker.
 - Errors: one `AppError` class, one global error handler, one response envelope.
 - Soft delete: the shared `softDeletePlugin`, never per-model hooks. Financial, audit and
   allowance collections have **no** soft delete: `Call`, `WalletLedger`, `DoctorEarning`,
-  `PaymentOrder`, `RecordingAccessLog`, `ShortCallAllowance`, `DoctorLedgerAdjustment` (also append-only), `OutboxEvent`.
+  `PaymentOrder`, `RecordingAccessLog`, `ShortCallAllowance`, `DoctorLedgerAdjustment` (also append-only), `OutboxEvent`, `DoctorOnlineSession`.
 - Timezone: all rate-window logic evaluates in `Asia/Kolkata` on the server. Store UTC.
   Every window comparison goes through `src/shared/time.ts`, which wraps `date-fns-tz`.
   No raw `Date` arithmetic on hours anywhere — that is how an off-by-an-hour billing bug
@@ -245,11 +259,12 @@ process runs once per instance, which means twice as soon as there are two.
 
 | Job | Trigger |
 |---|---|
+| Retainer threshold check | Every 15 min (`RETAINER_THRESHOLD_CHECK_SECONDS`). Notifies admins once per retainer doctor through the outbox |
 | Prescription reminder | Delayed, 1h after call end, job id = call id. Not queued for free calls |
 | Prescription expiry + refund | Delayed, 2h after call end, job id = call id. Not queued for free calls |
 | Overdue-prescription sweep | Every 15 min — catches jobs Redis lost |
 | Overdue-call sweep | Every 30 s. Two conditions: a call past `maxAffordableSeconds` (cut-off timer lost to an API restart), and a call past a hard ceiling whose duration cannot be derived because no Agora end event arrived |
-| Presence sweep | Every 60 s. Clears `Doctor.isOnline` for any doctor whose Redis presence key has expired |
+| Presence sweep | Every 60 s. Clears `Doctor.isOnline` for any doctor whose Redis presence key has expired, and closes their open `DoctorOnlineSession` at its `lastSeenAt` |
 | Nightly reconciliation | Paid orders with no ledger entry; ledger vs call amounts; cache vs ledger |
 | Dead token cleanup | Daily |
 

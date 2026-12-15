@@ -153,8 +153,8 @@ const listOpen = async (page: number, limit: number) => {
 
 /**
  * Admin write-off of what is still outstanding on one reversed earning. Allowed only after
- * the recovery period (PlatformSetting.recoveryPeriodDays, counted from reversedAt; provisional default 180 days,
- * pending business approval; null disables write-offs).
+ * the recovery period (PlatformSetting.recoveryPeriodDays, counted from reversedAt; default 90 days (client decision),
+ * admin-editable; null disables write-offs).
  * Recorded as an append-only adjustment; the earning row and its history are untouched
  * apart from the running total.
  */

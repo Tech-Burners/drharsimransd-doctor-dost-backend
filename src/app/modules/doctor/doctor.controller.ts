@@ -78,6 +78,16 @@ const updatePayoutMode = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const updateReviewsVisibility = catchAsync(async (req: Request, res: Response) => {
+  const data = await doctorService.updateReviewsVisibility(actorOf(req), req.params.id, req.body.reviewsPublic);
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: data.changed ? 'Review visibility updated successfully' : 'Review visibility unchanged',
+    data: { id: data.id, reviewsPublic: data.reviewsPublic, ratingCount: data.ratingCount },
+  });
+});
+
 export const doctorController = {
   updateRates,
   updateProfile,
@@ -85,4 +95,5 @@ export const doctorController = {
   listPublic,
   getPublicById,
   updatePayoutMode,
+  updateReviewsVisibility,
 };

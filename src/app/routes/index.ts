@@ -25,6 +25,7 @@ import {
   adminRatingRoutes,
   callRatingRoutes,
   doctorRatingRoutes,
+  doctorSelfRatingRoutes,
 } from "../modules/rating/rating.route";
 import { deviceTokenRoutes } from "../modules/deviceToken/deviceToken.route";
 import { notificationSettingRoutes } from "../modules/notificationSetting/notificationSetting.route";
@@ -110,6 +111,10 @@ const moduleRoutes = [
   {
     path: "/doctor",
     route: doctorVerificationRoutes
+  },
+  {
+    path: "/doctor",
+    route: doctorSelfRatingRoutes
   },
   {
     path: "/doctors",

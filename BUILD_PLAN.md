@@ -759,6 +759,44 @@ Register every route with the OpenAPI registry.
 
 ---
 
+### Phase 9 additions after the 2026-12-15 client decisions
+
+Order of work: decisions (done) → retainer gaps (done) → admin lists → 9.11 alerting →
+9.12 Razorpay settlement → recordings → DPDP erasure → Phase 10. Register every new route in
+OpenAPI; tests for all money logic.
+
+```
+Retainer doctors (decision 41)                                   [DONE 2026-12-15]
+- Call.payoutModeSnapshot at start; finalize decides earning / no earning from it
+- Doctor.retainerUsage { periodStartedAt, callSeconds, carriedOnlineSeconds, thresholdNotifiedAt }
+- DoctorOnlineSession: opened on online, closed on offline, closed by the presence sweep at
+  lastSeenAt when the Redis key expired (crash-safe); no Mongo write per heartbeat
+- PlatformSetting.retainerCallMinutesThreshold (500), retainerOnlineHoursThreshold (720),
+  retainerCountersResetOnModeSwitch (false); all admin-editable and audited
+- Worker job retainer-threshold (15 min): stamp thresholdNotifiedAt + outbox notice per admin,
+  one transaction, once only
+- GET /admin/doctors/usage, GET /admin/doctors/:id/usage
+
+Alerting (9.11) additions
+- Recipient from env ALERT_EMAIL_TO (client: the admin address in decision 38)
+
+Razorpay settlement (9.12): follow decision 39 exactly
+- IST day window via src/shared/time.ts; payment success time
+- Previous day + earlier pending orders completed later
+- Match on razorpayPaymentId; compare id + amount + status; three CRITICAL mismatch types
+- Never auto-credit or auto-refund. New notification each run; history kept
+- Razorpay API down: ONE warning (deduplicated), no repeats
+- RazorpayClient interface with a fixture-backed fake until access is given
+
+Recordings
+- Composite recording (decision 37); retention 3 years (decision 36)
+
+DPDP erasure
+- Prescriptions retained 3 years, payment records 7 years (decision 36); policy sign-off pending
+```
+
+---
+
 ## Phase 10 — Verification pass
 
 ```
@@ -789,8 +827,8 @@ REVISION 2 CHECKS
 13. Concurrency tests run against a real replica set, not mocks. Confirm the harness is in
     replica-set mode                                                       [Critical]
 14. Both Agora and Razorpay webhooks verify signatures on the raw body     [Critical]
-15. The orphan-call branch is still marked as pending client confirmation and has not been
-    silently promoted to an approved rule                                  [Critical]
+15. The orphan-call branch matches decision 34 (client-confirmed 2026-12-15): no charge, no
+    earning, no allowance, critical finding, manual review. Nothing bills it automatically  [Critical]
 16. Every route is registered in the OpenAPI registry                      [Important]
 17. Sentry captures a thrown error in both the API and the worker          [Important]
 
@@ -821,13 +859,20 @@ money moves.
 
 ## Still waiting on the client
 
-None of these block a phase. All have a placeholder that would be wrong in production.
+Updated 2026-12-15. The client's final decisions are recorded as decisions 30–41 in `CLAUDE.md`.
 
-| Open | Current placeholder | Risk if shipped as is |
-|---|---|---|
-| Night window end time | `dayStartTime: '06:00'`, Figma showed `08:00` | Calls between 6 and 8 AM bill at the day rate |
-| Urgent call rate policy | `urgentCall*RatePaise: 0` | **Urgent calls are free** |
-| Research consent purpose and wording | Both required, so no consent row can be written | Feature correctly blocked |
-| PAN and TDS, per call or per payout | Nullable deduction block, unused | Per-call would need a backfill of earnings written before the answer |
-| Review comments public, reviewer named, who can hide | Public, named, admin-only hide | A public review system with no agreed takedown policy |
-| **Billing when the Agora end event never arrives** (new, raised in Phase 6) | Call closed, no money written, admin alerted | **Recommendation only, not an approved rule.** The implementation defers to an admin rather than deciding the call is free. Needs explicit client confirmation before the behaviour is finalised |
+| Item | Status |
+|---|---|
+| Night window end time | **Closed (2026-11-16):** day 08:00–20:00, night 20:00–08:00 IST |
+| Urgent call rate policy | **Closed:** ₹35 / ₹50 per min from `PlatformSetting` (decision 29); same commission as regular calls (decision 30) |
+| Research consent purpose and wording | **Deferred** until design adds the page. Schema only |
+| PAN and TDS | **Closed (decision 31):** not in the MVP, no backfill |
+| Reviews | **Closed (decision 33):** private to doctor + admin, admin opens per doctor, first name or "Patient", admin-only hide, no edit/delete |
+| Billing when the Agora end event never arrives | **Closed (decision 34):** current behaviour confirmed (no charge, admin alert, manual review) |
+| `recoveryPeriodDays` | **Closed (decision 32):** 90 days. Still open: does a refund of a call older than 90 days still reverse the doctor's earning? |
+| Refund notice channels | **Closed (decision 35):** in-app only for the MVP |
+| Retention | **Closed (decision 36):** recordings 3 y, prescriptions 3 y, payment records 7 y. Privacy policy sign-off still pending |
+| Retainer: does the patient pay for a retainer call? | **Open.** Today: yes, charged normally, platform keeps it |
+| Retainer: counters restart on a new period? | **Open, configurable** (`retainerCountersResetOnModeSwitch`, default false) |
+| Razorpay API access for 9.12 | **Open.** Build against fixtures |
+| `LEGACY_SIGNUP_MODE` flip release | **Open** |

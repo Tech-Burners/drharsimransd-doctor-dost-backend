@@ -98,6 +98,16 @@ const payoutModeBody = z
   })
   .strict();
 
+// Admin only. Turns public visibility of this doctor's reviews on or off.
+const reviewsVisibilityBody = z
+  .object({
+    reviewsPublic: z.boolean({
+      required_error: 'reviewsPublic is required',
+      invalid_type_error: 'reviewsPublic must be true or false',
+    }),
+  })
+  .strict();
+
 export const doctorBodies = {
   ratesBody,
   profileBody,
@@ -105,6 +115,7 @@ export const doctorBodies = {
   listQuery,
   idParams,
   payoutModeBody,
+  reviewsVisibilityBody,
 };
 
 export const doctorValidation = {
@@ -114,4 +125,5 @@ export const doctorValidation = {
   listSchema: z.object({ query: listQuery }),
   idSchema: z.object({ params: idParams }),
   payoutModeSchema: z.object({ params: idParams, body: payoutModeBody }),
+  reviewsVisibilitySchema: z.object({ params: idParams, body: reviewsVisibilityBody }),
 };

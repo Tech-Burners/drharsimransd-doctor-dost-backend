@@ -168,6 +168,7 @@ describe('Phase 8: Ratings HTTP', () => {
       }
       const hidden = await Rating.findOne({ callId: calls[0].call._id });
       await hide(admin.auth, hidden!._id, { reason: 'Off-topic content' });
+      await Doctor.updateOne({ _id: doctor.doctor._id }, { $set: { reviewsPublic: true } });
 
       const page1 = await publicList(doctor.doctor._id, { page: 1, limit: 1 });
       expect(page1.status).toBe(200);
@@ -235,6 +236,7 @@ describe('Phase 8: Ratings HTTP', () => {
       expect(doc.ratingCount).toBe(1);
       expect(doc.ratingAvg).toBe(3);
 
+      await Doctor.updateOne({ _id: doctor.doctor._id }, { $set: { reviewsPublic: true } });
       const publicRows = await publicList(doctor.doctor._id);
       expect(publicRows.body.data).toHaveLength(1);
       expect(publicRows.body.data[0].stars).toBe(3);
@@ -355,6 +357,109 @@ describe('Phase 8: Ratings HTTP', () => {
     });
   });
 
+  describe('client decision 2026-12-15: visibility, reviewer display, no edit/delete', () => {
+    const selfList = (auth: Record<string, string>) => request(app).get('/api/v1/doctor/ratings').set(auth);
+    const setVisibility = (auth: Record<string, string> | undefined, id: unknown, body: object) => {
+      const r = request(app).put(`/api/v1/admin/doctors/${id}/reviews-visibility`);
+      if (auth) r.set(auth);
+      return r.send(body);
+    };
+
+    it('reviews are private by default: patients see none, the doctor sees their own', async () => {
+      const doctor = await makeDoctor({ online: false });
+      const c = await completedCall({ doctor });
+      await User.updateOne({ _id: c.patient.user._id }, { $set: { name: 'Rahul Debbarma' } });
+      expect((await rate(c.patient.auth, c.call._id, { stars: 4, comment: 'Helpful' })).status).toBe(201);
+
+      const pub = await publicList(doctor.doctor._id);
+      expect(pub.status).toBe(200);
+      expect(pub.body.data).toEqual([]);
+      expect(pub.body.meta).toMatchObject({ total: 0, reviewsPublic: false });
+
+      const own = await selfList(doctor.auth);
+      expect(own.status).toBe(200);
+      expect(own.body.data).toHaveLength(1);
+      expect(own.body.data[0]).toMatchObject({ stars: 4, comment: 'Helpful', reviewerName: 'Rahul', isAnonymous: false });
+      expect(own.body.meta).toMatchObject({ total: 1, reviewsPublic: false, ratingAvg: 4, ratingCount: 1 });
+      expect(JSON.stringify(own.body)).not.toMatch(/Debbarma|"patientId"/);
+    });
+
+    it('only a doctor can read /doctor/ratings', async () => {
+      const patient = await makePatient(0);
+      expect((await selfList(patient.auth)).status).toBe(403);
+      expect((await request(app).get('/api/v1/doctor/ratings')).status).toBe(401);
+    });
+
+    it('an anonymous review shows "Patient"; a patient with no name also shows "Patient"', async () => {
+      const doctor = await makeDoctor({ online: false });
+      const a = await completedCall({ doctor });
+      const b = await completedCall({ doctor });
+      await User.updateOne({ _id: b.patient.user._id }, { $set: { name: '' } });
+      const created = await rate(a.patient.auth, a.call._id, { stars: 5, anonymous: true });
+      expect(created.status).toBe(201);
+      expect(created.body.data.isAnonymous).toBe(true);
+      await rate(b.patient.auth, b.call._id, { stars: 3 });
+
+      const own = await selfList(doctor.auth);
+      expect(own.body.data.map((r: { reviewerName: string }) => r.reviewerName)).toEqual(['Patient', 'Patient']);
+      expect((await Rating.findOne({ callId: a.call._id }).lean())!.patientDisplay).toBe('anonymous');
+      expect((await Rating.findOne({ callId: b.call._id }).lean())!.patientDisplay).toBe('first_name');
+      expect((await rate(a.patient.auth, a.call._id, { stars: 5, anonymous: 'yes' })).status).toBe(400);
+    });
+
+    it('admin turns public visibility on per doctor (audited); patients then see first names only', async () => {
+      const admin = await adminAuth();
+      const doctor = await makeDoctor({ online: false });
+      const c = await completedCall({ doctor });
+      await User.updateOne({ _id: c.patient.user._id }, { $set: { name: 'Priya Sen Gupta' } });
+      await rate(c.patient.auth, c.call._id, { stars: 5 });
+
+      const on = await setVisibility(admin.auth, doctor.doctor._id, { reviewsPublic: true });
+      expect(on.status).toBe(200);
+      expect(on.body.data).toEqual({ id: String(doctor.doctor._id), reviewsPublic: true, ratingCount: 1 });
+      const pub = await publicList(doctor.doctor._id);
+      expect(pub.body.meta.reviewsPublic).toBe(true);
+      expect(pub.body.data[0].reviewerName).toBe('Priya');
+      expect(JSON.stringify(pub.body)).not.toMatch(/Sen Gupta/);
+
+      // same value again: no second audit row
+      await setVisibility(admin.auth, doctor.doctor._id, { reviewsPublic: true });
+      const { SettingChangeLog } = await import('../settingChangeLog/settingChangeLog.model');
+      const logs = await SettingChangeLog.find({ entityId: doctor.doctor._id, field: 'reviewsPublic' }).lean();
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toMatchObject({ oldValue: false, newValue: true });
+      expect(String(logs[0].changedBy)).toBe(String(admin.user._id));
+
+      expect((await setVisibility(admin.auth, doctor.doctor._id, { reviewsPublic: false })).status).toBe(200);
+      expect((await publicList(doctor.doctor._id)).body.data).toEqual([]);
+    });
+
+    it('visibility: only admin, strict body, 404 for unknown doctor', async () => {
+      const admin = await adminAuth();
+      const doctor = await makeDoctor({ online: false });
+      expect((await setVisibility(undefined, doctor.doctor._id, { reviewsPublic: true })).status).toBe(401);
+      expect((await setVisibility(doctor.auth, doctor.doctor._id, { reviewsPublic: true })).status).toBe(403);
+      expect((await setVisibility(admin.auth, doctor.doctor._id, {})).status).toBe(400);
+      expect((await setVisibility(admin.auth, doctor.doctor._id, { reviewsPublic: true, x: 1 })).status).toBe(400);
+      expect((await setVisibility(admin.auth, new mongoose.Types.ObjectId(), { reviewsPublic: true })).status).toBe(404);
+    });
+
+    it('no edit or delete route exists for patients or doctors', async () => {
+      const doctor = await makeDoctor({ online: false });
+      const c = await completedCall({ doctor });
+      await rate(c.patient.auth, c.call._id, { stars: 2 });
+      const r = (await Rating.findOne({ callId: c.call._id }).lean())!;
+      for (const auth of [c.patient.auth, doctor.auth]) {
+        expect((await request(app).patch(`/api/v1/calls/${c.call._id}/rating`).set(auth).send({ stars: 5 })).status).toBe(404);
+        expect((await request(app).delete(`/api/v1/calls/${c.call._id}/rating`).set(auth)).status).toBe(404);
+        expect((await request(app).delete(`/api/v1/admin/ratings/${r._id}`).set(auth)).status).toBe(404);
+      }
+      // re-rating the same call is refused, so the original cannot be overwritten
+      expect((await rate(c.patient.auth, c.call._id, { stars: 5 })).status).toBe(409);
+      expect((await Rating.findById(r._id).lean())!.stars).toBe(2);
+    });
+  });
+
   describe('regression', () => {
     it('keeps GET /doctors rating sort and public detail safe', async () => {
       const low = await makeDoctor({ online: false });
@@ -363,6 +468,7 @@ describe('Phase 8: Ratings HTTP', () => {
       const highCall = await completedCall({ doctor: high });
       await rate(lowCall.patient.auth, lowCall.call._id, { stars: 2 });
       await rate(highCall.patient.auth, highCall.call._id, { stars: 5 });
+      await Doctor.updateMany({ _id: { $in: [low.doctor._id, high.doctor._id] } }, { $set: { reviewsPublic: true } });
 
       const list = await request(app).get('/api/v1/doctors').query({ limit: 50 });
       expect(list.status).toBe(200);

@@ -78,7 +78,7 @@ describe('Phase 9: admin PlatformSetting HTTP', () => {
       nightStartTime: '20:00',
       minWalletPaise: 10000,
       roundingMode: 'up',
-      recoveryPeriodDays: 180,
+      recoveryPeriodDays: 90,
       urgentCallDayRatePaise: 3500,
       urgentCallNightRatePaise: 5000,
       recordingRetentionYears: 3,
@@ -103,7 +103,7 @@ describe('Phase 9: admin PlatformSetting HTTP', () => {
       minTopupPaise: before.minTopupPaise,
       dayStartTime: before.dayStartTime,
       urgentCallDayRatePaise: before.urgentCallDayRatePaise,
-      recoveryPeriodDays: 180,
+      recoveryPeriodDays: 90,
       roundingMode: 'up',
     });
   });
@@ -163,11 +163,29 @@ describe('Phase 9: admin PlatformSetting HTTP', () => {
     );
   });
 
+  it('admin can update recoveryPeriodDays, audited', async () => {
+    const admin = await adminAuth();
+    await makeSettings();
+    const res = await put(admin.auth, { recoveryPeriodDays: 120 });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ recoveryPeriodDays: 120 });
+    const logs = await SettingChangeLog.find({ entityType: SETTING_CHANGE_ENTITY_TYPE.PLATFORM_SETTING }).lean();
+    const byField = new Map(logs.map((l) => [l.field, l]));
+    expect(byField.get('recoveryPeriodDays')).toMatchObject({ oldValue: 90, newValue: 120 });
+
+    for (const body of [
+      { recoveryPeriodDays: 0 },
+      { recoveryPeriodDays: 1.5 },
+      { recoveryPeriodDays: null },
+    ]) {
+      expect((await put(admin.auth, body)).status).toBe(400);
+    }
+  });
+
   it('rejects still-blocked and read-only fields on PUT', async () => {
     const admin = await adminAuth();
     await makeSettings();
     const blocked = [
-      { recoveryPeriodDays: 90 },
       { roundingMode: 'down' },
       { recordingRetentionYears: 5 },
       { createdAt: new Date().toISOString() },
@@ -179,7 +197,7 @@ describe('Phase 9: admin PlatformSetting HTTP', () => {
     const row = (await PlatformSetting.findOne().lean())!;
     expect(row.dayStartTime).toBe('08:00');
     expect(row.urgentCallDayRatePaise).toBe(3500);
-    expect(row.recoveryPeriodDays).toBe(180);
+    expect(row.recoveryPeriodDays).toBe(90);
     expect(row.roundingMode).toBe('up');
     expect(row.recordingRetentionYears).toBe(3);
   });

@@ -239,8 +239,11 @@ const toPublicDoctorView = (doctor: InstanceType<typeof Doctor> | Record<string,
     consultationRateDayPaise: row.consultationRateDayPaise,
     consultationRateNightPaise: row.consultationRateNightPaise,
     isOnline: row.isOnline,
-    ratingAvg: row.ratingAvg,
-    ratingCount: row.ratingCount,
+    // Reviews are private to the doctor and admin until an admin makes them public; the
+    // aggregate is part of the reviews, so it is withheld the same way.
+    reviewsPublic: row.reviewsPublic === true,
+    ratingAvg: row.reviewsPublic === true ? row.ratingAvg : null,
+    ratingCount: row.reviewsPublic === true ? row.ratingCount : null,
   };
 };
 
@@ -253,7 +256,8 @@ export type ListPublicInput = {
 
 /**
  * Approved, non-deleted doctors for patients. Soft-delete plugin excludes deleted rows.
- * Filters: specialty, online (Mongo isOnline cache). Sort: ratingAvg desc (plan).
+ * Filters: specialty, online (Mongo isOnline cache). Sort: public rating desc. A doctor whose
+ * reviews are not public sorts as unrated, so the order cannot leak a private rating.
  */
 const listPublic = async (input: ListPublicInput) => {
   const page = input.page;
@@ -264,15 +268,23 @@ const listPublic = async (input: ListPublicInput) => {
   if (input.specialty !== undefined) filter.specialty = input.specialty;
   if (input.online !== undefined) filter.isOnline = input.online === 'true';
 
-  const [total, rows] = await Promise.all([
+  const [total, ordered] = await Promise.all([
     Doctor.countDocuments(filter),
-    Doctor.find(filter)
-      .sort({ ratingAvg: -1, _id: 1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .populate('userId', 'name profileImage')
-      .lean(),
+    Doctor.aggregate<{ _id: Types.ObjectId }>([
+      { $match: { ...filter, isDeleted: { $ne: true } } },
+      { $addFields: { _publicRating: { $cond: [{ $eq: ['$reviewsPublic', true] }, '$ratingAvg', 0] } } },
+      { $sort: { _publicRating: -1, _id: 1 } },
+      { $skip: (page - 1) * limit },
+      { $limit: limit },
+      { $project: { _id: 1 } },
+    ]),
   ]);
+  const ids = ordered.map((r) => r._id);
+  const docs = await Doctor.find({ _id: { $in: ids } })
+    .populate('userId', 'name profileImage')
+    .lean();
+  const byId = new Map(docs.map((d) => [String(d._id), d]));
+  const rows = ids.map((id) => byId.get(String(id))).filter((d) => d !== undefined);
 
   return {
     rows: rows.map((r) => toPublicDoctorView(r as InstanceType<typeof Doctor>)),
@@ -348,6 +360,44 @@ const updatePayoutMode = async (
   });
 };
 
+/**
+ * Admin: turn public visibility of one doctor's reviews on or off (client decision: intended
+ * after ~50 reviews; the admin decides, the server does not enforce a count). Audited.
+ */
+const updateReviewsVisibility = async (actor: Actor, doctorId: string, reviewsPublic: boolean) => {
+  if (!Types.ObjectId.isValid(doctorId)) {
+    throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
+  }
+  return runInTransaction(async (session) => {
+    const doctor = await Doctor.findById(doctorId).session(session);
+    if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
+
+    const oldValue = doctor.reviewsPublic === true;
+    if (oldValue !== reviewsPublic) {
+      await Doctor.updateOne({ _id: doctor._id }, { $set: { reviewsPublic } }, { session });
+      await SettingChangeLog.create(
+        [
+          {
+            entityType: SETTING_CHANGE_ENTITY_TYPE.DOCTOR,
+            entityId: doctor._id,
+            field: 'reviewsPublic',
+            oldValue,
+            newValue: reviewsPublic,
+            changedBy: new Types.ObjectId(actor.userId),
+          },
+        ],
+        { session },
+      );
+    }
+    return {
+      id: String(doctor._id),
+      reviewsPublic,
+      ratingCount: doctor.ratingCount,
+      changed: oldValue !== reviewsPublic,
+    };
+  });
+};
+
 export const doctorService = {
   updateRates,
   updateProfile,
@@ -355,4 +405,5 @@ export const doctorService = {
   listPublic,
   getPublicById,
   updatePayoutMode,
+  updateReviewsVisibility,
 };

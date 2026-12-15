@@ -23,7 +23,7 @@ export interface TPlatformSetting {
 
   minTopupPaise: number;
   maxTopupPaise: number;
-  // provisional default 180; null disables write-offs
+  // default 90 (client decision); null disables write-offs
   recoveryPeriodDays: number | null;
 
   createdAt?: Date;

@@ -18,7 +18,7 @@ export const CALL_END_REASON = {
   SYSTEM_TIMEOUT: 'system_timeout',
   SYSTEM_ERROR: 'system_error',
   // The Agora end event never arrived and the overdue-call sweep closed the call.
-  // Deferral to a human via ReconciliationFinding, NOT a billing decision.
+  // Client-confirmed (decision 34): no charge, admin alerted, manual review.
   NO_END_EVENT: 'no_end_event',
 } as const;
 

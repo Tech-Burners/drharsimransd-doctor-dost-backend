@@ -22,6 +22,6 @@ export const URGENT_CALL_DAY_RATE_DEFAULT_PAISE = 35 * PAISE_PER_RUPEE;
 export const URGENT_CALL_NIGHT_RATE_DEFAULT_PAISE = 50 * PAISE_PER_RUPEE;
 
 // Days after a reversal before an admin may write off an unrecoverable doctor balance.
-// PROVISIONAL: recommended 180 days, pending business approval. Change it in PlatformSetting;
+// Client decision (2026-12-15): 90 days. Admin-editable in PlatformSetting;
 // set it to null to disable write-offs altogether.
-export const RECOVERY_PERIOD_DEFAULT_DAYS = 180;
+export const RECOVERY_PERIOD_DEFAULT_DAYS = 90;

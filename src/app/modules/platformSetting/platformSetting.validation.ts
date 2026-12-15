@@ -15,6 +15,12 @@ const positiveIntMinutes = z
   .int({ message: 'Must be a whole number of minutes' })
   .min(1);
 
+const positiveInt = z
+  .number({ invalid_type_error: 'Must be a number' })
+  .int({ message: 'Must be a whole number' })
+  .min(1)
+  .max(1_000_000);
+
 const safePaise = z
   .number({ invalid_type_error: 'Must be a number of paise' })
   .int({ message: 'Must be a whole number of paise' })
@@ -33,7 +39,9 @@ const wholeRupeePaise = z
 /**
  * Admin-writable PlatformSetting fields.
  * Client (2026-11-16): commission, min wallet, day/night windows, and urgent rates are editable.
- * Still blocked (open product): recoveryPeriodDays, roundingMode, recordingRetentionYears.
+ * Client (2026-12-15): recoveryPeriodDays (90 by default) is editable.
+ * Still blocked: roundingMode (decision 6 fixes round-up), recordingRetentionYears (retention
+ * policy is fixed at 3 years by the client; not an admin knob).
  */
 const updateBody = z
   .object({
@@ -48,6 +56,7 @@ const updateBody = z
     minWithdrawalPaise: safePaise.optional(),
     minTopupPaise: wholeRupeePaise.optional(),
     maxTopupPaise: wholeRupeePaise.optional(),
+    recoveryPeriodDays: positiveInt.optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, {
@@ -89,6 +98,7 @@ export const PLATFORM_SETTING_WRITABLE_FIELDS = [
   'minWithdrawalPaise',
   'minTopupPaise',
   'maxTopupPaise',
+  'recoveryPeriodDays',
 ] as const;
 
 export type PlatformSettingWritableField = (typeof PLATFORM_SETTING_WRITABLE_FIELDS)[number];

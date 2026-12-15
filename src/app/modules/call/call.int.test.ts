@@ -84,13 +84,13 @@ describe('Phase 6A: call lifecycle', () => {
       expect((await reload(res.body.data.callId))!.commissionPercentSnapshot).toBe(25);
     });
 
-    it('selects the rate through the IST helper: 19:59 day, 20:00 night, 05:59 night, 06:00 day', async () => {
+    it('selects the rate through the IST helper: 19:59 day, 20:00 night, 07:59 night, 08:00 day', async () => {
       await makeSettings();
       const cases: Array<[string, 'day' | 'night', number]> = [
         ['2026-03-10T14:29:00Z', 'day', 1500], // 19:59 IST
         ['2026-03-10T14:30:00Z', 'night', 2500], // 20:00 IST
-        ['2026-03-10T00:29:00Z', 'night', 2500], // 05:59 IST
-        ['2026-03-10T00:30:00Z', 'day', 1500], // 06:00 IST
+        ['2026-03-10T02:29:00Z', 'night', 2500], // 07:59 IST (client window: day 08:00-20:00)
+        ['2026-03-10T02:30:00Z', 'day', 1500], // 08:00 IST
       ];
       for (const [iso, slot, rate] of cases) {
         const { user } = await makePatient();

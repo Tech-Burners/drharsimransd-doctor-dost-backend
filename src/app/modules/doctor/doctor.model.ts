@@ -162,6 +162,13 @@ const doctorSchema = new Schema<TDoctor>(
       default: false,
     },
 
+    // Reviews (client decision 2026-12-15): visible only to the doctor and the admin until
+    // an admin turns public visibility on for this doctor (intended after ~50 reviews).
+    reviewsPublic: {
+      type: Boolean,
+      default: false,
+    },
+
     ratingAvg: {
       type: Number,
       default: 0,

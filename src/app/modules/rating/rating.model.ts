@@ -37,7 +37,7 @@ const ratingSchema = new Schema<TRating>(
     patientDisplay: {
       type: String,
       enum: Object.values(RATING_PATIENT_DISPLAY),
-      default: RATING_PATIENT_DISPLAY.NAME,
+      default: RATING_PATIENT_DISPLAY.FIRST_NAME,
     },
     hiddenBy: {
       type: Schema.Types.ObjectId,

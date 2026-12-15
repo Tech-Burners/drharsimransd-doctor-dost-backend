@@ -24,6 +24,16 @@ doctorRatingRoutes.get(
   ratingController.listPublicForDoctor,
 );
 
+// Mounted at /doctor -> GET /doctor/ratings (the doctor's own reviews)
+export const doctorSelfRatingRoutes = Router();
+doctorSelfRatingRoutes.get(
+  '/ratings',
+  authenticate,
+  requireRole(USER_ROLE.DOCTOR),
+  validateRequest(ratingValidation.selfListSchema),
+  ratingController.listForDoctorSelf,
+);
+
 // Mounted at /admin/ratings
 export const adminRatingRoutes = Router();
 adminRatingRoutes.get(
@@ -48,7 +58,7 @@ registerRoute({
   path: '/calls/{id}/rating',
   tags: ['ratings'],
   summary:
-    'Patient only. Rate own completed (non-free) call once. Stars 1–5. isPublic and patientDisplay use schema defaults (Q5 unconfirmed). Updates Doctor rating aggregates atomically',
+    'Patient only. Rate own completed (non-free) call once. Stars 1–5. Optional anonymous=true shows the reviewer as "Patient", otherwise first name only. No edit or delete after submit. Updates Doctor rating aggregates atomically',
   security: bearer,
   request: {
     params: ratingBodies.callIdParams,
@@ -70,12 +80,28 @@ registerRoute({
   path: '/doctors/{id}/ratings',
   tags: ['ratings'],
   summary:
-    'Public. Paginated public non-hidden ratings for an approved doctor. Does not recompute Doctor aggregates',
+    'Public. Paginated non-hidden reviews for an approved doctor, ONLY when an admin has made that doctor\'s reviews public; otherwise an empty page with meta.reviewsPublic=false. Reviewer shown by first name or "Patient"',
   request: { params: ratingBodies.doctorIdParams, query: ratingBodies.listQuery },
   responses: {
     200: { description: 'Public ratings with pagination in meta' },
     400: { description: 'Invalid query/params' },
     404: { description: 'Doctor not found or not approved' },
+  },
+});
+
+registerRoute({
+  method: 'get',
+  path: '/doctor/ratings',
+  tags: ['ratings'],
+  summary:
+    'Doctor only. Own non-hidden reviews, newest first, paginated. Always visible to the doctor whatever reviewsPublic is. meta carries reviewsPublic, ratingAvg and ratingCount',
+  security: bearer,
+  request: { query: ratingBodies.listQuery },
+  responses: {
+    200: { description: 'Own reviews with pagination in meta' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not a doctor' },
+    404: { description: 'Doctor profile not found' },
   },
 });
 
@@ -98,7 +124,7 @@ registerRoute({
   path: '/admin/ratings/{id}/hide',
   tags: ['admin'],
   summary:
-    'Admin only. Hide a rating (sets hiddenBy/Reason/At). Removes its contribution from Doctor aggregates once. Idempotent if already hidden. Q5: hide remains admin-only (unconfirmed)',
+    'Admin only. Hide a rating (sets hiddenBy/Reason/At). Removes its contribution from Doctor aggregates once. Idempotent if already hidden. Only an admin can hide/remove a review (client decision)',
   security: bearer,
   request: {
     params: ratingBodies.ratingIdParams,

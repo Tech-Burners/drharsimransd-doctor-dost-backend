@@ -23,6 +23,14 @@ adminDoctorRoutes.put(
   doctorController.updatePayoutMode,
 );
 
+adminDoctorRoutes.put(
+  '/:id/reviews-visibility',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.reviewsVisibilitySchema),
+  doctorController.updateReviewsVisibility,
+);
+
 doctorPublicRoutes.get(
   '/',
   validateRequest(doctorValidation.listSchema),
@@ -127,7 +135,7 @@ registerRoute({
   path: '/doctors',
   tags: ['doctors'],
   summary:
-    'Public. Approved doctors only. Filter by specialty and online (Mongo isOnline cache). Sorted by ratingAvg descending. Paginated',
+    'Public. Approved doctors only. Filter by specialty and online (Mongo isOnline cache). Sorted by public rating descending (a doctor whose reviews are not public sorts as unrated and returns ratingAvg/ratingCount null). Paginated',
   request: { query: doctorBodies.listQuery },
   responses: {
     200: { description: 'Public doctor cards with pagination in meta' },
@@ -163,6 +171,26 @@ registerRoute({
   responses: {
     200: { description: '{ id, payoutMode }' },
     400: { description: 'Validation error (invalid mode, unknown keys, client ids)' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+    404: { description: 'Doctor missing or soft-deleted' },
+  },
+});
+
+registerRoute({
+  method: 'put',
+  path: '/admin/doctors/{id}/reviews-visibility',
+  tags: ['admin'],
+  summary:
+    'Admin only. Make this doctor\'s reviews (and rating average) visible to patients, or private again. Reviews are private to the doctor and admin by default; intended to be opened after ~50 reviews. Writes SettingChangeLog when the value changes',
+  security: bearer,
+  request: {
+    params: doctorBodies.idParams,
+    body: { required: true, content: { 'application/json': { schema: doctorBodies.reviewsVisibilityBody } } },
+  },
+  responses: {
+    200: { description: '{ id, reviewsPublic, ratingCount }' },
+    400: { description: 'Validation error' },
     401: { description: 'Not authenticated' },
     403: { description: 'Not an admin' },
     404: { description: 'Doctor missing or soft-deleted' },

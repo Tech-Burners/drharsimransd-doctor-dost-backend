@@ -20,9 +20,9 @@ untouched); Socket.IO moved to `src/socket/` with Frafol debris cleaned. E3 and 
 
 ## Phase 9 — Notifications, recordings, admin, reconciliation (IN PROGRESS)
 
-Preflight inspection completed (chat). Order: device tokens → notification settings/list →
-shared send → admin settings/payout-mode/lists → nightly recon → alerting → Razorpay settlement
-→ recordings → DPDP. Q5 remains unconfirmed (out of scope).
+Preflight inspection completed (chat). Order after the 2026-12-15 decisions: decisions (done) →
+retainer gaps (done) → **admin lists (next)** → 9.11 alerting → 9.12 Razorpay settlement →
+recordings → DPDP erasure → Phase 10. Q5 closed by decision 33.
 
 **Client (2026-11-16): Research Consent skipped for now** — no dedicated design page/section.
 Do not implement Research Consent HTTP; revisit when design adds it. Schema-only module stays.
@@ -30,6 +30,50 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 **Client (2026-11-16): Admin-editable platform settings** — commission (default 20%), min wallet
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
+
+**2026-12-15 — Client final decisions + retainer doctors: DONE (uncommitted).**
+Decisions recorded as 30–41 in `CLAUDE.md`; open-question tables there and in `BUILD_PLAN.md` updated.
+Code changes:
+- Decision 30 (urgent commission = regular): already the behaviour (`doctor.commissionPercent ??
+  settings.commissionPct`); no change.
+- Decision 32: `RECOVERY_PERIOD_DEFAULT_DAYS` 180 → **90**; `recoveryPeriodDays` now admin-writable
+  (positive integer, audited). **Existing environments keep the stored 180** until an admin PUTs 90
+  (`PUT /admin/settings { recoveryPeriodDays: 90 }`); the seed never overwrites an existing document.
+- Decision 33 (reviews): `Doctor.reviewsPublic` (default false); `PUT /admin/doctors/:id/reviews-visibility`
+  (audited); `GET /doctors/:id/ratings` returns an empty page with `meta.reviewsPublic=false` until
+  opened; public doctor list/detail return `ratingAvg/ratingCount: null` when private and the list
+  sorts private doctors as unrated; new `GET /doctor/ratings` (own reviews); create accepts
+  `anonymous`; reviewer shown as first name or "Patient" (`reviewerName`, `isAnonymous`; the old
+  `patientDisplay`/`patientName` keys are gone from the public shape — **tell the Flutter teams**).
+- Decision 34: no-end-event comments now say client-confirmed (behaviour unchanged).
+- Decisions 35, 37, 38, 39, 40: docs only (9.11 / 9.12 / recordings will implement 38, 39, 37).
+  Decision 40: withdrawal decide was already one transaction.
+- Fixed a stale test: the IST window case still expected day at 06:00 (client moved it to 08:00).
+
+Retainer gaps (decision 41). The existing payout-mode route + audit, no earning row and withdrawal
+message were already there. Added:
+- `Call.payoutModeSnapshot` (finalize uses it; fallback to the live mode for older calls). Before
+  this, a mid-call mode switch changed how that call paid.
+- `Doctor.retainerUsage`; `callSeconds` incremented in the call-end transaction (talk time,
+  charged or free).
+- `DoctorOnlineSession` (presence module): open on online, close on offline; the presence sweep
+  extends live sessions and closes expired ones at `lastSeenAt`; a heartbeat after expiry reopens
+  (`presenceService.renew`, now used by the socket). Partial unique index on `{doctorId}` where
+  `isOpen: true`.
+- `retainer.service.ts`: usage = callSeconds; carried + current-period online overlap; mode-change
+  bookkeeping (period start/close, optional reset with an audit row of the old values).
+- `PlatformSetting.retainerCallMinutesThreshold` 500, `retainerOnlineHoursThreshold` 720,
+  `retainerCountersResetOnModeSwitch` false (open question) — admin-writable.
+- Worker `retainer-threshold` (every `RETAINER_THRESHOLD_CHECK_SECONDS`, 900): conditional stamp of
+  `thresholdNotifiedAt` + one outbox `retainer.threshold_admin_notice` per active admin in one
+  transaction; in-app SYSTEM notification.
+- `GET /admin/doctors/usage` (retainer by default) and `GET /admin/doctors/:id/usage`; OpenAPI registered.
+Still open (CLAUDE.md): patient charge for retainer calls (today charged), counter reset policy.
+
+Verified: `npm run build` clean; full `npx jest` — **638 passed**, 19 skipped, 0 failed
+(baseline before this work: 608 passed, 1 failed). New: `retainer.int.test.ts` (22), review
+decision block in `rating.int.test.ts` (6), settings test for the new writable fields.
+`npm ci` was needed (node_modules was missing).
 
 **Task 9.4 — Device token HTTP: DONE (uncommitted).**
 `POST /api/v1/device-tokens` — any authenticated role; `userId` from actor only (strict body

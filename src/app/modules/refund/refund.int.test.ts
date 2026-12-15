@@ -481,30 +481,30 @@ describe('refund, reversal, recovery and outbox', () => {
     const writeOff = (auth: Record<string, string>, earningId: unknown, note = 'Doctor left the platform') =>
       request(app).post(`/api/v1/admin/recoveries/${earningId}/write-off`).set(auth).send({ note });
 
-    it('uses the provisional 180-day period when no settings document exists, and refuses inside it', async () => {
+    it('uses the 90-day default period when no settings document exists, and refuses inside it', async () => {
       const a = await admin();
-      const young = await owed(100); // 100 days: inside 180
+      const young = await owed(60); // 60 days: inside 90
       const res = await writeOff(a, young.earning!._id);
       expect(res.status).toBe(409);
       expect(res.body.message).toMatch(/period has not ended/);
-      const old = await owed(200); // 200 days: past 180
+      const old = await owed(120); // 120 days: past 90
       expect((await writeOff(a, old.earning!._id)).status).toBe(201);
     });
 
-    it('a settings document written before this field existed also means 180 days', async () => {
+    it('a settings document written before this field existed also means 90 days', async () => {
       await PlatformSetting.collection.insertOne({
         commissionPct: 20, dayStartTime: '06:00', nightStartTime: '20:00', minWalletPaise: 10000,
         urgentCallDayRatePaise: 0, urgentCallNightRatePaise: 0, roundingMode: 'up',
         prescriptionWindowMinutes: 120, reminderMinutes: 60, recordingRetentionYears: 3, minWithdrawalPaise: 10000,
       });
       const a = await admin();
-      expect((await writeOff(a, (await owed(100)).earning!._id)).status).toBe(409);
-      expect((await writeOff(a, (await owed(200)).earning!._id)).status).toBe(201);
+      expect((await writeOff(a, (await owed(60)).earning!._id)).status).toBe(409);
+      expect((await writeOff(a, (await owed(120)).earning!._id)).status).toBe(201);
     });
 
-    it('the schema default is 180 days, and null disables write-offs', async () => {
+    it('the schema default is 90 days, and null disables write-offs', async () => {
       const created = await PlatformSetting.create({});
-      expect(created.recoveryPeriodDays).toBe(180);
+      expect(created.recoveryPeriodDays).toBe(90);
       await PlatformSetting.updateOne({ _id: created._id }, { recoveryPeriodDays: null });
       const { earning } = await owed(400);
       const res = await writeOff(await admin(), earning!._id);

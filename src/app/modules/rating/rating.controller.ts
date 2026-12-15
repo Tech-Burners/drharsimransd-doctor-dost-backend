@@ -13,6 +13,7 @@ const create = catchAsync(async (req: Request, res: Response) => {
   const data = await ratingService.create(actorOf(req), req.params.id, {
     stars: req.body.stars,
     comment: req.body.comment,
+    anonymous: req.body.anonymous,
   });
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
@@ -31,6 +32,20 @@ const listPublicForDoctor = catchAsync(async (req: Request, res: Response) => {
     statusCode: httpStatus.OK,
     success: true,
     message: 'Ratings retrieved successfully',
+    data: rows,
+    meta,
+  });
+});
+
+const listForDoctorSelf = catchAsync(async (req: Request, res: Response) => {
+  const { rows, meta } = await ratingService.listForDoctorSelf(actorOf(req), {
+    page: Number(req.query.page) || 1,
+    limit: Number(req.query.limit) || 20,
+  });
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Reviews retrieved successfully',
     data: rows,
     meta,
   });
@@ -62,4 +77,4 @@ const hide = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-export const ratingController = { create, listPublicForDoctor, listForAdmin, hide };
+export const ratingController = { create, listPublicForDoctor, listForDoctorSelf, listForAdmin, hide };

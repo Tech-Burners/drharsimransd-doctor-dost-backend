@@ -137,7 +137,7 @@ const platformSettingSchema = new Schema<TPlatformSetting>(
     },
 
     // Days after a reversal before an admin may write off what is still outstanding.
-    // PROVISIONAL 180, pending business approval (RECOVERY_PERIOD_DEFAULT_DAYS). Set to null to
+    // Client decision 90 days (RECOVERY_PERIOD_DEFAULT_DAYS), admin-editable. Set to null to
     // refuse write-offs.
     recoveryPeriodDays: {
       type: Number,

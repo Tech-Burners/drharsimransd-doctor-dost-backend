@@ -10,6 +10,8 @@ const createBody = z
       .min(1, { message: 'stars must be at least 1' })
       .max(5, { message: 'stars must be at most 5' }),
     comment: z.string().trim().max(2000).optional(),
+    // Privacy opt-in: shown as "Patient" instead of the first name.
+    anonymous: z.boolean({ invalid_type_error: 'anonymous must be true or false' }).optional(),
   })
   .strict();
 
@@ -54,6 +56,7 @@ export const ratingBodies = {
 export const ratingValidation = {
   createSchema: z.object({ params: callIdParams, body: createBody }),
   publicListSchema: z.object({ params: doctorIdParams, query: listQuery }),
+  selfListSchema: z.object({ query: listQuery }),
   adminListSchema: z.object({ query: adminListQuery }),
   hideSchema: z.object({ params: ratingIdParams, body: hideBody }),
 };

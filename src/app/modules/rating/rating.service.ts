@@ -1,6 +1,11 @@
 // Ratings (Phase 8). Aggregates live on Doctor.ratingAvg / ratingCount — never scan Ratings on list.
-// Q5 (comments public / reviewer naming / who may hide) remains UNCONFIRMED: schema defaults apply
-// (isPublic=true, patientDisplay=name); hide is admin-only.
+// Client decision (2026-12-15), replaces the old Q5 placeholder:
+//  - Reviews are visible only to that doctor and the admin. An admin can turn on public
+//    visibility per doctor (Doctor.reviewsPublic), intended after ~50 reviews.
+//  - The reviewer is shown by first name only, or "Patient" when the patient opts for privacy.
+//  - Only an admin can hide/remove a review. Nobody can edit or delete one after submit (no
+//    such route exists, by design).
+// Rating.isPublic keeps its Phase 8 meaning: "counted in the aggregate" (false only for legacy rows).
 import httpStatus from 'http-status';
 import { ClientSession, Types } from 'mongoose';
 import AppError from '../../error/AppError';
@@ -11,7 +16,7 @@ import { Doctor } from '../doctor/doctor.model';
 import { DOCTOR_APPROVAL_STATUS } from '../doctor/doctor.constants';
 import { User } from '../user/user.model';
 import { Rating } from './rating.model';
-import { RATING_PATIENT_DISPLAY } from './rating.constants';
+import { ANONYMOUS_REVIEWER_LABEL, RATING_PATIENT_DISPLAY } from './rating.constants';
 
 type Actor = { userId: string; role?: string };
 
@@ -88,7 +93,14 @@ const applyRatingHidden = async (
   );
 };
 
-const toPublicRating = (
+/** First name only, or "Patient" when the patient opted for privacy or has no name on file. */
+export const reviewerNameOf = (patientDisplay: string, fullName: string): string => {
+  if (patientDisplay === RATING_PATIENT_DISPLAY.ANONYMOUS) return ANONYMOUS_REVIEWER_LABEL;
+  const first = fullName.trim().split(/\s+/).filter(Boolean)[0];
+  return first ?? ANONYMOUS_REVIEWER_LABEL;
+};
+
+const toReviewView = (
   row: {
     _id: unknown;
     stars: number;
@@ -101,31 +113,51 @@ const toPublicRating = (
   id: String(row._id),
   stars: row.stars,
   comment: row.comment,
-  patientDisplay: row.patientDisplay,
-  // Q5 unconfirmed: default display is name; show name only for that mode.
-  patientName:
-    row.patientDisplay === RATING_PATIENT_DISPLAY.ANONYMOUS
-      ? null
-      : row.patientDisplay === RATING_PATIENT_DISPLAY.INITIALS
-        ? initialsOf(patientName)
-        : patientName,
+  isAnonymous: row.patientDisplay === RATING_PATIENT_DISPLAY.ANONYMOUS,
+  reviewerName: reviewerNameOf(row.patientDisplay, patientName),
   createdAt: row.createdAt ?? null,
 });
 
-const initialsOf = (name: string) => {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return null;
-  return parts.map((p) => p[0]!.toUpperCase()).join('.');
+const pageMeta = (query: { page: number; limit: number }, total: number) => ({
+  page: query.page,
+  limit: query.limit,
+  total,
+  totalPage: Math.max(1, Math.ceil(total / query.limit)),
+});
+
+/** Visible (not hidden) reviews of one doctor, newest first, with reviewer display applied. */
+const visibleReviewsOf = async (doctorId: Types.ObjectId, query: { page: number; limit: number }) => {
+  const filter = { doctorId, isPublic: true, hiddenAt: null };
+  const [total, rows] = await Promise.all([
+    Rating.countDocuments(filter),
+    Rating.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((query.page - 1) * query.limit)
+      .limit(query.limit)
+      .select('stars comment patientDisplay patientId createdAt')
+      .lean(),
+  ]);
+
+  const patientIds = [...new Set(rows.map((r) => String(r.patientId)))];
+  const patients = await User.find({ _id: { $in: patientIds } })
+    .select('name')
+    .lean();
+  const nameById = new Map(patients.map((p) => [String(p._id), p.name ?? '']));
+
+  return {
+    rows: rows.map((r) => toReviewView(r, nameById.get(String(r.patientId)) ?? '')),
+    total,
+  };
 };
 
 /**
- * Patient rates their own completed, non-free call. Once per call (unique callId).
- * Defaults: isPublic=true, patientDisplay=name (Q5 unconfirmed — not client-selectable).
+ * Patient rates their own completed, non-free call. Once per call (unique callId). The patient
+ * may opt for privacy (`anonymous: true`), shown as "Patient"; otherwise first name only.
  */
 const create = async (
   actor: Actor,
   callId: string,
-  input: { stars: number; comment?: string },
+  input: { stars: number; comment?: string; anonymous?: boolean },
 ) => {
   if (!Types.ObjectId.isValid(callId)) {
     throw new AppError(httpStatus.BAD_REQUEST, 'Invalid call id');
@@ -152,9 +184,11 @@ const create = async (
             doctorId: call.doctorId,
             stars: input.stars,
             comment: input.comment ?? '',
-            // Explicit defaults — do not accept overrides from the client.
+            // isPublic = counted in the aggregate. Who may SEE it is Doctor.reviewsPublic.
             isPublic: true,
-            patientDisplay: RATING_PATIENT_DISPLAY.NAME,
+            patientDisplay: input.anonymous === true
+              ? RATING_PATIENT_DISPLAY.ANONYMOUS
+              : RATING_PATIENT_DISPLAY.FIRST_NAME,
           },
         ],
         { session },
@@ -168,6 +202,7 @@ const create = async (
         doctorId: String(created.doctorId),
         stars: created.stars,
         comment: created.comment,
+        isAnonymous: created.patientDisplay === RATING_PATIENT_DISPLAY.ANONYMOUS,
         createdAt: created.createdAt,
       };
     } catch (err) {
@@ -179,7 +214,10 @@ const create = async (
   });
 };
 
-/** Public list: isPublic && not hidden. Does not touch Doctor aggregates. */
+/**
+ * Patient-facing list. Only when an admin has made this doctor's reviews public; otherwise an
+ * empty page with meta.reviewsPublic = false (the reviews exist, they are just not shown).
+ */
 const listPublicForDoctor = async (
   doctorId: string,
   query: { page: number; limit: number },
@@ -192,39 +230,33 @@ const listPublicForDoctor = async (
     _id: doctorId,
     approvalStatus: DOCTOR_APPROVAL_STATUS.APPROVED,
   })
-    .select('_id')
+    .select('_id reviewsPublic')
     .lean();
   if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
 
-  const filter = {
-    doctorId: doctor._id,
-    isPublic: true,
-    hiddenAt: null,
-  };
+  if (doctor.reviewsPublic !== true) {
+    return { rows: [], meta: { ...pageMeta(query, 0), reviewsPublic: false } };
+  }
 
-  const [total, rows] = await Promise.all([
-    Rating.countDocuments(filter),
-    Rating.find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .select('stars comment patientDisplay patientId createdAt')
-      .lean(),
-  ]);
+  const { rows, total } = await visibleReviewsOf(doctor._id as Types.ObjectId, query);
+  return { rows, meta: { ...pageMeta(query, total), reviewsPublic: true } };
+};
 
-  const patientIds = [...new Set(rows.map((r) => String(r.patientId)))];
-  const patients = await User.find({ _id: { $in: patientIds } })
-    .select('name')
+/** The doctor's own reviews (always visible to them), with the same reviewer display rules. */
+const listForDoctorSelf = async (actor: Actor, query: { page: number; limit: number }) => {
+  const doctor = await Doctor.findOne({ userId: actor.userId })
+    .select('_id reviewsPublic ratingAvg ratingCount')
     .lean();
-  const nameById = new Map(patients.map((p) => [String(p._id), p.name ?? '']));
+  if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor profile not found');
 
+  const { rows, total } = await visibleReviewsOf(doctor._id as Types.ObjectId, query);
   return {
-    rows: rows.map((r) => toPublicRating(r, nameById.get(String(r.patientId)) ?? '')),
+    rows,
     meta: {
-      page: query.page,
-      limit: query.limit,
-      total,
-      totalPage: Math.max(1, Math.ceil(total / query.limit)),
+      ...pageMeta(query, total),
+      reviewsPublic: doctor.reviewsPublic === true,
+      ratingAvg: doctor.ratingAvg,
+      ratingCount: doctor.ratingCount,
     },
   };
 };
@@ -250,6 +282,7 @@ const listForAdmin = async (query: { page: number; limit: number }) => {
       comment: r.comment,
       isPublic: r.isPublic,
       patientDisplay: r.patientDisplay,
+      isAnonymous: r.patientDisplay === RATING_PATIENT_DISPLAY.ANONYMOUS,
       hiddenBy: r.hiddenBy ? String(r.hiddenBy) : null,
       hiddenReason: r.hiddenReason ?? null,
       hiddenAt: r.hiddenAt ?? null,
@@ -317,4 +350,4 @@ const hide = async (actor: Actor, ratingId: string, input: { reason: string }) =
   });
 };
 
-export const ratingService = { create, listPublicForDoctor, listForAdmin, hide };
+export const ratingService = { create, listPublicForDoctor, listForDoctorSelf, listForAdmin, hide };

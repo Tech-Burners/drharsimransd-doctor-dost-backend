@@ -7,7 +7,7 @@ export interface TRating {
   stars: number;
   comment: string;
   isPublic: boolean;
-  patientDisplay: 'name' | 'initials' | 'anonymous';
+  patientDisplay: 'first_name' | 'anonymous' | 'name' | 'initials';
   hiddenBy: Types.ObjectId | null;
   hiddenReason: string | null;
   hiddenAt: Date | null;

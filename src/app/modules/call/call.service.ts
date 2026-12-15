@@ -590,10 +590,9 @@ const closeWithoutBilling = async (callId: string, endReason: string, findingNam
  * duration. The call MUST be closed, because `active` holds the doctor's partial unique index
  * and would block that doctor from every future call.
  *
- * TODO(client): this is NOT an approved billing rule. The billing treatment of a lost end event
- * has not been confirmed. Closing the call is a technical necessity; writing no money is a
- * DEFERRAL to an admin (critical ReconciliationFinding), not a decision that the call is free.
- * Do not promote this to a billing rule without explicit client confirmation.
+ * Client-confirmed (2026-12-15, decision 34): no charge, no earning, no allowance consumed, and a
+ * critical ReconciliationFinding so an admin reviews the call manually. Any adjustment after that
+ * review is a human decision; nothing here bills it automatically.
  */
 const closeNoEndEvent = async (callId: string): Promise<boolean> => {
   setCallId(callId);

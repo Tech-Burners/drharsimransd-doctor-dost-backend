@@ -66,6 +66,8 @@ export interface TDoctor {
   conditionsTreated: string[];
   isAvailableForUrgentCalls: boolean;
 
+  // false: reviews and rating aggregates are visible only to this doctor and the admin.
+  reviewsPublic: boolean;
   ratingAvg: number;
   ratingCount: number;
 
