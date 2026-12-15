@@ -9,9 +9,18 @@ const listQuery = z.object({
 const writeOffBody = z.object({ note: z.string({ required_error: 'note is required' }).trim().min(5).max(1000) });
 const writeOffParams = z.object({ earningId: z.string().regex(/^[a-f0-9]{24}$/, { message: 'Invalid earning id' }) });
 
-export const recoveryBodies = { listQuery, writeOffBody, writeOffParams };
+// No amount: a clawback always reverses the whole net earning, like the refund it completes.
+const clawbackBody = z
+  .object({
+    reason: z.enum(['fraud', 'technical_error'], { message: 'reason must be fraud or technical_error' }),
+    note: z.string({ required_error: 'note is required' }).trim().min(5).max(1000),
+  })
+  .strict();
+
+export const recoveryBodies = { listQuery, writeOffBody, writeOffParams, clawbackBody };
 
 export const recoveryValidation = {
   listSchema: z.object({ query: listQuery }),
   writeOffSchema: z.object({ params: writeOffParams, body: writeOffBody }),
+  clawbackSchema: z.object({ params: writeOffParams, body: clawbackBody }),
 };

@@ -4,7 +4,6 @@ import app from '../../../app';
 import { useTestDb } from '../../../test/helpers/db';
 import { Doubles, installDoubles, makeDoctor, makePatient, removeDoubles } from '../../../test/helpers/callFixtures';
 import { Doctor } from './doctor.model';
-import { User } from '../user/user.model';
 import { presenceService, presenceKey } from '../presence/presence.service';
 
 describe('Phase 8: PUT /doctor/availability', () => {

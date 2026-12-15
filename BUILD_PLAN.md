@@ -869,7 +869,7 @@ Updated 2026-12-15. The client's final decisions are recorded as decisions 30–
 | PAN and TDS | **Closed (decision 31):** not in the MVP, no backfill |
 | Reviews | **Closed (decision 33):** private to doctor + admin, admin opens per doctor, first name or "Patient", admin-only hide, no edit/delete |
 | Billing when the Agora end event never arrives | **Closed (decision 34):** current behaviour confirmed (no charge, admin alert, manual review) |
-| `recoveryPeriodDays` | **Closed (decision 32):** 90 days. Still open: does a refund of a call older than 90 days still reverse the doctor's earning? |
+| `recoveryPeriodDays` | **Closed (decision 32):** 90 days. A refund after the period does not claw back from the doctor (platform absorbs); admin manual clawback for fraud / technical error |
 | Refund notice channels | **Closed (decision 35):** in-app only for the MVP |
 | Retention | **Closed (decision 36):** recordings 3 y, prescriptions 3 y, payment records 7 y. Privacy policy sign-off still pending |
 | Retainer: does the patient pay for a retainer call? | **Open.** Today: yes, charged normally, platform keeps it |

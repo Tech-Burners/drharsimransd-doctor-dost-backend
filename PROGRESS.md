@@ -31,7 +31,26 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
-**2026-12-15 — Client final decisions + retainer doctors: DONE (uncommitted).**
+**90-day rule + admin clawback (decision 32): DONE (uncommitted).**
+- `refundCallInSession`: if the call ended (endedAt, else the call id's timestamp) more than
+  `recoveryPeriodDays` before the refund, a `released` / `withdrawn` earning is not reversed or
+  recovered and a pending withdrawal is not reduced; the patient still gets the full charge.
+  The earning gets `clawbackWaivedAt`; a `reversal_waived` adjustment (amount = net, linked to the
+  refund entry) records what the platform absorbed. `held` is still forfeited. `null` period =
+  no waiver. The period is read inside the refund session (`recoveryPeriodDaysIn`, shared with
+  write-off).
+- `POST /admin/recoveries/:earningId/clawback` `{ reason: fraud|technical_error, note }`, strict,
+  no amount. Only for a waived earning still released/withdrawn. Runs `settleEarning` now in one
+  transaction (reversal; pending request reduced/cancelled; paid out -> recovery), reusing the
+  refund's adjustment keys, so at most once. Adjustments carry the admin, reason and note;
+  doctor notified through the outbox (own wording, with the reason).
+- Doctor refund notice for a waived refund says the earning is final.
+- Lint: removed the unused `User` import in `doctor.availability.int.test.ts`.
+
+Verified: `npm run build`; eslint on the touched modules clean; full `npx jest` — **652 passed**,
+19 skipped, 0 failed. New: 7 waiver tests + 7 clawback tests in `refund.int.test.ts`.
+
+**2026-12-15 — Client final decisions + retainer doctors: DONE (committed).**
 Decisions recorded as 30–41 in `CLAUDE.md`; open-question tables there and in `BUILD_PLAN.md` updated.
 Code changes:
 - Decision 30 (urgent commission = regular): already the behaviour (`doctor.commissionPercent ??

@@ -3,6 +3,7 @@ import httpStatus from 'http-status';
 import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { recoveryService } from './recovery.service';
+import { refundService } from '../refund/refund.service';
 
 const listOpen = catchAsync(async (req: Request, res: Response) => {
   const { rows, meta } = await recoveryService.listOpen(Number(req.query.page) || 1, Number(req.query.limit) || 20);
@@ -17,4 +18,12 @@ const writeOff = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.CREATED, success: true, message: 'Recovery written off', data });
 });
 
-export const recoveryController = { listOpen, writeOff };
+const clawback = catchAsync(async (req: Request, res: Response) => {
+  const data = await refundService.clawback(
+    { userId: req.user.userId },
+    { earningId: req.params.earningId, reason: req.body.reason, note: req.body.note },
+  );
+  sendResponse(res, { statusCode: httpStatus.CREATED, success: true, message: 'Earning clawed back', data });
+});
+
+export const recoveryController = { listOpen, writeOff, clawback };

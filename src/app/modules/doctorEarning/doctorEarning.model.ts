@@ -101,6 +101,14 @@ const doctorEarningSchema = new Schema<TDoctorEarning>(
       type: Date,
       default: null,
     },
+    // Set when the call was refunded AFTER the recovery period (client rule: after
+    // recoveryPeriodDays the doctor's payment is final). The earning was NOT reversed; the
+    // platform absorbed the refund. An admin may still claw it back for fraud or a technical
+    // error (refundService.clawback), which reverses it then.
+    clawbackWaivedAt: {
+      type: Date,
+      default: null,
+    },
     // What the doctor already received and now owes back. 0 unless the earning had been
     // paid out (or sat in a request already being paid). Existing rows default to 0.
     recoveryPaise: {

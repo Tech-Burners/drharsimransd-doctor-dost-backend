@@ -1,6 +1,7 @@
 // Append-only audit ledger for everything that changes what a doctor is owed AFTER an
 // earning exists: a refund reversing it, the recovery that creates, the recovery being
-// taken back from a later withdrawal, and an admin write-off.
+// taken back from a later withdrawal, an admin write-off, a reversal waived because the refund
+// came after the recovery period, and an admin's later manual clawback of such an earning.
 //
 // A doctor has no wallet balance (WalletLedger is the patient wallet; every row needs a
 // walletId and a balance that cannot go negative), so this is the doctor-side counterpart.
@@ -21,6 +22,9 @@ export const DOCTOR_ADJUSTMENT_TYPE = {
   RECOVERY_WRITE_OFF: 'recovery_write_off',
   // A withdrawal that had settled part of the debt was REJECTED, so the debt is owed again.
   RECOVERY_REOPENED: 'recovery_reopened',
+  // The call was refunded after the recovery period: the doctor keeps the earning, the platform
+  // absorbs it. amountPaise = netPaise. Marker only; it changes no running total.
+  REVERSAL_WAIVED: 'reversal_waived',
 } as const;
 
 export type TDoctorAdjustmentType =

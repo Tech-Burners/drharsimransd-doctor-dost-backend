@@ -158,14 +158,21 @@ const listOpen = async (page: number, limit: number) => {
  * Recorded as an append-only adjustment; the earning row and its history are untouched
  * apart from the running total.
  */
+/**
+ * PlatformSetting.recoveryPeriodDays, read inside the caller's session. lean() applies no schema
+ * defaults, so a missing field (an older settings document, or none at all) means the default.
+ * An explicit null means disabled (no write-offs, and no refund waiver: always claw back).
+ */
+export const recoveryPeriodDaysIn = async (session: ClientSession): Promise<number | null> => {
+  const setting = await PlatformSetting.findOne().select('recoveryPeriodDays').session(session).lean();
+  return setting?.recoveryPeriodDays === undefined ? RECOVERY_PERIOD_DEFAULT_DAYS : setting.recoveryPeriodDays;
+};
+
 const writeOff = async (actor: { userId: string }, input: { earningId: string; note: string }) => {
   if (!Types.ObjectId.isValid(input.earningId)) throw new AppError(httpStatus.BAD_REQUEST, 'Invalid earning id');
 
   return runInTransaction(async (session) => {
-    const setting = await PlatformSetting.findOne().session(session).lean();
-    // lean() applies no schema defaults, so a missing field (an older settings document, or
-    // no document at all) means the provisional default. An explicit null means disabled.
-    const days = setting?.recoveryPeriodDays === undefined ? RECOVERY_PERIOD_DEFAULT_DAYS : setting.recoveryPeriodDays;
+    const days = await recoveryPeriodDaysIn(session);
     if (days === null) {
       throw new AppError(httpStatus.CONFLICT, 'Write-offs are disabled (recoveryPeriodDays is null)');
     }

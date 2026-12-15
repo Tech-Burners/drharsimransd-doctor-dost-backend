@@ -131,10 +131,14 @@ export const outboxHandlers: OutboxHandlers = {
     const p = event.payload as {
       userId: string; callId: string; earningId: string | null; action: string;
       earningNetPaise: number; reversedPaise: number; recoveredNowPaise: number;
-      newRecoveryPaise: number; totalOutstandingRecoveryPaise: number;
+      newRecoveryPaise: number; totalOutstandingRecoveryPaise: number; clawbackReason?: string;
     };
     const lines = [
-      p.action === 'forfeited'
+      p.clawbackReason
+        ? `An admin reversed ${formatRupees(p.reversedPaise)} of your earning for a refunded call (reason: ${p.clawbackReason === 'fraud' ? 'fraud' : 'technical error'}).`
+        : p.action === 'waived'
+        ? `A call was refunded after the recovery period. Your earning of ${formatRupees(p.earningNetPaise)} is final and was not affected.`
+        : p.action === 'forfeited'
         ? `A refunded call's earning of ${formatRupees(p.earningNetPaise)} was cancelled before it was released.`
         : p.reversedPaise > 0
           ? `A call was refunded and ${formatRupees(p.reversedPaise)} of your earning was reversed.`

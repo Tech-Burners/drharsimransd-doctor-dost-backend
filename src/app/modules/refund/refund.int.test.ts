@@ -585,6 +585,193 @@ describe('refund, reversal, recovery and outbox', () => {
     });
   });
 
+  // ============================================================== 90-day rule + clawback
+  describe('90-day rule: a refund after the recovery period does not claw back from the doctor', () => {
+    const DAY = 24 * 3600 * 1000;
+    /** A charged call that ENDED `daysAgo` days ago (plus an optional extra offset in ms). */
+    const oldCall = async (status: EarningStatus, daysAgo: number, opts: { requestId?: unknown; extraMs?: number } = {}) => {
+      const ctx = await makeCall(status, opts);
+      await Call.collection.updateOne({ _id: ctx.callId }, { $set: { endedAt: new Date(Date.now() - daysAgo * DAY + (opts.extraMs ?? 0)) } });
+      return ctx;
+    };
+    const adjustments = (earningId: unknown) => DoctorLedgerAdjustment.find({ earningId }).sort({ createdAt: 1, _id: 1 }).lean();
+
+    it('released earning, call ended 91 days ago: patient refunded in full, doctor keeps it, waiver recorded', async () => {
+      const a = await admin();
+      const { patient, doctor, callId, earning } = await oldCall('released', 91);
+      const res = await refund(a, callId);
+      expect(res.status).toBe(201);
+      expect(res.body.data.amountPaise).toBe(1000);
+      expect(res.body.data.earning).toMatchObject({ action: 'waived', reversedPaise: 0, newRecoveryPaise: 0, earningNetPaise: 800 });
+      expect(await walletService.getBalance(patient._id)).toBe(5000);
+
+      const e = (await reload(earning!._id))!;
+      expect(e).toMatchObject({ status: 'released', recoveryPaise: 0, reversedAt: null });
+      expect(e.clawbackWaivedAt).toBeTruthy();
+      const adj = await adjustments(earning!._id);
+      expect(adj.map((r) => r.type)).toEqual(['reversal_waived']);
+      expect(adj[0]).toMatchObject({ amountPaise: 800 });
+      expect(adj[0].metadata).toMatchObject({ fromStatus: 'released', recoveryPeriodDays: 90 });
+      expect(String(adj[0].refundLedgerEntryId)).toBe(res.body.data.refundEntryId);
+      // still the doctor's money
+      expect((await recoveryService.getWithdrawable(doctor._id)).withdrawablePaise).toBe(800);
+    });
+
+    it('withdrawn (paid out) earning, 91 days: no recovery is recorded', async () => {
+      const { doctor, callId, earning } = await oldCall('withdrawn', 91);
+      await refund(await admin(), callId);
+      expect(await reload(earning!._id)).toMatchObject({ status: 'withdrawn', recoveryPaise: 0 });
+      expect(await recoveryService.outstandingForDoctor(doctor._id)).toBe(0);
+    });
+
+    it('earning claimed by a pending withdrawal, 91 days: the request is not reduced', async () => {
+      const { doctor } = await makeCall(null);
+      const req = await makeRequest(doctor._id, 800);
+      const { callId, earning } = await oldCall('released', 91, { requestId: req._id });
+      const res = await refund(await admin(), callId);
+      expect(res.body.data.earning).toMatchObject({ action: 'waived', withdrawalRequestReducedByPaise: 0, withdrawalRequestCancelled: false });
+      expect(await WithdrawalRequest.findById(req._id).lean()).toMatchObject({ status: 'pending', amountPaise: 800 });
+      expect(await reload(earning!._id)).toMatchObject({ status: 'released' });
+    });
+
+    it('boundary: just inside the period still claws back; just past it does not', async () => {
+      const a = await admin();
+      const inside = await oldCall('released', 90, { extraMs: 60_000 }); // 90 days minus a minute
+      expect((await refund(a, inside.callId)).body.data.earning.action).toBe('reversed');
+      expect(await reload(inside.earning!._id)).toMatchObject({ status: 'reversed' });
+
+      const past = await oldCall('released', 90, { extraMs: -60_000 }); // 90 days plus a minute
+      expect((await refund(a, past.callId)).body.data.earning.action).toBe('waived');
+    });
+
+    it('a held earning is still forfeited, however old (no prescription, never the doctor\'s)', async () => {
+      const { callId, earning } = await oldCall('held', 200);
+      const res = await refund(await admin(), callId);
+      expect(res.body.data.earning.action).toBe('forfeited');
+      expect(await reload(earning!._id)).toMatchObject({ status: 'forfeited', clawbackWaivedAt: null });
+    });
+
+    it('the period comes from PlatformSetting; null disables the waiver (always claw back)', async () => {
+      const setting = await PlatformSetting.create({ recoveryPeriodDays: 30 });
+      const a = await admin();
+      expect((await refund(a, (await oldCall('released', 31)).callId)).body.data.earning.action).toBe('waived');
+      expect((await refund(a, (await oldCall('released', 29)).callId)).body.data.earning.action).toBe('reversed');
+
+      await PlatformSetting.updateOne({ _id: setting._id }, { recoveryPeriodDays: null });
+      const ancient = await oldCall('withdrawn', 400);
+      expect((await refund(a, ancient.callId)).body.data.earning).toMatchObject({ action: 'reversed', newRecoveryPaise: 800 });
+    });
+
+    it('the doctor is told the earning is final', async () => {
+      const { doctorUser, callId } = await oldCall('released', 91);
+      await refund(await admin(), callId);
+      await outboxService.drain(outboxHandlers, { now: new Date(Date.now() + 1000) });
+      const note = (await Notification.findOne({ userId: doctorUser._id }).lean())!;
+      expect(note.body).toMatch(/is final and was not affected/);
+    });
+  });
+
+  describe('admin manual clawback (fraud / technical error)', () => {
+    const DAY = 24 * 3600 * 1000;
+    const waived = async (status: 'released' | 'withdrawn', opts: { requestId?: unknown } = {}) => {
+      const ctx = await makeCall(status, opts);
+      await Call.collection.updateOne({ _id: ctx.callId }, { $set: { endedAt: new Date(Date.now() - 100 * DAY) } });
+      const r = await refund(await admin(), ctx.callId);
+      expect(r.body.data.earning.action).toBe('waived');
+      return { ...ctx, refundEntryId: r.body.data.refundEntryId as string };
+    };
+    const clawback = (auth: Record<string, string> | undefined, earningId: unknown, body: object = { reason: 'fraud', note: 'Fake consultation confirmed' }) => {
+      const r = request(app).post(`/api/v1/admin/recoveries/${earningId}/clawback`);
+      if (auth) r.set(auth);
+      return r.send(body);
+    };
+
+    it('released + fraud: reverses the earning now, audited with the admin, reason and note', async () => {
+      const adminU = await makeUser('admin');
+      const { doctor, earning, refundEntryId } = await waived('released');
+      const res = await clawback(adminU.auth, earning!._id);
+      expect(res.status).toBe(201);
+      expect(res.body.data).toMatchObject({ action: 'reversed', reversedPaise: 800, recoveredNowPaise: 800, newRecoveryPaise: 0 });
+
+      expect(await reload(earning!._id)).toMatchObject({ status: 'reversed', recoveryPaise: 0 });
+      expect((await recoveryService.getWithdrawable(doctor._id)).withdrawablePaise).toBe(0);
+      const rev = (await DoctorLedgerAdjustment.findOne({ earningId: earning!._id, type: 'earning_reversal' }).lean())!;
+      expect(String(rev.createdBy)).toBe(String(adminU.user._id));
+      expect(rev.note).toBe('Clawback (fraud): Fake consultation confirmed');
+      expect(rev.metadata).toMatchObject({ clawback: true, clawbackReason: 'fraud' });
+      expect(String(rev.refundLedgerEntryId)).toBe(refundEntryId);
+      // the waiver row stays: the history shows both
+      expect((await DoctorLedgerAdjustment.find({ earningId: earning!._id }).lean()).map((r) => r.type).sort()).toEqual(['earning_reversal', 'reversal_waived']);
+    });
+
+    it('withdrawn + technical error: the paid-out money becomes a recovery the doctor owes', async () => {
+      const { doctor, earning } = await waived('withdrawn');
+      const res = await clawback(await admin(), earning!._id, { reason: 'technical_error', note: 'Duplicate charge from a client bug' });
+      expect(res.status).toBe(201);
+      expect(res.body.data).toMatchObject({ newRecoveryPaise: 800, totalOutstandingRecoveryPaise: 800 });
+      expect(await reload(earning!._id)).toMatchObject({ status: 'reversed', recoveryPaise: 800 });
+      expect(await recoveryService.outstandingForDoctor(doctor._id)).toBe(800);
+      const rec = (await DoctorLedgerAdjustment.findOne({ earningId: earning!._id, type: 'recovery_recorded' }).lean())!;
+      expect(rec.metadata).toMatchObject({ clawbackReason: 'technical_error' });
+    });
+
+    it('claimed by a pending withdrawal: the request is reduced (cancelled at zero)', async () => {
+      const { doctor } = await makeCall(null);
+      const req = await makeRequest(doctor._id, 800);
+      const { earning } = await waived('released', { requestId: req._id });
+      const res = await clawback(await admin(), earning!._id);
+      expect(res.body.data).toMatchObject({ withdrawalRequestReducedByPaise: 800, withdrawalRequestCancelled: true });
+      expect(await WithdrawalRequest.findById(req._id).lean()).toMatchObject({ status: 'cancelled', amountPaise: 0 });
+    });
+
+    it('at most once: a second clawback is 409, and two at once produce one reversal', async () => {
+      const a = await admin();
+      const one = await waived('released');
+      expect((await clawback(a, one.earning!._id)).status).toBe(201);
+      expect((await clawback(a, one.earning!._id)).status).toBe(409);
+
+      const two = await waived('withdrawn');
+      const results = await Promise.all([clawback(a, two.earning!._id), clawback(a, two.earning!._id)]);
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(await DoctorLedgerAdjustment.countDocuments({ earningId: two.earning!._id, type: 'earning_reversal' })).toBe(1);
+      expect(await reload(two.earning!._id)).toMatchObject({ recoveryPaise: 800 });
+    });
+
+    it('only an earning whose refund was waived can be clawed back', async () => {
+      const a = await admin();
+      const notRefunded = await makeCall('released');
+      expect((await clawback(a, notRefunded.earning!._id)).status).toBe(409);
+      const youngRefund = await makeCall('released');
+      await refund(a, youngRefund.callId); // reversed normally
+      const res = await clawback(a, youngRefund.earning!._id);
+      expect(res.status).toBe(409);
+      expect(await DoctorLedgerAdjustment.countDocuments({ earningId: youngRefund.earning!._id, type: 'earning_reversal' })).toBe(1);
+    });
+
+    it('admin only; strict body; no amount; reason must be fraud or technical_error', async () => {
+      const a = await admin();
+      const { earning } = await waived('released');
+      expect((await clawback(undefined, earning!._id)).status).toBe(401);
+      expect((await clawback((await makeUser('patient')).auth, earning!._id)).status).toBe(403);
+      expect((await clawback((await makeUser('doctor')).auth, earning!._id)).status).toBe(403);
+      expect((await clawback(a, earning!._id, { reason: 'unhappy', note: 'Not a valid reason' })).status).toBe(400);
+      expect((await clawback(a, earning!._id, { reason: 'fraud' })).status).toBe(400);
+      expect((await clawback(a, earning!._id, { reason: 'fraud', note: 'Fake consultation', amountPaise: 100 })).status).toBe(400);
+      expect((await clawback(a, new mongoose.Types.ObjectId())).status).toBe(404);
+      expect(await reload(earning!._id)).toMatchObject({ status: 'released' });
+    });
+
+    it('notifies the doctor through the outbox', async () => {
+      const { doctorUser, callId, earning } = await waived('released');
+      await clawback(await admin(), earning!._id);
+      expect(await OutboxEvent.countDocuments({ dedupeKey: `call:${callId}:refund:clawback:doctor` })).toBe(1);
+      await outboxService.drain(outboxHandlers, { now: new Date(Date.now() + 1000) });
+      const notes = await Notification.find({ userId: doctorUser._id }).sort({ createdAt: 1 }).lean();
+      expect(notes).toHaveLength(2); // the refund (waived) notice, then the clawback notice
+      expect(notes[1].body).toMatch(/An admin reversed ₹8 of your earning for a refunded call \(reason: fraud\)/);
+    });
+  });
+
   describe('the adjustment ledger is append-only', () => {
     it('cannot be updated or deleted through the model', async () => {
       const { callId, earning } = await makeCall('released');

@@ -22,6 +22,13 @@ recoveryRoutes
     requireRole(USER_ROLE.ADMIN),
     validateRequest(recoveryValidation.writeOffSchema),
     recoveryController.writeOff,
+  )
+  .post(
+    '/:earningId/clawback',
+    authenticate,
+    requireRole(USER_ROLE.ADMIN),
+    validateRequest(recoveryValidation.clawbackSchema),
+    recoveryController.clawback,
   );
 
 const bearer = [{ bearerAuth: [] }];
@@ -50,5 +57,25 @@ registerRoute({
     403: { description: 'Not an admin' },
     404: { description: 'Earning not found' },
     409: { description: 'Nothing outstanding, period not configured or not over, or already written off' },
+  },
+});
+registerRoute({
+  method: 'post',
+  path: '/admin/recoveries/{earningId}/clawback',
+  tags: ['admin'],
+  summary:
+    'Admin only. Manual clawback, for fraud or a technical error, of an earning whose refund came after the recovery period (and so was not reversed). Reverses the whole net earning now: a pending withdrawal is reduced, money already paid out becomes a recovery. One transaction; append-only adjustments record the admin, reason and note; the doctor is notified. No amount is accepted. At most once per earning',
+  security: bearer,
+  request: {
+    params: recoveryBodies.writeOffParams,
+    body: { required: true, content: { 'application/json': { schema: recoveryBodies.clawbackBody } } },
+  },
+  responses: {
+    201: { description: 'Earning outcome: action reversed, reversedPaise, recoveredNowPaise, newRecoveryPaise, withdrawal request changes' },
+    400: { description: 'Validation error (reason must be fraud or technical_error; note required)' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+    404: { description: 'Earning not found' },
+    409: { description: 'Refund was not waived for this earning, or already clawed back' },
   },
 });

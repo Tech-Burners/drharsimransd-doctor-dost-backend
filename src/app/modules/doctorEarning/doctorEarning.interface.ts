@@ -22,6 +22,8 @@ export interface TDoctorEarning {
   withdrawalRequestId: Types.ObjectId | null;
   // Set when a refund reversed this earning (status 'reversed').
   reversedAt: Date | null;
+  // Refunded after the recovery period: kept by the doctor, absorbed by the platform.
+  clawbackWaivedAt: Date | null;
   // Amount the doctor already received and must give back (netPaise, only when the earning
   // had been paid out). recoveredPaise is taken back from later withdrawals; writtenOffPaise is
   // forgiven by an admin. Outstanding = recoveryPaise - recoveredPaise - writtenOffPaise.

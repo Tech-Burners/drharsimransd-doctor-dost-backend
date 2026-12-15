@@ -13,7 +13,12 @@
 //        withdrawn / request PAID   -> reversed, and the doctor owes it back (recovery)
 //      Only the doctor's NET earning is reversed or recovered. The platform absorbs its own
 //      commission. The earning row is kept, and every change adds an append-only
-//      DoctorLedgerAdjustment pointing at the earning and at the refund entry;
+//      DoctorLedgerAdjustment pointing at the earning and at the refund entry.
+//      90-DAY RULE (client 2026-12-15): if the call ended more than recoveryPeriodDays before the
+//      refund, a released or withdrawn earning is FINAL: nothing is reversed or recovered, the
+//      platform absorbs the refund, and a `reversal_waived` adjustment records it. An admin can
+//      later claw it back for fraud or a technical error (clawback below). A held earning is
+//      still forfeited: without a prescription it was never the doctor's;
 //   3. queues the patient and doctor notices in the outbox (delivered after commit).
 // A refund is never blocked because of a withdrawal.
 import httpStatus from 'http-status';
@@ -25,7 +30,7 @@ import { Doctor } from '../doctor/doctor.model';
 import { DoctorEarning } from '../doctorEarning/doctorEarning.model';
 import { TDoctorEarning } from '../doctorEarning/doctorEarning.interface';
 import { DOCTOR_EARNING_STATUS as ES } from '../doctorEarning/doctorEarning.constants';
-import { recoveryService } from '../doctorEarning/recovery.service';
+import { recoveryPeriodDaysIn, recoveryService } from '../doctorEarning/recovery.service';
 import {
   DOCTOR_ADJUSTMENT_TYPE,
   DoctorLedgerAdjustment,
@@ -68,7 +73,7 @@ export class PrescriptionNotPendingError extends Error {
   }
 }
 
-export type EarningAction = 'none' | 'forfeited' | 'reversed';
+export type EarningAction = 'none' | 'forfeited' | 'reversed' | 'waived';
 
 export interface EarningOutcome {
   action: EarningAction;
@@ -109,11 +114,80 @@ const noEarning = (): EarningOutcome => ({
 
 type EarningDoc = HydratedDocument<TDoctorEarning>;
 
+/** Who and why, for the adjustment rows a settlement writes. */
+interface SettleContext {
+  note: string;
+  createdBy: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+const DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * The call's age for the 90-day rule: from when it ended (the ObjectId time if endedAt is missing)
+ * to `now`. True when it is past the recovery period. null period = disabled = never past.
+ */
+const isPastRecoveryPeriod = (
+  call: { _id: Types.ObjectId; endedAt?: Date | null },
+  days: number | null,
+  now: Date,
+): boolean => {
+  if (days === null) return false;
+  const endedAt = call.endedAt ?? call._id.getTimestamp();
+  return now.getTime() > endedAt.getTime() + days * DAY_MS;
+};
+
+/**
+ * Refund after the recovery period: the doctor keeps a released or withdrawn earning. The row is
+ * stamped (clawbackWaivedAt) and a `reversal_waived` adjustment records what the platform absorbed.
+ */
+const waiveEarning = async (
+  session: ClientSession,
+  earning: EarningDoc,
+  refundEntry: { _id: Types.ObjectId },
+  ctx: SettleContext,
+  meta: { recoveryPeriodDays: number; callEndedAt: Date },
+): Promise<EarningOutcome> => {
+  const now = new Date();
+  const res = await DoctorEarning.updateOne(
+    { _id: earning._id, status: earning.status, clawbackWaivedAt: null },
+    { $set: { clawbackWaivedAt: now } },
+    { session },
+  );
+  if (res.modifiedCount !== 1) throw new AppError(httpStatus.CONFLICT, 'Earning changed during the refund');
+  if (earning.netPaise > 0) {
+    await DoctorLedgerAdjustment.create(
+      [
+        {
+          doctorId: earning.doctorId,
+          earningId: earning._id,
+          callId: earning.callId,
+          type: DOCTOR_ADJUSTMENT_TYPE.REVERSAL_WAIVED,
+          amountPaise: earning.netPaise,
+          refundLedgerEntryId: refundEntry._id,
+          withdrawalRequestId: earning.withdrawalRequestId ?? null,
+          idempotencyKey: `earning:${earning._id}:waived`,
+          createdBy: ctx.createdBy,
+          note: `${ctx.note} (after the ${meta.recoveryPeriodDays}-day recovery period: the doctor keeps it, the platform absorbs it)`,
+          metadata: { fromStatus: earning.status, recoveryPeriodDays: meta.recoveryPeriodDays, callEndedAt: meta.callEndedAt },
+        },
+      ],
+      { session },
+    );
+  }
+  return {
+    ...noEarning(),
+    action: 'waived',
+    earningId: String(earning._id),
+    earningNetPaise: earning.netPaise,
+  };
+};
+
 const settleEarning = async (
   session: ClientSession,
   earning: EarningDoc,
   refundEntry: { _id: Types.ObjectId },
-  input: RefundInput,
+  ctx: SettleContext,
 ): Promise<EarningOutcome> => {
   const net = earning.netPaise;
   const out = { ...noEarning(), earningId: String(earning._id), earningNetPaise: net };
@@ -183,7 +257,7 @@ const settleEarning = async (
     earningId: earning._id,
     callId: earning.callId,
     refundLedgerEntryId: refundEntry._id,
-    createdBy: input.refundedBy,
+    createdBy: ctx.createdBy,
   };
   const adjustments: Array<Record<string, unknown>> = [
     {
@@ -192,8 +266,8 @@ const settleEarning = async (
       amountPaise: net,
       withdrawalRequestId: earning.withdrawalRequestId ?? null,
       idempotencyKey: `earning:${earning._id}:reversal`,
-      note: `Refund (${input.source}): ${input.reason}`,
-      metadata: { fromStatus: earning.status, requestReducedByPaise: requestReducedBy, requestCancelled },
+      note: ctx.note,
+      metadata: { fromStatus: earning.status, requestReducedByPaise: requestReducedBy, requestCancelled, ...ctx.metadata },
     },
   ];
   if (recovery > 0) {
@@ -204,6 +278,7 @@ const settleEarning = async (
       withdrawalRequestId: earning.withdrawalRequestId ?? null,
       idempotencyKey: `earning:${earning._id}:recovery`,
       note: 'Already paid out: to be recovered from future withdrawals',
+      metadata: { ...ctx.metadata },
     });
   }
   await DoctorLedgerAdjustment.create(adjustments, { session, ordered: true });
@@ -230,7 +305,7 @@ const settleEarning = async (
  * snapshot. The callback touches only the database (it is re-run on a transient error).
  */
 export const refundCallInSession = async (session: ClientSession, input: RefundInput): Promise<RefundResult> => {
-  const call = await Call.findById(input.callId).select('_id patientId doctorId prescriptionStatus').session(session).lean();
+  const call = await Call.findById(input.callId).select('_id patientId doctorId prescriptionStatus endedAt').session(session).lean();
   if (!call) throw new AppError(httpStatus.NOT_FOUND, 'Call not found');
   if (input.requirePrescriptionPending && call.prescriptionStatus !== 'pending') throw new PrescriptionNotPendingError();
 
@@ -260,9 +335,22 @@ export const refundCallInSession = async (session: ClientSession, input: RefundI
     },
   });
 
-  // 2. The doctor's side.
+  // 2. The doctor's side. Past the recovery period a released / withdrawn earning is final.
   const earningDoc = await DoctorEarning.findOne({ callId: call._id }).session(session);
-  const earning = earningDoc ? await settleEarning(session, earningDoc, refund, input) : noEarning();
+  const ctx: SettleContext = { note: `Refund (${input.source}): ${input.reason}`, createdBy: input.refundedBy };
+  let earning = noEarning();
+  if (earningDoc) {
+    const payable = earningDoc.status === ES.RELEASED || earningDoc.status === ES.WITHDRAWN;
+    const days = payable ? await recoveryPeriodDaysIn(session) : null;
+    if (payable && isPastRecoveryPeriod(call, days, new Date())) {
+      earning = await waiveEarning(session, earningDoc, refund, ctx, {
+        recoveryPeriodDays: days as number,
+        callEndedAt: call.endedAt ?? call._id.getTimestamp(),
+      });
+    } else {
+      earning = await settleEarning(session, earningDoc, refund, ctx);
+    }
+  }
   earning.totalOutstandingRecoveryPaise = await recoveryService.outstandingForDoctor(call.doctorId, session);
 
   if (input.markPrescriptionExpired) {
@@ -364,4 +452,75 @@ const refundCallForExpiry = async (callId: string): Promise<RefundResult | { alr
   }
 };
 
-export const refundService = { refundCall, refundCallForExpiry };
+export const CLAWBACK_REASON = { FRAUD: 'fraud', TECHNICAL_ERROR: 'technical_error' } as const;
+export type TClawbackReason = (typeof CLAWBACK_REASON)[keyof typeof CLAWBACK_REASON];
+
+/**
+ * Admin-only manual clawback of an earning whose refund was waived by the 90-day rule, for fraud
+ * or a technical error. Applies, now, exactly what the refund skipped (settleEarning: reversed;
+ * a pending withdrawal is reduced; money already paid out becomes a recovery), in ONE transaction
+ * with the doctor's notice. It reuses the refund's adjustment keys (`earning:<id>:reversal` /
+ * `:recovery`), so an earning is reversed at most once by either path. Audit: the adjustment rows
+ * carry the admin (createdBy), the reason and the note. No amount is accepted: it is always the
+ * whole net earning, like the refund it completes.
+ */
+const clawback = async (
+  actor: { userId: string },
+  input: { earningId: string; reason: TClawbackReason; note: string },
+): Promise<EarningOutcome & { callId: string }> => {
+  if (!Types.ObjectId.isValid(input.earningId)) throw new AppError(httpStatus.BAD_REQUEST, 'Invalid earning id');
+  try {
+    return await runInTransaction(async (session) => {
+      const earning = await DoctorEarning.findById(input.earningId).session(session);
+      if (!earning) throw new AppError(httpStatus.NOT_FOUND, 'Earning not found');
+      if (!earning.clawbackWaivedAt) {
+        throw new AppError(httpStatus.CONFLICT, 'Only an earning whose refund was waived after the recovery period can be clawed back');
+      }
+      if (earning.status !== ES.RELEASED && earning.status !== ES.WITHDRAWN) {
+        throw new AppError(httpStatus.CONFLICT, 'This earning has already been clawed back');
+      }
+      const callId = String(earning.callId);
+      const refundEntry = await WalletLedger.findOne({ idempotencyKey: refundKey(callId) }).select('_id').session(session).lean();
+      if (!refundEntry) throw new AppError(httpStatus.CONFLICT, 'The call has no refund on record');
+
+      const outcome = await settleEarning(session, earning, refundEntry, {
+        note: `Clawback (${input.reason}): ${input.note}`,
+        createdBy: actor.userId,
+        metadata: { clawback: true, clawbackReason: input.reason, waivedAt: earning.clawbackWaivedAt },
+      });
+      outcome.totalOutstandingRecoveryPaise = await recoveryService.outstandingForDoctor(earning.doctorId, session);
+
+      const doctor = await Doctor.findById(earning.doctorId).select('userId').session(session).lean();
+      if (doctor) {
+        await outboxService.addEvents(session, [
+          {
+            type: OUTBOX_EVENT_TYPE.REFUND_DOCTOR_NOTICE,
+            dedupeKey: `${refundKey(callId)}:clawback:doctor`,
+            payload: {
+              userId: String(doctor.userId),
+              callId,
+              earningId: outcome.earningId,
+              action: outcome.action,
+              earningNetPaise: outcome.earningNetPaise,
+              reversedPaise: outcome.reversedPaise,
+              recoveredNowPaise: outcome.recoveredNowPaise,
+              newRecoveryPaise: outcome.newRecoveryPaise,
+              totalOutstandingRecoveryPaise: outcome.totalOutstandingRecoveryPaise,
+              withdrawalRequestReducedByPaise: outcome.withdrawalRequestReducedByPaise,
+              withdrawalRequestCancelled: outcome.withdrawalRequestCancelled,
+              clawbackReason: input.reason,
+            },
+          },
+        ]);
+      }
+      return { ...outcome, callId };
+    });
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) {
+      throw new AppError(httpStatus.CONFLICT, 'This earning has already been clawed back');
+    }
+    throw err;
+  }
+};
+
+export const refundService = { refundCall, refundCallForExpiry, clawback };
