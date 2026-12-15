@@ -68,10 +68,21 @@ const getPublicById = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const updatePayoutMode = catchAsync(async (req: Request, res: Response) => {
+  const data = await doctorService.updatePayoutMode(actorOf(req), req.params.id, req.body.payoutMode);
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: data.changed ? 'Payout mode updated successfully' : 'Payout mode unchanged',
+    data: { id: data.id, payoutMode: data.payoutMode },
+  });
+});
+
 export const doctorController = {
   updateRates,
   updateProfile,
   setAvailability,
   listPublic,
   getPublicById,
+  updatePayoutMode,
 };

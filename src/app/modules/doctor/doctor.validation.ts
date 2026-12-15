@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { DOCTOR_SPECIALTY } from './doctor.constants';
-import { TDoctorSpecialty } from './doctor.interface';
+import { DOCTOR_PAYOUT_MODE, DOCTOR_SPECIALTY } from './doctor.constants';
+import { TDoctorPayoutMode, TDoctorSpecialty } from './doctor.interface';
 
 // Whole paise only. Floats, strings and scientific notation are rejected by z.number().int().
 const ratePaise = z
@@ -86,7 +86,26 @@ const listQuery = z
 
 const idParams = z.object({ id: objectId }).strict();
 
-export const doctorBodies = { ratesBody, profileBody, availabilityBody, listQuery, idParams };
+const payoutModeEnum = z.enum(
+  Object.values(DOCTOR_PAYOUT_MODE) as [TDoctorPayoutMode, ...TDoctorPayoutMode[]],
+  { message: 'payoutMode must be commission or retainer' },
+);
+
+// Admin only. Path id is the Doctor document. Body has payoutMode only — no client userId/doctorId.
+const payoutModeBody = z
+  .object({
+    payoutMode: payoutModeEnum,
+  })
+  .strict();
+
+export const doctorBodies = {
+  ratesBody,
+  profileBody,
+  availabilityBody,
+  listQuery,
+  idParams,
+  payoutModeBody,
+};
 
 export const doctorValidation = {
   ratesSchema: z.object({ body: ratesBody }),
@@ -94,4 +113,5 @@ export const doctorValidation = {
   availabilitySchema: z.object({ body: availabilityBody }),
   listSchema: z.object({ query: listQuery }),
   idSchema: z.object({ params: idParams }),
+  payoutModeSchema: z.object({ params: idParams, body: payoutModeBody }),
 };

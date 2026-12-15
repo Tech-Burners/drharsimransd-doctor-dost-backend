@@ -314,7 +314,7 @@ describe('Phase 6A: call lifecycle', () => {
       });
 
       it('a missing, zero or invalid urgent rate is refused (422), writes no call and never gives infinite duration', async () => {
-        await makeSettings(); // urgent rates default to 0
+        await makeSettings({ urgentCallDayRatePaise: 0, urgentCallNightRatePaise: 0 });
         const { auth } = await makePatient();
         const { doctor } = await makeDoctor();
         const res = await startVia(auth, 'k1', { doctorId: String(doctor._id), isUrgent: true });

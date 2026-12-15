@@ -37,9 +37,22 @@ export class FakeAgora implements AgoraClient {
 
 export class FakePush implements PushSender {
   sent: Array<{ tokens: string[]; data: Record<string, string> }> = [];
+  /** When set for a token, that token fails with this Firebase error code. */
+  failByToken = new Map<string, string>();
+  /** When true, sendData throws (total transport failure). */
+  throwOnSend = false;
   async sendData(tokens: string[], data: Record<string, string>) {
+    if (this.throwOnSend) throw new Error('fcm down');
     this.sent.push({ tokens, data });
-    return tokens.length;
+    const results = tokens.map((token) => {
+      const errorCode = this.failByToken.get(token);
+      if (errorCode) return { success: false as const, errorCode };
+      return { success: true as const };
+    });
+    return {
+      successCount: results.filter((r) => r.success).length,
+      results,
+    };
   }
 }
 

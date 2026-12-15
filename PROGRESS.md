@@ -16,14 +16,105 @@ renames; config/logger ownership; legacy setting/contactUs/user polish.
 untouched); Socket.IO moved to `src/socket/` with Frafol debris cleaned. E3 and J not done.  
 **Committed locally** in `090d7c8` (app) + `9159afe` (docs).
 
-`main` is **ahead of `origin/main` by 3** — not pushed.
+`main` is **ahead of `origin/main` by 5** — not pushed.
 
-## Phase 8 — Doctors, verification, ratings (IN PROGRESS)
+## Phase 9 — Notifications, recordings, admin, reconciliation (IN PROGRESS)
 
-Preflight: `docs/PHASE8_PREFLIGHT.md`. Order: presence sweep → doctor HTTP → verification →
-SettingChangeLog → ratings (schema defaults + admin-only hide; policy unconfirmed).
+Preflight inspection completed (chat). Order: device tokens → notification settings/list →
+shared send → admin settings/payout-mode/lists → nightly recon → alerting → Razorpay settlement
+→ recordings → DPDP. Q5 remains unconfirmed (out of scope).
 
-**Task 8.1 — Presence sweep: DONE (uncommitted).** Worker-only BullMQ job every
+**Client (2026-11-16): Research Consent skipped for now** — no dedicated design page/section.
+Do not implement Research Consent HTTP; revisit when design adds it. Schema-only module stays.
+
+**Client (2026-11-16): Admin-editable platform settings** — commission (default 20%), min wallet
+(₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
+from `PlatformSetting` on new work; call rate/window snapshotted at call start.
+
+**Task 9.4 — Device token HTTP: DONE (uncommitted).**
+`POST /api/v1/device-tokens` — any authenticated role; `userId` from actor only (strict body
+rejects client `userId`); upsert on unique `token`; reassigns ownership on device login change;
+updates `platform`, `notificationsPermitted`, `batteryOptimised`, `lastSeenAt`; response omits
+raw token; does not delete when notifications disabled. No schema/index changes. Call/outbox
+`DeviceToken.find({ userId })` consumers unchanged.
+
+Verified: `npm run build`; `deviceToken.int.test.ts` — **8**.
+
+**Task 9.3 — Notification settings HTTP: DONE (uncommitted).**
+`GET/PUT /api/v1/notifications/settings` — any authenticated role; owner = `actor.userId` only.
+GET with no document returns schema defaults (all types `true`) without creating a row (matches
+outbox). PUT is a partial upsert over existing `NOTIFICATION_TYPE` keys; omitted keys keep prior
+or default values; strict body rejects unknown fields and client `userId`. No schema/index
+changes. Delivery / FCM / outbox / device-tokens untouched.
+
+Verified: `npm run build`; `notificationSetting.int.test.ts` — **8**; `deviceToken.int.test.ts`
+(8); refund outbox suite including preference gate — **49**.
+
+**Task 9.2 — Notification list and read HTTP: DONE (uncommitted).**
+`GET /api/v1/notifications` (paginated, newest first, `userId+createdAt` index); `PATCH
+/:id/read` (caller-scoped, idempotent, other users → 404); `PATCH /read-all` (caller unread
+only). Response omits `userId` and `data.outboxEventId`. Empty strict body on PATCH. Settings
+routes remain mounted first. No schema/index changes. Outbox/FCM/settings/device-tokens
+untouched.
+
+Verified: `npm run build`; `notification.int.test.ts` — **12**; settings + device-token (16);
+refund outbox suite — **49**.
+
+**Task 9.1 — Shared notificationService.send + unregistered FCM prune: DONE (uncommitted).**
+Centralized `notificationService.send` (settings → in-app + optional push) and
+`pushToUserDevices` (incoming-call path; bypasses NotificationSetting). Outbox handlers use
+`send`; refunds remain in-app only (no `pushData`). FCM now returns per-token error codes;
+prune only `messaging/registration-token-not-registered` and
+`messaging/invalid-registration-token`. No scheduled dead-token worker (BUILD_PLAN = prune when
+FCM reports). Token selection remains every DeviceToken (no `notificationsPermitted` server
+filter). No schema/index changes. No email. No new refund FCM policy.
+
+Verified: `npm run build`; `notification.send.int.test.ts` — **13**; list/settings/device-token
+(28); refund outbox; prescription reminder; call idempotent start+push.
+
+**Task 9.8 — Admin doctor payout-mode: DONE (uncommitted).**
+`PUT /api/v1/admin/doctors/:id/payout-mode` — admin only; body `{ payoutMode:
+'commission'|'retainer' }` strict; Doctor by path id (soft-deleted → 404); doctor update +
+`SettingChangeLog` (field `payoutMode`, old/new, `changedBy` = admin) in one session; no audit
+row when unchanged; does not rewrite existing earnings/withdrawals; doctor self-service still
+rejects `payoutMode`. No schema/index changes. Withdrawal/financial logic untouched.
+
+Verified: `npm run build`; `doctor.payoutMode.int.test.ts` — **8**; profile + rates (15);
+availability (8); withdrawal retainer/earnings/admin list (7).
+
+**Task 9.9 — Admin PlatformSetting: DONE (uncommitted; allowlist expanded 2026-11-16).**
+`GET/PUT /api/v1/admin/settings` + `GET /history`. Writable: `commissionPct`,
+`dayStartTime`, `nightStartTime`, `minWalletPaise`, `urgentCallDayRatePaise`,
+`urgentCallNightRatePaise`, `prescriptionWindowMinutes`, `reminderMinutes`,
+`minWithdrawalPaise`, `minTopupPaise`, `maxTopupPaise`. Still blocked: `recoveryPeriodDays`,
+`roundingMode`, `recordingRetentionYears`. Client defaults: day `08:00` / night `20:00`;
+urgent ₹35/₹50 per min (3500/5000 paise). In-flight calls keep start snapshots. GET never
+seeds. PUT + SettingChangeLog in one session. Commission-on-urgent still open.
+
+Verified (after expand): build; `platformSetting.admin.int.test.ts`; urgent zero-rate call
+case updated to set rates to 0 explicitly.
+
+**Task 9.10 — Nightly reconciliation checks 1–3: DONE (uncommitted).**
+Worker-only BullMQ cron `0 2 * * *` `tz=Asia/Kolkata` (`nightly-reconciliation`). Check 1:
+paid `PaymentOrder` with null/missing `ledgerEntryId` → critical finding (no credit/repair).
+Check 2: existing `call_charge` vs linked Call `grossPaise` (`referenceType=call` +
+`referenceId`) → warning on amount mismatch only; free calls without a charge ignored;
+missing Call skipped (no finding). Check 3: wallet cache vs newest ledger
+(`createdAt/_id` desc); mismatch → warning + rebuild `balancePaise`/`lastLedgerEntryId`
+from newest entry; never auto-resolve. Accepted empty-ledger policy: healthy
+(0 + null last) → no finding; inconsistent empty (non-zero or last set) →
+`wallet_empty_ledger_inconsistent`, skip rebuild. Open-finding dedupe by
+`(checkName, entityId)`. No schema/index changes. 9.11/9.12 not started.
+
+Verified: `npm run build`; eslint recon + worker; `reconciliation.int.test.ts` — **15**;
+wallet webhook/finding regressions — **13**.
+
+## Phase 8 — Doctors, verification, ratings (DONE)
+
+Checkpointed locally: `cfb430e` (presence + doctor HTTP), `fd82292` (verification + ratings).
+Q5 still unconfirmed. Details below remain historical.
+
+**Task 8.1 — Presence sweep: DONE.** Worker-only BullMQ job every
 `PRESENCE_SWEEP_SECONDS` (default 60): doctors with `isOnline: true` whose Redis key is gone
 get `isOnline: false` and `lastOnlineAt` stamped. Live keys and already-offline doctors are
 left alone. Heartbeat / goOnline / goOffline / socket / call-start untouched.
@@ -31,7 +122,7 @@ left alone. Heartbeat / goOnline / goOffline / socket / call-start untouched.
 Verified: `npm run build`; `presence.sweep.int.test.ts` (3); `call.int.test.ts` filtered
 `doctor presence` (7).
 
-**Task 8.2a + 8.2b — Doctor HTTP scaffold + rates: DONE (uncommitted).** Module slice under
+**Task 8.2a + 8.2b — Doctor HTTP scaffold + rates: DONE.** Module slice under
 `doctor/`; `PUT /api/v1/doctor/rates` (doctor role, actor-owned Doctor only, integer paise,
 strict body); `rateUpdatedAt`; append-only `SettingChangeLog` for changed fields only; dual
 mount at `/doctor` alongside finance routes.
@@ -39,14 +130,14 @@ mount at `/doctor` alongside finance routes.
 Verified: `npm run build`; `doctor.rates.int.test.ts` (8); `withdrawal.int.test.ts` filtered
 `GET /doctor/earnings` (5).
 
-**Task 8.2c — Doctor profile: DONE (uncommitted).** `PUT /api/v1/doctor/profile` partial
+**Task 8.2c — Doctor profile: DONE.** `PUT /api/v1/doctor/profile` partial
 update; strict whitelist (bio, specialty, qualification, registration, languages, payout
 destination fields, urgent flag); rejects system fields; response masks bank account and
 omits pan; legacy `completeDoctorProfile` untouched.
 
 Verified: `npm run build`; `doctor.profile.int.test.ts` + `doctor.rates.int.test.ts` (15).
 
-**Task 8.2d — Doctor availability: DONE (uncommitted).** `PUT /api/v1/doctor/availability`
+**Task 8.2d — Doctor availability: DONE.** `PUT /api/v1/doctor/availability`
 with `{ isOnline: boolean }` (strict). Doctor resolved from `actor.userId` only. Online path:
 `assertDoctorMayGoOnline` → both day/night rates set → payout destination ready →
 `presenceService.goOnline`. Offline path: `presenceService.goOffline`. Failed prerequisites
@@ -58,7 +149,7 @@ Verified: `npm run build`; `doctor.availability.int.test.ts` + `doctor.profile.i
 
 **Task 8.2e — Public doctor list & detail: DONE.** Committed in `cfb430e` with 8.1–8.2d.
 
-**Task 8.3a — Doctor verification submit: DONE (uncommitted).**
+**Task 8.3a — Doctor verification submit: DONE.**
 `POST /api/v1/doctor/verification` — doctor role; Doctor from `actor.userId`; empty strict body;
 certificate from existing `Doctor.certificatePath` (422 if missing); `attemptNo = last + 1`;
 blocks pending attempt (409) and `resubmissionAllowed === false` (403); soft-deleted excluded;
@@ -67,7 +158,7 @@ E11000 → 409; does **not** change `approvalStatus`; phone not required at subm
 Verified: `npm run build`; `doctorVerification.submit.int.test.ts` (11); doctor public +
 availability regression; auth `doctor gates` (3).
 
-**Task 8.3b — Admin verification queue: DONE (uncommitted).**
+**Task 8.3b — Admin verification queue: DONE.**
 `GET /api/v1/admin/verifications` — admin only; non-deleted attempts; pending first then oldest
 `submittedAt`; optional `status` filter; pagination; `waitingSeconds` for pending (`now -
 submittedAt`); doctor summary + `phoneVerified`; no pan/bank/upi/email/phone. Submit (8.3a)
@@ -75,7 +166,7 @@ unchanged. No schema/index changes.
 
 Verified: `npm run build`; full `doctorVerification/` — **18** tests.
 
-**Task 8.3c — Admin verification decide: DONE (uncommitted).**
+**Task 8.3c — Admin verification decide: DONE.**
 `POST /api/v1/admin/verifications/:id/decide` — approve | reject (strict). Approve:
 `assertDoctorMayBeApproved` then attempt + `Doctor.approvalStatus = approved`. Reject: enum
 reason + note + `resubmissionAllowed`; attempt + `approvalStatus = rejected`. Once-only atomic
@@ -86,7 +177,7 @@ push. Gate untouched. No schema/index changes.
 Verified: `npm run build`; full `doctorVerification/` — **29** tests; auth `doctor gates` (3);
 refund outbox delivery (1); withdrawal PAID decide (1).
 
-**Task 8.4 — Ratings HTTP: DONE (uncommitted).**
+**Task 8.4 — Ratings HTTP: DONE.**
 `POST /calls/:id/rating` (patient; completed only; not free; once; stars 1–5 int);
 `GET /doctors/:id/ratings` (public non-hidden); `GET /admin/ratings`;
 `POST /admin/ratings/:id/hide` (admin; idempotent; aggregate remove once).
@@ -127,15 +218,15 @@ call history regressions.
   Several client confirmations and real-service checks are still pending (see below).
 - **Phase 7 - Prescriptions, earnings, withdrawals.** Implemented. **Committed locally in
   `0c76971`** (same commit as architecture Wave 1; not yet on origin). See "Phase 7 notes".
-- **Phase 8 Task 8.1 - Presence sweep.** Implemented, uncommitted. See section above.
-- **Phase 8 Task 8.2a/b - Doctor scaffold + rates.** Implemented, uncommitted. See section above.
-- **Phase 8 Task 8.2c - Doctor profile.** Implemented, uncommitted. See section above.
-- **Phase 8 Task 8.2d - Doctor availability.** Implemented, uncommitted. See section above.
-- **Phase 8 Task 8.2e - Public doctor list & detail.** Implemented. See section above.
-- **Phase 8 Task 8.3a - Doctor verification submit.** Implemented, uncommitted. See section above.
-- **Phase 8 Task 8.3b - Admin verification queue.** Implemented, uncommitted. See section above.
-- **Phase 8 Task 8.3c - Admin verification decide.** Implemented, uncommitted. See section above.
-- **Phase 8 Task 8.4 - Ratings HTTP.** Implemented, uncommitted. See section above.
+- **Phase 8** — complete locally (`cfb430e`, `fd82292`). See section above.
+- **Phase 9 Task 9.4 - Device token HTTP.** Implemented, uncommitted. See section above.
+- **Phase 9 Task 9.3 - Notification settings HTTP.** Implemented, uncommitted. See section above.
+- **Phase 9 Task 9.2 - Notification list and read HTTP.** Implemented, uncommitted. See section above.
+- **Phase 9 Task 9.1 - Shared send + FCM unregistered prune.** Implemented, uncommitted. See section above.
+- **Phase 9 Task 9.8 - Admin doctor payout-mode.** Implemented, uncommitted. See section above.
+- **Phase 9 Task 9.9 - Admin PlatformSetting (partial).** Implemented, uncommitted. See section above.
+- **Phase 9 Task 9.10 - Nightly reconciliation checks 1–3.** Implemented, uncommitted. See section above.
+- **Research Consent HTTP:** deferred by client until design has a dedicated page (2026-11-16).
 
 ### Git history (`main`)
 

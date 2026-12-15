@@ -44,6 +44,7 @@ authRoutes
 const json = (schema: z.ZodTypeAny) => ({ content: { 'application/json': { schema } } });
 const body = (schema: z.ZodTypeAny) => ({ body: { required: true, ...json(schema) } });
 const bearer = [{ bearerAuth: [] }];
+
 const common = {
   400: { description: 'Validation error or invalid / expired code' },
   429: { description: 'Rate limited or locked out' },

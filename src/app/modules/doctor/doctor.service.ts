@@ -1,10 +1,13 @@
-// Doctor self-service and public list (Phase 8). Ownership always resolves the Doctor by the
-// authenticated user id — never from the body, query or path.
+// Doctor self-service and public list (Phase 8) + admin payout-mode (Phase 9 Task 9.8).
+// Self-service ownership resolves Doctor by authenticated user id — never from body/query/path.
+// Admin payout-mode targets Doctor by path id; payoutMode itself is never doctor-self-service.
 import httpStatus from 'http-status';
 import { Types } from 'mongoose';
 import AppError from '../../error/AppError';
+import { runInTransaction } from '../../../shared/transaction';
 import { Doctor } from './doctor.model';
-import { DOCTOR_APPROVAL_STATUS } from './doctor.constants';
+import { DOCTOR_APPROVAL_STATUS, DOCTOR_PAYOUT_MODE } from './doctor.constants';
+import { TDoctorPayoutMode } from './doctor.interface';
 import { assertDoctorMayGoOnline } from './doctor.gate';
 import { presenceService } from '../presence/presence.service';
 import { SettingChangeLog } from '../settingChangeLog/settingChangeLog.model';
@@ -294,10 +297,62 @@ const getPublicById = async (doctorId: string) => {
   return toPublicDoctorView(doctor as InstanceType<typeof Doctor>);
 };
 
+/**
+ * Admin: set Doctor.payoutMode (commission | retainer). Affects future call finalize /
+ * withdrawal eligibility only — does not rewrite existing earnings or withdrawal requests.
+ * SettingChangeLog only when the value actually changes. Doctor + audit in one session.
+ */
+const updatePayoutMode = async (
+  actor: Actor,
+  doctorId: string,
+  payoutMode: TDoctorPayoutMode,
+) => {
+  if (!Types.ObjectId.isValid(doctorId)) {
+    throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
+  }
+  if (
+    payoutMode !== DOCTOR_PAYOUT_MODE.COMMISSION &&
+    payoutMode !== DOCTOR_PAYOUT_MODE.RETAINER
+  ) {
+    throw new AppError(httpStatus.BAD_REQUEST, 'Invalid payout mode');
+  }
+
+  return runInTransaction(async (session) => {
+    const doctor = await Doctor.findById(doctorId).session(session);
+    if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
+
+    const oldValue = doctor.payoutMode as TDoctorPayoutMode;
+    if (oldValue !== payoutMode) {
+      doctor.payoutMode = payoutMode;
+      await doctor.save({ session });
+      await SettingChangeLog.create(
+        [
+          {
+            entityType: SETTING_CHANGE_ENTITY_TYPE.DOCTOR,
+            entityId: doctor._id,
+            field: 'payoutMode',
+            oldValue,
+            newValue: payoutMode,
+            changedBy: new Types.ObjectId(actor.userId),
+          },
+        ],
+        { session },
+      );
+    }
+
+    return {
+      id: String(doctor._id),
+      payoutMode: doctor.payoutMode,
+      changed: oldValue !== payoutMode,
+    };
+  });
+};
+
 export const doctorService = {
   updateRates,
   updateProfile,
   setAvailability,
   listPublic,
   getPublicById,
+  updatePayoutMode,
 };

@@ -1,0 +1,169 @@
+Hi Team,
+
+We need a few decisions from you before we continue DoctorDost development (especially Razorpay settlement checks, admin lists, and ratings policy).
+
+Already confirmed — no need to re-discuss:
+• Day 08:00 AM–08:00 PM / Night 08:00 PM–08:00 AM (admin editable)
+• Urgent rates ₹35/min day, ₹50/min night (admin editable)
+• Admin can edit commission, min wallet, rate windows, urgent rates
+• Research Consent deferred until design has a page
+
+Please reply with A/B/C (or a short note) under each number. Thank you.
+
+—— A. MONEY & BILLING ——
+
+1) Commission on urgent calls?
+A) Same as normal calls
+B) Different % (please state)
+C) No commission (please describe)
+
+2) Recovery write-off waiting period after doctor was already paid?
+A) Keep 180 days
+B) Other days: ___
+C) No write-offs
+
+3) PAN/TDS deduction?
+A) Per call
+B) Per payout/withdrawal
+C) Not needed for first release
+
+4) If Agora never sends call-end: today we close with NO charge + admin alert. OK?
+A) Yes
+B) Bill differently (how?)
+C) Other
+
+5) Confirm these rules (Yes / Change):
+5a) Commission rounded to nearest paise; doctor net = gross − commission
+5b) Time past wallet limit is not billed
+5c) If parties never meet on call → no charge, free short-call not used
+5d) Rejoin within 3 seconds = same call
+
+—— B. RATINGS ——
+
+6) Are review comments public to other patients? Yes / No / Other
+7) Show reviewer name? Full/first name / Anonymous / Other
+8) Who can hide a review?
+A) Admin only
+B) Admin + doctor
+C) Admin + patient (own review)
+D) Other
+
+—— C. NOTIFICATIONS ——
+
+9) Refund alerts today are in-app only. Also send?
+A) In-app only
+B) + Push
+C) + Email
+D) + Push + Email
+
+10) Which email(s) should get money/reconciliation problem alerts?
+Please list: ___
+
+—— D. RAZORPAY SETTLEMENT (needed before we build this) ——
+
+11) Official Razorpay source?
+A) Payments
+B) Settlements
+C) Both (explain)
+D) Other
+
+12) Does live Razorpay account already allow API access to that source?
+A) Yes  B) No  C) Not sure
+
+13) What is “previous day”?
+A) India calendar day (IST)
+B) UTC calendar day
+C) Last 24 hours
+D) Other
+
+14) Which Razorpay time counts for that day?
+A) Created  B) Captured  C) Settled  D) Other
+
+15) Late captures?
+A) Previous day only
+B) Also last N days (N=__)
+C) Other
+
+16) Match by Razorpay payment ID ↔ our payment ID?
+A) Yes  B) Other key: ___
+
+17) Razorpay has payment, we have no order → ?
+A) Alert only (no auto wallet credit)
+B) Other
+
+18) We show paid, Razorpay does not confirm → ?
+A) Alert only (no auto reverse)
+B) Other
+
+19) Also compare? Amount / Currency / Status / ID only / Other: ___
+
+20) Which Razorpay statuses to include? (e.g. captured only)
+
+21) Check which local orders?
+A) Only paid with payment ID
+B) All paid
+C) Other
+
+22) Severity (Critical or Warning):
+• Razorpay yes, we no: ___
+• We paid, Razorpay no: ___
+• Same ID, amount/status differ: ___
+
+23) If resolved then same issue returns later?
+A) New alert (keep history; no auto-clear)
+B) Other
+
+24) If Razorpay is down / incomplete data?
+A) One system alert; do not create many false missing-payment alerts
+B) Alert from partial data
+C) Other
+
+25) Who reviews these alerts daily? Name/role: ___
+
+—— E. ADMIN ——
+
+26) Admin lists (doctors/patients/calls/transactions/withdrawals): please share filters + columns, or defer?
+A) Will share design/field list
+B) Defer for now
+
+27) Should admin later also edit: recovery days / rounding mode / recording retention years?
+Per item: Unlock now / Keep locked / Never in admin
+
+—— F. RECORDINGS & PRIVACY ——
+
+28) Confirm Agora recording = composite mode (not individual stream)?
+A) Yes composite  B) Other  C) Not in first release
+
+29) Please share/approve DPDP policy (what we may anonymise vs must keep: calls, prescriptions, money records).
+A) Will provide policy  B) Defer until signed
+
+—— G. SIGNUP / PAYOUTS ——
+
+30) When can we turn off old signup APIs? Date/release: ___
+Flutter ready? Y/N  Dashboard ready? Y/N
+
+31) Confirm (Yes/Change):
+31a) Admin payout decide saved in one DB transaction
+31b) Withdrawals claim whole earnings as designed
+31c) Rejected withdrawal can reopen recovery
+31d) Retainer doctors cannot withdraw
+31e) “Ended early” on prescription set by system from call end reason
+
+—— H. BEFORE REAL MONEY ——
+
+32) Who owns DB backups + when is restore test? ___
+33) Live Razorpay keys + Agora certificate rotated and only in secure env (not chat/repo)?
+A) Confirmed  B) Action plan: ___
+34) Production = Mongo replica set + exactly one worker process?
+A) Confirmed  B) Gaps: ___
+
+—— PRIORITY IF SHORT ON TIME ——
+1) Q1–4
+2) Q6–8
+3) Q11–24 (required before Razorpay settlement feature)
+4) Then the rest
+
+We will not change money rules or start Razorpay settlement until we have your written answers.
+
+Thanks,
+DoctorDost Engineering

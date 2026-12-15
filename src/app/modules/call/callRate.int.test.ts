@@ -96,9 +96,9 @@ describe('urgent call rate from PlatformSetting', () => {
     });
   });
 
-  describe('zero rates are rejected (the default state)', () => {
-    it('the schema defaults (0 / 0) reject urgent calls: they are not free calls', async () => {
-      await PlatformSetting.create({});
+  describe('zero rates are rejected', () => {
+    it('zero day and night rates reject urgent calls: they are not free calls', async () => {
+      await PlatformSetting.create({ urgentCallDayRatePaise: 0, urgentCallNightRatePaise: 0 });
       await rejects(resolveUrgentCallRate(IST.noon));
       await rejects(resolveUrgentCallRate(IST.lateNight));
     });

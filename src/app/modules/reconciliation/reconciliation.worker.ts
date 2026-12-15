@@ -1,0 +1,32 @@
+// Nightly reconciliation registration — WORKER process only (src/worker.ts).
+// Task 9.11 will extend this same job; do not add a second scheduler.
+import { Worker } from 'bullmq';
+import { createQueue, createWorker } from '../../../shared/queue';
+import { logger } from '../../../shared/logger';
+import {
+  RECONCILIATION_CRON_PATTERN,
+  RECONCILIATION_QUEUE,
+  RECONCILIATION_SCHEDULER_ID,
+  RECONCILIATION_TZ,
+} from './reconciliation.constants';
+import { reconciliationService } from './reconciliation.service';
+
+export const startReconciliationWorkers = async (): Promise<Worker[]> => {
+  const queue = createQueue(RECONCILIATION_QUEUE);
+  await queue.upsertJobScheduler(
+    RECONCILIATION_SCHEDULER_ID,
+    { pattern: RECONCILIATION_CRON_PATTERN, tz: RECONCILIATION_TZ },
+    { name: 'nightly', data: {} },
+  );
+
+  const worker = createWorker(
+    RECONCILIATION_QUEUE,
+    async () => {
+      const stats = await reconciliationService.runNightlyReconciliation();
+      logger.info(stats, 'nightly reconciliation completed');
+    },
+    1,
+  );
+  worker.on('closed', () => void queue.close());
+  return [worker];
+};

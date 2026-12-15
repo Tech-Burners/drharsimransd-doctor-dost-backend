@@ -5,11 +5,15 @@ import {
   PlatformSettingModel,
 } from './platformSetting.interface';
 import {
+  DAY_START_DEFAULT,
+  NIGHT_START_DEFAULT,
   PAISE_PER_RUPEE,
   ROUNDING_MODE,
   TOPUP_DEFAULT_MAX_PAISE,
   RECOVERY_PERIOD_DEFAULT_DAYS,
   TOPUP_DEFAULT_MIN_PAISE,
+  URGENT_CALL_DAY_RATE_DEFAULT_PAISE,
+  URGENT_CALL_NIGHT_RATE_DEFAULT_PAISE,
 } from './platformSetting.constants';
 
 const platformSettingSchema = new Schema<TPlatformSetting>(
@@ -25,7 +29,7 @@ const platformSettingSchema = new Schema<TPlatformSetting>(
     dayStartTime: {
       type: String,
       required: true,
-      default: '06:00',
+      default: DAY_START_DEFAULT,
       match: /^([01]\d|2[0-3]):[0-5]\d$/,
     },
 
@@ -33,7 +37,7 @@ const platformSettingSchema = new Schema<TPlatformSetting>(
     nightStartTime: {
       type: String,
       required: true,
-      default: '20:00',
+      default: NIGHT_START_DEFAULT,
       match: /^([01]\d|2[0-3]):[0-5]\d$/,
     },
 
@@ -52,7 +56,7 @@ const platformSettingSchema = new Schema<TPlatformSetting>(
       type: Number,
       required: true,
       min: 0,
-      default: 0,
+      default: URGENT_CALL_DAY_RATE_DEFAULT_PAISE,
       validate: {
         validator: Number.isSafeInteger,
         message: 'Urgent day rate must be a safe integer',
@@ -63,7 +67,7 @@ const platformSettingSchema = new Schema<TPlatformSetting>(
       type: Number,
       required: true,
       min: 0,
-      default: 0,
+      default: URGENT_CALL_NIGHT_RATE_DEFAULT_PAISE,
       validate: {
         validator: Number.isSafeInteger,
         message: 'Urgent night rate must be a safe integer',

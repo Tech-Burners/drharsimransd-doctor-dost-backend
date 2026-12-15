@@ -202,10 +202,10 @@ leave it at its placeholder and surface the blocker.
 
 | Open | Where it is parked |
 |---|---|
-| When does the night window end? | `PlatformSetting.dayStartTime`, currently `06:00`. The Figma showed `08:00` |
-| Research consent purpose and wording | `ResearchConsent.purpose` and `wording` are required, so the feature is blocked until the text arrives. Correct behaviour |
+| When does the night window end? | **Answered (client 2026-11-16):** day `08:00`–`20:00`, night `20:00`–`08:00` IST (`dayStartTime` / `nightStartTime`, admin-editable). Defaults updated accordingly |
+| Research consent purpose and wording | **Deferred (client 2026-11-16):** no design page yet — skip Research Consent HTTP/feature until design adds a dedicated section. Schema stays; do not invent purpose/wording. Decision 15 still applies when the feature is built |
 | PAN and TDS: deduction per call or per payout? | `DoctorEarning.deductionPaise` and `deductionType`, both nullable and unused. Only the timing half is urgent, because per-call would need a backfill |
-| Urgent call rate policy. **Decided (decision 29):** the platform rate from `PlatformSetting.urgentCall*RatePaise`, validated, no fallback, snapshotted at call start; invalid or zero rejects the call. **Still open:** the rate VALUES (both are `0`, so urgent calls are rejected for now), and whether commission applies to urgent calls | `PlatformSetting.urgentCall*RatePaise` |
+| Urgent call rate policy. **Decided (decision 29):** platform rate from `PlatformSetting.urgentCall*RatePaise`, validated, no fallback, snapshotted at call start; invalid or zero rejects. **Values (client 2026-11-16):** defaults day ₹35/min (`3500`) and night ₹50/min (`5000`), admin-editable. **Still open:** whether commission applies to urgent calls | `PlatformSetting.urgentCall*RatePaise` |
 | Are review comments public, is the reviewer named, who can take a review down? | `Rating.isPublic`, `patientDisplay`, `hidden*` fields exist. Current schema defaults applied, policy unconfirmed |
 | What is billed when the Agora end event never arrives? | `CALL_END_REASON.NO_END_EVENT`. The sweep closes the call because a call left `active` holds the partial unique index and blocks that doctor from every future call. It writes no ledger entry, no earning, and consumes no free-call allowance, then raises a critical `ReconciliationFinding` for an admin. **That is a deferral to a human, not a decision that the call is free.** Do not promote it to a billing rule without explicit client confirmation |
 

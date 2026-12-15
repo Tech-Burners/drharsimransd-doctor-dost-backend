@@ -12,6 +12,17 @@ export const doctorSelfRoutes = Router();
 // Mounted at /doctors — public patient-facing list and detail (no auth).
 export const doctorPublicRoutes = Router();
 
+// Mounted at /admin/doctors — admin commercial-term writes.
+export const adminDoctorRoutes = Router();
+
+adminDoctorRoutes.put(
+  '/:id/payout-mode',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.payoutModeSchema),
+  doctorController.updatePayoutMode,
+);
+
 doctorPublicRoutes.get(
   '/',
   validateRequest(doctorValidation.listSchema),
@@ -135,5 +146,25 @@ registerRoute({
     200: { description: 'Public doctor card' },
     400: { description: 'Invalid id format' },
     404: { description: 'Missing, unapproved, or deleted' },
+  },
+});
+
+registerRoute({
+  method: 'put',
+  path: '/admin/doctors/{id}/payout-mode',
+  tags: ['admin'],
+  summary:
+    'Admin only. Set Doctor.payoutMode to commission or retainer. Future calls only (no rewrite of existing earnings/withdrawals). Writes SettingChangeLog when the value changes',
+  security: bearer,
+  request: {
+    params: doctorBodies.idParams,
+    body: { required: true, content: { 'application/json': { schema: doctorBodies.payoutModeBody } } },
+  },
+  responses: {
+    200: { description: '{ id, payoutMode }' },
+    400: { description: 'Validation error (invalid mode, unknown keys, client ids)' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+    404: { description: 'Doctor missing or soft-deleted' },
   },
 });

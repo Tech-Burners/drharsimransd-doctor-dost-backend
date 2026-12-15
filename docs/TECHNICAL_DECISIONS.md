@@ -49,10 +49,10 @@ Source: **`CLAUDE.md` → “Open questions — STOP if a task needs one”** (a
 
 | Open | Parked at |
 |---|---|
-| Night window end / day start (`06:00` vs Figma `08:00`) | `PlatformSetting.dayStartTime` |
-| Research consent purpose and wording | `ResearchConsent.purpose` / `wording` |
+| Night window end / day start | **Answered (client 2026-11-16):** day `08:00`–`20:00`, night `20:00`–`08:00` IST; admin-editable via `dayStartTime` / `nightStartTime` |
+| Research consent purpose and wording | **Deferred by client (2026-11-16):** no dedicated design page/section yet — skip HTTP/feature until design adds one. Schema remains; do not invent wording. Parked at `ResearchConsent.purpose` / `wording` |
 | PAN/TDS: per call or per payout? | `DoctorEarning.deductionPaise` / `deductionType` (unused) |
-| Urgent rate **values** + whether commission applies to urgent | `PlatformSetting.urgentCall*RatePaise` (policy = decision 29; values still open) |
+| Urgent rate **values** + whether commission applies to urgent | **Values answered (client 2026-11-16):** defaults ₹35/₹50 per min (3500/5000 paise), admin-editable. **Still open:** whether commission applies to urgent calls. Policy = decision 29 |
 | Review comments public, reviewer named, who may hide | `Rating.isPublic`, `patientDisplay`, `hidden*` |
 | Billing when Agora end event never arrives | `CALL_END_REASON.NO_END_EVENT` deferral — not an approved “free call” rule |
 

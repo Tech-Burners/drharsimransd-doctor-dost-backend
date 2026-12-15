@@ -11,7 +11,12 @@ import { recoveryRoutes } from "../modules/doctorEarning/recovery.route";
 import { callRoutes } from "../modules/call/call.route";
 import { prescriptionCallRoutes, prescriptionRoutes } from "../modules/prescription/prescription.route";
 import { adminWithdrawalRoutes, doctorFinanceRoutes } from "../modules/withdrawalRequest/withdrawal.route";
-import { doctorPublicRoutes, doctorSelfRoutes } from "../modules/doctor/doctor.route";
+import {
+  adminDoctorRoutes,
+  doctorPublicRoutes,
+  doctorSelfRoutes,
+} from "../modules/doctor/doctor.route";
+import { adminPlatformSettingRoutes } from "../modules/platformSetting/platformSetting.route";
 import {
   adminVerificationRoutes,
   doctorVerificationRoutes,
@@ -21,6 +26,9 @@ import {
   callRatingRoutes,
   doctorRatingRoutes,
 } from "../modules/rating/rating.route";
+import { deviceTokenRoutes } from "../modules/deviceToken/deviceToken.route";
+import { notificationSettingRoutes } from "../modules/notificationSetting/notificationSetting.route";
+import { notificationRoutes } from "../modules/notification/notification.route";
 
 const router = Router();
 
@@ -28,6 +36,19 @@ const moduleRoutes = [
   {
     path: '/health',
     route: healthRoutes,
+  },
+  {
+    path: '/device-tokens',
+    route: deviceTokenRoutes,
+  },
+  {
+    // /settings must register before list/:id routes (settings router mounted first).
+    path: '/notifications',
+    route: notificationSettingRoutes,
+  },
+  {
+    path: '/notifications',
+    route: notificationRoutes,
   },
   {
     path: '/users',
@@ -97,6 +118,14 @@ const moduleRoutes = [
   {
     path: "/doctors",
     route: doctorPublicRoutes
+  },
+  {
+    path: "/admin/doctors",
+    route: adminDoctorRoutes
+  },
+  {
+    path: "/admin/settings",
+    route: adminPlatformSettingRoutes
   },
   {
     path: "/admin/withdrawals",

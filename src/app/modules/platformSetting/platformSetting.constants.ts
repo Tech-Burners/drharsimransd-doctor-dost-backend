@@ -13,6 +13,14 @@ export const PAISE_PER_RUPEE = 100;
 export const TOPUP_DEFAULT_MIN_PAISE = 100 * PAISE_PER_RUPEE;
 export const TOPUP_DEFAULT_MAX_PAISE = 50000 * PAISE_PER_RUPEE;
 
+/** Client defaults (admin-editable): day 08:00–20:00, night 20:00–08:00 IST. */
+export const DAY_START_DEFAULT = '08:00';
+export const NIGHT_START_DEFAULT = '20:00';
+
+/** Client defaults (admin-editable): urgent ₹35/min day, ₹50/min night. */
+export const URGENT_CALL_DAY_RATE_DEFAULT_PAISE = 35 * PAISE_PER_RUPEE;
+export const URGENT_CALL_NIGHT_RATE_DEFAULT_PAISE = 50 * PAISE_PER_RUPEE;
+
 // Days after a reversal before an admin may write off an unrecoverable doctor balance.
 // PROVISIONAL: recommended 180 days, pending business approval. Change it in PlatformSetting;
 // set it to null to disable write-offs altogether.

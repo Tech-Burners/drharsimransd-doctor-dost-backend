@@ -432,3 +432,298 @@ Call billing/wallet/verification/presence/notifications; Rating schema defaults;
 ### Not in this task
 
 Phase 9; resolving Q5 with the client.
+
+---
+
+## Phase 9 — Task 9.4 Device token HTTP (completed, uncommitted)
+
+Authorized: **Task 9.4 only**. Next (9.3 notification settings) awaits approval.
+
+### Endpoint
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/api/v1/device-tokens` | Authenticated (any role); upsert by unique `token` |
+
+### Ownership / security
+
+- `userId` always from `actor.userId`; body is `.strict()` and rejects client `userId`.
+- Same FCM token registering under a new login **reassigns** the row (one token → one user).
+- Concurrent upserts: `findOneAndUpdate` + unique index; E11000 retry as update.
+- Response view omits the raw token; disabled `notificationsPermitted` does **not** delete.
+- No schema or index changes.
+
+### Untouched
+
+Call-time push, outbox `DeviceToken.find({ userId })`, NotificationSetting, FCM sender.
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `deviceToken.int.test.ts` | Pass — **8** |
+
+### Not in this task
+
+9.3 settings, 9.2 list/read, 9.1 shared `notificationService.send`, prune unregistered.
+
+---
+
+## Phase 9 — Task 9.3 Notification settings HTTP (completed, uncommitted)
+
+Authorized: **Task 9.3 only**. Next (9.2 list/read or 9.1 send) awaits approval.
+
+### Endpoints
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/notifications/settings` | Authenticated; missing doc → all-true defaults, `id: null`, no write |
+| PUT | `/api/v1/notifications/settings` | Authenticated; partial upsert; at least one known type key |
+
+### Ownership / contract
+
+- Owner always `actor.userId`; strict body rejects `userId` and unknown keys.
+- Preference keys = existing `NOTIFICATION_TYPE` only (no new categories).
+- Partial PUT preserves unrelated toggles; create path uses schema defaults for omitted keys.
+- No schema/index changes. Delivery, FCM, outbox, device-tokens unchanged.
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `notificationSetting.int.test.ts` | Pass — **8** |
+| `deviceToken.int.test.ts` | Pass — **8** |
+| `refund.int.test.ts` (outbox / notification filter) | Pass — **49** |
+
+### Not in this task
+
+9.2 list/read, 9.1 `notificationService.send`, unregistered-token prune.
+
+---
+
+## Phase 9 — Task 9.2 Notification list and read HTTP (completed, uncommitted)
+
+Authorized: **Task 9.2 only**. Next (9.1 shared send / prune) awaits approval.
+
+### Endpoints
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/notifications` | Auth; caller only; page/limit; sort `createdAt/_id` desc |
+| PATCH | `/api/v1/notifications/:id/read` | Auth; own row only; idempotent; others → 404 |
+| PATCH | `/api/v1/notifications/read-all` | Auth; marks caller's unread; returns `updatedCount` |
+
+### Contract
+
+- Owner always `actor.userId`. Empty strict body on PATCH.
+- List uses `{ userId, createdAt }` index pattern; stable secondary `_id` sort.
+- Client view: `id, type, title, body, data, readAt, createdAt` — strips `outboxEventId`.
+- Does not create notifications or touch NotificationSetting / FCM / outbox.
+- `/settings` remains on the settings router mounted before list/:id routes.
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `notification.int.test.ts` | Pass — **12** |
+| `notificationSetting` + `deviceToken` int tests | Pass — **16** |
+| `refund.int.test.ts` (outbox / notification) | Pass — **49** |
+
+### Not in this task
+
+9.1 `notificationService.send`, unregistered-token prune.
+
+---
+
+## Phase 9 — Task 9.1 Shared send + unregistered FCM prune (completed, uncommitted)
+
+Authorized: **Task 9.1 only**. Next Phase 9 areas (admin/recon/recordings/DPDP) await approval.
+
+### Delivery matrix (unchanged semantics)
+
+| Event | In-app | FCM | Notes |
+|---|---|---|---|
+| Prescription reminder | Yes | Yes | Via `send` + `pushData` |
+| Withdrawal decided | Yes | Yes | Via `send` + `pushData` |
+| Verification decided | Yes | Yes | Via `send` + `pushData` |
+| Refund patient / doctor | Yes | **No** | `send` without `pushData` (Phase 5 open) |
+| Incoming call | No | Yes | `pushToUserDevices`; bypasses NotificationSetting |
+
+### FCM prune
+
+- Codes deleted: `messaging/registration-token-not-registered`, `messaging/invalid-registration-token`
+- Transient / total send failure: keep tokens
+- Inline on send (no new BullMQ scheduler; CLAUDE “daily dead token” job not added)
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `notification.send.int.test.ts` | Pass — **13** |
+| list + settings + device-token int | Pass — **28** |
+| refund outbox / prescription reminder / call push | Pass |
+
+### Not in this task
+
+9.5–9.13; email; refund FCM/email policy; daily dead-token scheduler.
+
+---
+
+## Phase 9 — Task 9.8 Admin doctor payout-mode (completed, uncommitted)
+
+Authorized: **Task 9.8 only**.
+
+### Endpoint
+
+| Method | Path | Notes |
+|---|---|---|
+| PUT | `/api/v1/admin/doctors/:id/payout-mode` | Admin; `{ payoutMode: commission\|retainer }` |
+
+### Contract (from existing code / BUILD_PLAN)
+
+- Modes: `commission` (default) — earnings + in-app withdrawals; `retainer` — no earning row on finalize; withdrawal returns HTTP 200 message.
+- Change applies to **future** calls only; existing withdrawal requests unchanged.
+- `SettingChangeLog`: `entityType=doctor`, `field=payoutMode`, old/new, `changedBy=admin`; only when value changes.
+- Doctor + audit in `runInTransaction`. Soft-deleted doctor → 404.
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `doctor.payoutMode.int.test.ts` | Pass — **8** |
+| profile + rates | Pass — **15** |
+| availability | Pass — **8** |
+| withdrawal retainer / earnings / admin list | Pass — **7** |
+
+### Explicit
+
+Withdrawal calculation, wallet, ledger, earnings finalize rules, and refund/settlement code were **not** modified.
+
+### Not in this task
+
+9.7 admin lists; 9.9 platform settings.
+
+---
+
+## Phase 9 — Task 9.9 Admin PlatformSetting partial (completed, uncommitted)
+
+Authorized: **approved partial scope only**.
+
+### Endpoints
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/admin/settings` | Full singleton view; no seed; missing → 503 |
+| PUT | `/api/v1/admin/settings` | Partial allowlist only; strict body |
+| GET | `/api/v1/admin/settings/history` | `platform_setting` only; page/limit; optional from/to |
+
+### Writable vs blocked
+
+- Writable: `commissionPct`, `nightStartTime`, `minWalletPaise`, `prescriptionWindowMinutes`, `reminderMinutes`, `minWithdrawalPaise`, `minTopupPaise`, `maxTopupPaise`
+- Blocked/read-only (PUT reject): `dayStartTime`, `urgentCall*`, `recoveryPeriodDays`, `roundingMode`, `recordingRetentionYears`, timestamps
+
+### Audit
+
+`SettingChangeLog` per actually changed field; `entityType=platform_setting`, `entityId=singleton._id`, `changedBy=admin`. No-op skips audit. Transaction: `updateOne` + `insertMany` (document `save()` avoided — pre-save singleton `exists()` is not session-aware).
+
+### Verification (ran)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| `platformSetting.admin.int.test.ts` | Pass — **10** |
+| `doctor.payoutMode.int.test.ts` | Pass — **8** |
+| wallet/call/withdrawal/refund filtered | Pass — **19** |
+
+### Not in this task
+
+Full PUT of gated fields; 9.7 lists; 9.10–9.13; wiring `roundingMode`; retention job.
+
+### Allowlist expansion (client 2026-11-16)
+
+Unlocked for admin PUT: `dayStartTime`, `urgentCallDayRatePaise`, `urgentCallNightRatePaise`
+(plus already-writable `commissionPct`, `nightStartTime`, `minWalletPaise`). Schema defaults:
+`dayStartTime=08:00`, urgent day/night `3500`/`5000` paise. Still blocked:
+`recoveryPeriodDays`, `roundingMode`, `recordingRetentionYears`. Existing singleton rows are
+not auto-migrated — admin PUT (or recreate) applies new values. In-flight calls unchanged
+(snapshots at start).
+
+---
+
+## Phase 9 — Task 9.10 Nightly reconciliation checks 1–3 (completed, uncommitted)
+
+Authorized: **Task 9.10 only** (checks 1–3). 9.11 (Razorpay settlement) and 9.12 (email
+alerts / `alertedAt`) deferred.
+
+### Schedule
+
+| Item | Value |
+|---|---|
+| Queue | `nightly-reconciliation` |
+| Scheduler id | `nightly-reconciliation` |
+| Cron | `0 2 * * *` |
+| Timezone | `Asia/Kolkata` |
+| Registration | `src/worker.ts` only via `startReconciliationWorkers` |
+| Concurrency | 1 (same as other sweeps) |
+
+### Checks
+
+| # | checkName | Severity | Action |
+|---|---|---|---|
+| 1 | `paid_order_missing_ledger` | critical | Report only |
+| 2 | `call_charge_gross_mismatch` | warning | Report only when an existing `call_charge` amount ≠ Call `grossPaise` |
+| 3 | `wallet_cache_mismatch` / `wallet_empty_ledger_inconsistent` | warning | See empty-ledger policy below; ledger-backed mismatch rebuilds cache only |
+
+Check 2 linkage: `referenceType === 'call'` and `referenceId` → Call. If the Call is
+missing, the entry is skipped (logged); no separate finding is written.
+
+### Accepted empty-ledger wallet policy (check 3)
+
+| Condition | Behavior |
+|---|---|
+| No ledger + `balancePaise === 0` + `lastLedgerEntryId === null` | Healthy (`ensureWallet`); **no finding** |
+| No ledger + non-zero balance **or** non-null `lastLedgerEntryId` | Finding `wallet_empty_ledger_inconsistent`; **skip rebuild** |
+| Has ledger + cache disagrees with newest entry | Finding `wallet_cache_mismatch`; rebuild `balancePaise` + `lastLedgerEntryId` from newest ledger |
+| Any finding path | **Never** auto-resolve (`resolvedAt` / `resolvedBy` / `alertedAt` untouched) |
+
+Never rebuild an empty-ledger wallet. Never invent a zero balance from an empty ledger.
+
+### Dedup / safety
+
+- One unresolved finding per `(checkName, entityId)` via exists-then-create (same race
+  limitation as payment webhook writers; no new unique index).
+- Never sets `resolvedAt` / `resolvedBy` / `alertedAt`.
+- Never mutates PaymentOrder, Call, WalletLedger, earnings, refunds, withdrawals.
+- Check 3 rebuild writes only `Wallet.balancePaise` + `lastLedgerEntryId`.
+
+### Files
+
+- `src/app/modules/reconciliation/reconciliation.constants.ts`
+- `src/app/modules/reconciliation/reconciliation.service.ts`
+- `src/app/modules/reconciliation/reconciliation.worker.ts`
+- `src/app/modules/reconciliation/reconciliation.int.test.ts`
+- `src/worker.ts` (register workers)
+- `PROGRESS.md`, `docs/IMPLEMENTATION_LOG.md`
+
+### Review correction
+
+Removed `call_charge_call_missing`. Check 2 only reports amount mismatch against a linked
+Call. Empty-ledger policy above accepted as-is.
+
+### Verification (ran; re-verified after review correction)
+
+| Check | Result |
+|---|---|
+| `npm run build` | Pass |
+| eslint recon + worker | Pass |
+| `reconciliation.int.test.ts` | Pass — **15** |
+| wallet webhook/finding filter | Pass — **13** |
+
+### Not in this task
+
+9.11 Razorpay settlement check; 9.12 alerting; 9.7 admin lists; schema/index additions.

@@ -22,7 +22,7 @@ import { setCallId } from '../../../shared/requestContext';
 import { cooldown } from '../../../shared/rateLimit';
 import { runInTransaction } from '../../../shared/transaction';
 import { getAgoraClient, tryCloseChannel } from '../../../shared/agora';
-import { trySendPush } from '../../../shared/fcm';
+import { notificationService } from '../notification/notification.service';
 import { emitToUser } from '../../../shared/realtime';
 import { Call } from './call.model';
 import { CALL_END_REASON, CALL_STATUS, PRESCRIPTION_STATUS } from './call.constants';
@@ -39,7 +39,6 @@ import { DOCTOR_APPROVAL_STATUS } from '../doctor/doctor.constants';
 import { DoctorEarning } from '../doctorEarning/doctorEarning.model';
 import { DOCTOR_EARNING_STATUS } from '../doctorEarning/doctorEarning.constants';
 import { User } from '../user/user.model';
-import { DeviceToken } from '../deviceToken/deviceToken.model';
 import { PlatformSetting } from '../platformSetting/platformSetting.model';
 import { AgoraCallEvent } from '../agoraCallEvent/agoraCallEvent.model';
 import { ShortCallAllowance } from '../shortCallAllowance/shortCallAllowance.model';
@@ -250,8 +249,15 @@ const start = async (actor: Actor, input: StartInput, opts: { now?: Date } = {})
 
 const notifyIncoming = async (doctorUserId: string, payload: { callId: string; channelName: string; patientName: string; isUrgent: boolean }) => {
   emitToUser(doctorUserId, 'call:incoming', payload);
-  const tokens = (await DeviceToken.find({ userId: doctorUserId }).select('token').lean()).map((t) => t.token);
-  await trySendPush(tokens, { type: 'call_incoming', callId: payload.callId, channelName: payload.channelName, patientName: payload.patientName, isUrgent: String(payload.isUrgent) });
+  // High-priority data wake-up: bypasses NotificationSetting (BUILD_PLAN). Still prunes
+  // definitively unregistered tokens via pushToUserDevices.
+  await notificationService.pushToUserDevices(doctorUserId, {
+    type: 'call_incoming',
+    callId: payload.callId,
+    channelName: payload.channelName,
+    patientName: payload.patientName,
+    isUrgent: String(payload.isUrgent),
+  });
 };
 
 // ------------------------------------------------------- doctor's responses
