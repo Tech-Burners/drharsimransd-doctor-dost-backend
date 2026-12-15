@@ -44,8 +44,11 @@ from `PlatformSetting` on new work; call rate/window snapshotted at call start.
   admin), doctor's outbox notice. Reject = one session: claim + notice. Both are listed in CLAUDE.md
   under "Admin decision operations" (client, 2026-12-15), with the verification decision, the
   payout-mode change and the retainer settle.
-  Still using a session but NOT on that list (to confirm or remove): reviews visibility, platform
-  settings update, rating create / hide, the retainer threshold / inactivity notice stamps.
+  The client then added the remaining session users (kept as they are): reviews visibility and
+  platform settings edit and rating hide (admin decisions), rating submit and the retainer
+  threshold / inactivity alert (other consistency operations). CLAUDE.md "Transactions" now
+  states that only the operations in its three tables run in a session; every runInTransaction
+  call in src is covered by one of them.
 - Verification approve also approves the pending rate request in its existing session (optional
   edited `rates`; with no pending request `rates` are set directly; neither = no rates).
   Reject leaves the request pending.

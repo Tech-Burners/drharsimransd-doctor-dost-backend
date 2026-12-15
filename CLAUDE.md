@@ -105,7 +105,10 @@ MongoDB multi-document transactions need a replica set. Local dev runs
 `mongod --replSet rs0` with the set initiated. If a transaction call throws because of the
 topology, **fix the topology — never remove the session to silence it.**
 
-Eight operations run in a session, and only these eight (the sixth, refund, was approved by the
+**Only the operations in the three tables below run in a session.** Nothing else opens a
+transaction. Adding one means extending a table here first.
+
+**1. Money transactions.** Eight (the sixth, refund, was approved by the
 client after the Phase 5 review, decision 24; the recovery write-off is part of it, as the same
 kind of financial adjustment; the seventh, the admin withdrawal decision, was approved on
 2026-12-15, decision 40; the eighth, the retainer period settle, was specified as atomic on
@@ -122,9 +125,8 @@ kind of financial adjustment; the seventh, the admin withdrawal decision, was ap
 | Refund (admin, or prescription expiry) | Ledger credit `call:<callId>:refund`, wallet cache, the call's `DoctorEarning` (forfeited, or reversed with any recovery recorded), a pending withdrawal request reduced or cancelled, the `DoctorLedgerAdjustment` rows, `prescriptionStatus` on the expiry path, and the `OutboxEvent` rows for notifications. The admin recovery write-off and the admin manual clawback (decision 32) use the same pattern |
 | Retainer period settle (admin) | The `RetainerPeriod` snapshot, the doctor's `retainerUsage` counters reset with a new period start (threshold notice re-armed), and the `SettingChangeLog` row |
 
-**Admin decision operations (client, 2026-12-15).** Besides the eight, an admin decision may run in
-a session when it must save the state change, its audit record and its notification together.
-Only these:
+**2. Admin decision operations (client, 2026-12-15).** An admin decision that must save the state
+change, its audit record and its notification together:
 
 | Admin decision | Must commit together |
 |---|---|
@@ -132,9 +134,18 @@ Only these:
 | Payout-mode change | `Doctor.payoutMode`, the retainer period bookkeeping, and the `SettingChangeLog` row |
 | Rate request approve | The request status and approved values, the doctor's rates, the `SettingChangeLog` rows (`changedBy` = admin), and the doctor's `OutboxEvent` notice |
 | Rate request reject | The request status and reason, and the doctor's `OutboxEvent` notice |
-| Retainer period settle | As in the table above (it is also the eighth transaction) |
+| Retainer period settle | As in the money table (it is also the eighth transaction) |
+| Doctor reviews visibility toggle | `Doctor.reviewsPublic` and the `SettingChangeLog` row |
+| Platform settings edit | The `PlatformSetting` fields and their `SettingChangeLog` rows |
+| Rating hide | The rating's hidden marker (`hiddenBy`, `hiddenReason`, `hiddenAt`, the audit record), and the doctor's `ratingAvg` / `ratingCount` when the rating was counted |
 
-Any other admin write is not a transaction unless this list is extended.
+**3. Other consistency operations (client, 2026-12-15).** Not admin decisions, but each keeps a
+record and its derived cache or notices in step:
+
+| Operation | Must commit together |
+|---|---|
+| Rating submit (patient) | The rating and the doctor's `ratingAvg` / `ratingCount` |
+| Retainer threshold / inactivity alert (worker) | The sent marker (`retainerUsage.thresholdNotifiedAt` / `inactivityNotifiedAt`, a conditional stamp that is the once-only guard) and the admins' `OutboxEvent` notices |
 
 All of them: `writeConcern: { w: 'majority' }`, `readConcern: 'snapshot'`, wrapped in a retry on
 `TransientTransactionError`.
