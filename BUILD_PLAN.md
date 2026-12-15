@@ -761,7 +761,7 @@ Register every route with the OpenAPI registry.
 
 ### Phase 9 additions after the 2026-12-15 client decisions
 
-Order of work: decisions (done) → retainer gaps (done) → retainer answers (done) → admin lists → 9.11 alerting →
+Order of work: decisions (done) → retainer gaps (done) → retainer answers (done) → admin lists (done) → 9.11 alerting →
 9.12 Razorpay settlement → recordings → DPDP erasure → Phase 10. Register every new route in
 OpenAPI; tests for all money logic.
 
@@ -786,6 +786,12 @@ Retainer answers (decisions 42, 43)                              [DONE 2026-12-1
   re-armed when the doctor comes online
 - PUT /admin/doctors/:id/rates for retainer doctors; PUT /doctor/rates 403 while on retainer;
   rates kept on a switch to commission
+
+Admin lists                                                      [DONE 2026-12-15]
+- GET /admin/doctors, /admin/patients, /admin/calls, /admin/transactions (wallet ledger, with
+  meta.totals), /admin/payment-orders: page/limit (<= 100), from/to on createdAt, sort
+  newest|oldest, per-list filters, q search on name/email/phone; explicit projections
+- GET /admin/withdrawals gains doctorId and from/to (requestedAt)
 
 Alerting (9.11) additions
 - Recipient from env ALERT_EMAIL_TO (client: the admin address in decision 38)

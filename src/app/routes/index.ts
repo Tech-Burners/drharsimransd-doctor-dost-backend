@@ -30,6 +30,7 @@ import {
 import { deviceTokenRoutes } from "../modules/deviceToken/deviceToken.route";
 import { notificationSettingRoutes } from "../modules/notificationSetting/notificationSetting.route";
 import { notificationRoutes } from "../modules/notification/notification.route";
+import { adminListRoutes } from "../modules/adminList/adminList.route";
 
 const router = Router();
 
@@ -143,6 +144,11 @@ const moduleRoutes = [
   {
     path: "/admin/ratings",
     route: adminRatingRoutes
+  },
+  {
+    // Admin read-only lists: /admin/doctors, /patients, /calls, /transactions, /payment-orders
+    path: "/admin",
+    route: adminListRoutes
   }
 
 ];

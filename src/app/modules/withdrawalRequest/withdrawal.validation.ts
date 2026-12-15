@@ -33,11 +33,20 @@ const earningsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });
 
-const adminListQuery = z.object({
-  status: z.enum(Object.values(WITHDRAWAL_REQUEST_STATUS) as [string, ...string[]]).optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-});
+const adminListQuery = z
+  .object({
+    status: z.enum(Object.values(WITHDRAWAL_REQUEST_STATUS) as [string, ...string[]]).optional(),
+    doctorId: z.string().regex(/^[a-f0-9]{24}$/i, { message: 'Invalid doctor id' }).optional(),
+    // Window on requestedAt (ISO dates, inclusive).
+    from: z.coerce.date({ invalid_type_error: 'Invalid date' }).optional(),
+    to: z.coerce.date({ invalid_type_error: 'Invalid date' }).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .refine((q) => !(q.from && q.to) || q.from.getTime() <= q.to.getTime(), {
+    message: 'from must be before or equal to to',
+    path: ['from'],
+  });
 
 export const withdrawalBodies = { requestBody, decideBody, idParams, earningsQuery, adminListQuery };
 

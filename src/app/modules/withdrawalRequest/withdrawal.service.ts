@@ -228,8 +228,13 @@ const request = async (actor: Actor, input: WithdrawalRequestInput) =>
 
 // -------------------------------------------------------------------- admin
 
-const list = async (query: { status?: string; page: number; limit: number }) => {
-  const filter = query.status ? { status: query.status } : {};
+const list = async (query: { status?: string; doctorId?: string; from?: Date; to?: Date; page: number; limit: number }) => {
+  const filter: Record<string, unknown> = {};
+  if (query.status) filter.status = query.status;
+  if (query.doctorId) filter.doctorId = new Types.ObjectId(query.doctorId);
+  if (query.from || query.to) {
+    filter.requestedAt = { ...(query.from ? { $gte: query.from } : {}), ...(query.to ? { $lte: query.to } : {}) };
+  }
   const [total, found] = await Promise.all([
     WithdrawalRequest.countDocuments(filter),
     // Status is a string, so sorting on it is alphabetical ('paid' < 'pending'). Rank pending explicitly:

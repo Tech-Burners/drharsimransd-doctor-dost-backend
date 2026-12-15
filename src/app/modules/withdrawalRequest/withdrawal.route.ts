@@ -83,7 +83,7 @@ registerRoute({
   method: 'get',
   path: '/admin/withdrawals',
   tags: ['admin'],
-  summary: 'Admin only. The withdrawal queue, pending first, oldest first. Includes the full payout destination',
+  summary: 'Admin only. The withdrawal queue, pending first, oldest first. Includes the full payout destination. Filters: status, doctorId, from / to on requestedAt (ISO dates, inclusive)',
   security: bearer,
   request: { query: withdrawalBodies.adminListQuery },
   responses: { 200: { description: 'Withdrawal requests with pagination in meta' }, 403: { description: 'Not an admin' } },

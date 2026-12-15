@@ -31,7 +31,21 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
-**Retainer answers (decisions 42, 43): DONE (committed).**
+**Admin lists: DONE (committed).**
+- New module `adminList` (read-only, mounted at /admin): `GET /admin/doctors` (approvalStatus,
+  payoutMode, specialty, isOnline, phoneVerified, userStatus, q), `/admin/patients` (status, q;
+  walletBalancePaise from the cache, display only), `/admin/calls` (status, endReason,
+  prescriptionStatus, patientId, doctorId, isUrgent, isFreeShortCall, payoutMode snapshot),
+  `/admin/transactions` (WalletLedger: type, direction, userId, referenceId; meta.totals credit /
+  debit over the whole filtered set), `/admin/payment-orders` (status, userId, Razorpay ids).
+  All: page, limit <= 100, from/to on createdAt, sort newest|oldest; strict queries (400 on
+  unknown keys); `q` is regex-escaped. One aggregate with `$facet` per list; explicit
+  projections (no password, bank account, PAN, Agora fields, recording path).
+- `GET /admin/withdrawals` gains `doctorId` and `from` / `to` on requestedAt.
+- All registered in OpenAPI (checked in the test). Tests: adminList.int.test.ts (10).
+  Full suite 678 passed, 19 skipped.
+
+**Retainer answers (decisions 42, 43): DONE (committed in 46daa49).**
 - Counters accumulate; `retainerCountersResetOnModeSwitch` removed (PUT /admin/settings now
   rejects it) and replaced by `retainerInactivityAlertDays` (default 7).
 - `Doctor.retainerUsage` gains `settlementPeriodStartedAt` (current period; set on the first

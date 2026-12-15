@@ -3,6 +3,7 @@ import httpStatus from 'http-status';
 import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { withdrawalService } from './withdrawal.service';
+import { withdrawalBodies } from './withdrawal.validation';
 
 const actorOf = (req: Request) => ({ userId: req.user.userId as string, role: req.user.role as string });
 
@@ -30,11 +31,7 @@ const request = catchAsync(async (req: Request, res: Response) => {
 });
 
 const list = catchAsync(async (req: Request, res: Response) => {
-  const { rows, meta } = await withdrawalService.list({
-    status: req.query.status as string | undefined,
-    page: Number(req.query.page) || 1,
-    limit: Number(req.query.limit) || 20,
-  });
+  const { rows, meta } = await withdrawalService.list(withdrawalBodies.adminListQuery.parse(req.query));
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Withdrawals fetched successfully', data: rows, meta });
 });
 
