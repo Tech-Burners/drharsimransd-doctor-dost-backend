@@ -1,5 +1,5 @@
 // Nightly reconciliation registration — WORKER process only (src/worker.ts).
-// Task 9.11 will extend this same job; do not add a second scheduler.
+// Task 9.11 extends this same job with alerting; do not add a second scheduler.
 import { Worker } from 'bullmq';
 import { createQueue, createWorker } from '../../../shared/queue';
 import { logger } from '../../../shared/logger';
@@ -10,6 +10,7 @@ import {
   RECONCILIATION_TZ,
 } from './reconciliation.constants';
 import { reconciliationService } from './reconciliation.service';
+import { alertService } from './alert.service';
 
 export const startReconciliationWorkers = async (): Promise<Worker[]> => {
   const queue = createQueue(RECONCILIATION_QUEUE);
@@ -24,6 +25,9 @@ export const startReconciliationWorkers = async (): Promise<Worker[]> => {
     async () => {
       const stats = await reconciliationService.runNightlyReconciliation();
       logger.info(stats, 'nightly reconciliation completed');
+      // Task 9.11: email + in-app digest of the unalerted critical / warning findings. Never throws.
+      const alerts = await alertService.runAlerts();
+      logger.info(alerts, 'alert run completed');
     },
     1,
   );

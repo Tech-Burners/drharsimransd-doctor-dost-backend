@@ -761,7 +761,7 @@ Register every route with the OpenAPI registry.
 
 ### Phase 9 additions after the 2026-12-15 client decisions
 
-Order of work: decisions (done) → retainer gaps (done) → retainer answers (done) → admin lists (done) → 9.11 alerting →
+Order of work: decisions (done) → retainer gaps (done) → retainer answers (done) → admin lists (done) → 9.11 alerting (done) →
 9.12 Razorpay settlement → recordings → DPDP erasure → Phase 10. Register every new route in
 OpenAPI; tests for all money logic.
 
@@ -793,8 +793,13 @@ Admin lists                                                      [DONE 2026-12-1
   newest|oldest, per-list filters, q search on name/email/phone; explicit projections
 - GET /admin/withdrawals gains doctorId and from/to (requestedAt)
 
-Alerting (9.11) additions
+Alerting (9.11)                                                  [DONE 2026-12-15]
 - Recipient from env ALERT_EMAIL_TO (client: the admin address in decision 38)
+- Runs at the end of the nightly reconciliation job; one digest per run; alertedAt / notifiedAt
+  stamps; failure = retry next run; AlertDigest history; ALERT_EMAIL_MODE=smtp|log
+- findingService.raiseCondition / clearCondition: one open finding per condition (9.12 uses
+  razorpay_api_unavailable for "Razorpay down: ONE warning")
+- GET /admin/findings, /admin/findings/:id, /admin/alert-digests
 
 Razorpay settlement (9.12): follow decision 39 exactly
 - IST day window via src/shared/time.ts; payment success time

@@ -177,7 +177,7 @@ Treat these as fixed. Do not re-litigate them in code.
 | 35 | **Refund notices are in-app only for the MVP.** No FCM, no email |
 | 36 | **Retention**: call recordings 3 years, prescriptions 3 years, payment records 7 years. The privacy policy is still pending from the client: DPDP erasure may be built, final sign-off later |
 | 37 | **Agora recording is one combined (composite) recording** per call |
-| 38 | **Reconciliation alert emails (9.11)** go to the client's admin address, configured in env (`ALERT_EMAIL_TO`), never hardcoded |
+| 38 | **Reconciliation alert emails (9.11)** go to the client's admin address, configured in env (`ALERT_EMAIL_TO`), never hardcoded. **Implemented:** one digest email per run of the unresolved critical / warning findings (severity, type, Payment ID, amounts, finding id + dashboard link), each finding stamped `alertedAt` so it is never emailed twice; a failed send leaves them unalerted for the next run and never crashes the job; one in-app admin notice per run (`notifiedAt`, separate from email); history in `AlertDigest`. A condition (Razorpay API down) keeps ONE open finding until it clears, so it warns once. `ALERT_EMAIL_MODE=log` (default outside production) logs instead of sending |
 | 39 | **Razorpay settlement reconciliation (9.12)**: IST midnight-to-midnight day, by payment success time; check the previous day plus earlier pending orders that completed later; match on Razorpay Payment ID and compare ID + amount + status; mainly successful payments, pending/failed flagged only if unresolved past a threshold. Three CRITICAL mismatch types: (a) success at Razorpay, missing in our DB; (b) success in our DB, not at Razorpay; (c) ID matches but amount or status differ. Never auto-credit or auto-refund, notify the admin only. A new notification each run, history kept. Razorpay API down: ONE warning, no repeats. Built against mocks/fixtures until Razorpay access is given |
 | 40 | **Withdrawals**: approve/reject updates every related record atomically (the seventh transaction). Only the eligible settled amount (released, unclaimed, net of recoveries) is withdrawable; a rejected amount becomes available again. The "Ended Early" prescription label is acceptable |
 | 41 | **Retainer doctors**: an admin sets each doctor to `retainer` or `commission` (at onboarding or later; every change audited in `SettingChangeLog`). Retainer: no earning row, withdrawal blocked, paid outside the app. Call minutes (talk time) and online hours (heartbeat-based sessions, closed by the worker sweep when presence expires) are tracked per retainer doctor; crossing `PlatformSetting.retainerCallMinutesThreshold` (500) **or** `retainerOnlineHoursThreshold` (720) notifies the admins once per settlement period (`retainerUsage.thresholdNotifiedAt`). The mode is snapshotted on each call at start. After a switch to commission, normal billing with the commission snapshot |
@@ -237,7 +237,7 @@ Closed on 2026-12-15 except research consent; kept here as a record of what was 
 - Errors: one `AppError` class, one global error handler, one response envelope.
 - Soft delete: the shared `softDeletePlugin`, never per-model hooks. Financial, audit and
   allowance collections have **no** soft delete: `Call`, `WalletLedger`, `DoctorEarning`,
-  `PaymentOrder`, `RecordingAccessLog`, `ShortCallAllowance`, `DoctorLedgerAdjustment` (also append-only), `OutboxEvent`, `DoctorOnlineSession`, `RetainerPeriod` (also append-only).
+  `PaymentOrder`, `RecordingAccessLog`, `ShortCallAllowance`, `DoctorLedgerAdjustment` (also append-only), `OutboxEvent`, `DoctorOnlineSession`, `RetainerPeriod` (also append-only), `ReconciliationFinding`, `AlertDigest`.
 - Timezone: all rate-window logic evaluates in `Asia/Kolkata` on the server. Store UTC.
   Every window comparison goes through `src/shared/time.ts`, which wraps `date-fns-tz`.
   No raw `Date` arithmetic on hours anywhere — that is how an off-by-an-hour billing bug
@@ -270,7 +270,7 @@ process runs once per instance, which means twice as soon as there are two.
 | Overdue-prescription sweep | Every 15 min — catches jobs Redis lost |
 | Overdue-call sweep | Every 30 s. Two conditions: a call past `maxAffordableSeconds` (cut-off timer lost to an API restart), and a call past a hard ceiling whose duration cannot be derived because no Agora end event arrived |
 | Presence sweep | Every 60 s. Clears `Doctor.isOnline` for any doctor whose Redis presence key has expired, and closes their open `DoctorOnlineSession` at its `lastSeenAt` |
-| Nightly reconciliation | Paid orders with no ledger entry; ledger vs call amounts; cache vs ledger |
+| Nightly reconciliation | Paid orders with no ledger entry; ledger vs call amounts; cache vs ledger; then the alert run (9.11): one digest email + one in-app notice per admin for the new critical / warning findings |
 | Dead token cleanup | Daily |
 
 Delayed jobs use the call id as the BullMQ job id so enqueuing twice is a no-op. Every handler

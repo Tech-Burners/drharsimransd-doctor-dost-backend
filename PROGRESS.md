@@ -31,6 +31,29 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
+**Task 9.11 — Alerting: DONE (committed).**
+- `shared/alertMailer.ts`: `AlertMailer` that THROWS on failure (the legacy mailSender swallows
+  errors). `smtp` (nodemailer, SMTP_* or legacy NODEMAILER_HOST_* env) or `log` (default outside
+  production). `setAlertMailer` for tests. Recipients: `ALERT_EMAIL_TO` (comma-separated; the
+  older `ALERT_EMAIL` still read). Optional `ADMIN_DASHBOARD_URL`, `ALERT_EMAIL_FROM`,
+  `ALERT_MAX_FINDINGS_PER_DIGEST` (200).
+- `alertService.runAlerts` (reconciliation/alert.service.ts), called by the nightly worker after
+  the checks: unresolved critical / warning findings with alertedAt null -> one digest email
+  (critical first; Payment ID, every *Paise amount in rupees, entity, finding id + link). Success
+  stamps alertedAt + alertDigestId; failure increments alertAttempts and sets lastAlertError,
+  findings stay unalerted. In-app: one outbox `alert.digest_admin_notice` per active admin,
+  findings stamped notifiedAt (independent of the email). Never throws.
+- Finding model: alertDigestId, alertAttempts, lastAlertError, notifiedAt, conditionKey /
+  conditionOpen (unique partial index) / lastSeenAt / occurrences. New `AlertDigest` history.
+- `findingService.raiseCondition / clearCondition` for "Razorpay down: one warning until it
+  recovers" (`FINDING_CONDITION.RAZORPAY_API_UNAVAILABLE`, used by 9.12).
+- Routes: `GET /admin/findings` (severity, checkName, resolved, alerted, from/to),
+  `/admin/findings/:id`, `/admin/alert-digests`; OpenAPI.
+- Tests: alert.int.test.ts (12). Full suite 690 passed, 19 skipped.
+- `.env.example` not updated (reading .env files is blocked for the assistant): add
+  ALERT_EMAIL_TO, ALERT_EMAIL_MODE, ALERT_EMAIL_FROM, SMTP_HOST/PORT/SECURE/USER/PASS,
+  ADMIN_DASHBOARD_URL by hand.
+
 **Admin lists: DONE (committed).**
 - New module `adminList` (read-only, mounted at /admin): `GET /admin/doctors` (approvalStatus,
   payoutMode, specialty, isOnline, phoneVerified, userStatus, q), `/admin/patients` (status, q;

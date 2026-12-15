@@ -15,6 +15,7 @@ export const OUTBOX_EVENT_TYPE = {
   VERIFICATION_DECIDED_DOCTOR_NOTICE: 'verification.decided_doctor_notice',
   RETAINER_THRESHOLD_ADMIN_NOTICE: 'retainer.threshold_admin_notice',
   RETAINER_INACTIVITY_ADMIN_NOTICE: 'retainer.inactivity_admin_notice',
+  ALERT_DIGEST_ADMIN_NOTICE: 'alert.digest_admin_notice',
 } as const;
 
 export const OUTBOX_STATUS = {

@@ -121,6 +121,23 @@ export const outboxHandlers: OutboxHandlers = {
     });
   },
 
+  [OUTBOX_EVENT_TYPE.ALERT_DIGEST_ADMIN_NOTICE]: async (event) => {
+    const p = event.payload as {
+      userId: string; digestId: string; counts: { critical: number; warning: number }; emailStatus: string;
+      findings: Array<{ findingId: string; severity: string; type: string; paymentId: string | null }>; more: number;
+    };
+    const types = [...new Set(p.findings.map((f) => f.type))].slice(0, 5).join(', ');
+    const emailNote = p.emailStatus === 'failed' ? ' The alert email failed and will be retried.' : '';
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.SYSTEM,
+      title: p.counts.critical > 0 ? 'Critical reconciliation findings' : 'Reconciliation warnings',
+      body: `${p.counts.critical} critical, ${p.counts.warning} warning: ${types}.${emailNote}`,
+      data: { kind: 'alert_digest', ...p },
+      outboxEventId: String(event._id),
+    });
+  },
+
   [OUTBOX_EVENT_TYPE.REFUND_PATIENT_NOTICE]: async (event) => {
     const p = event.payload as {
       userId: string; callId: string; amountPaise: number; status: string; reference: string; refundEntryId: string;

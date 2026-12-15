@@ -40,6 +40,27 @@ const sms = {
   templateId: process.env.SMS_TEMPLATE_ID,
 };
 
+// Reconciliation / system alert emails (Task 9.11, decision 38). Every value from env; the
+// recipient is the client's admin address, never hardcoded. Provider keys in env only.
+//   ALERT_EMAIL_MODE  smtp = send; log = write the digest to the log instead (dev / test).
+//                     Default: smtp in production, log everywhere else.
+const alerts = {
+  // Comma-separated. ALERT_EMAIL is the older name, still honoured.
+  emailTo: process.env.ALERT_EMAIL_TO || process.env.ALERT_EMAIL || '',
+  emailFrom: process.env.ALERT_EMAIL_FROM || process.env.NODEMAILER_HOST_EMAIL || '',
+  mode: (process.env.ALERT_EMAIL_MODE || (process.env.NODE_ENV === 'production' ? 'smtp' : 'log')) as string,
+  smtp: {
+    host: process.env.SMTP_HOST || 'smtpout.secureserver.net',
+    port: Number(process.env.SMTP_PORT || 465),
+    secure: (process.env.SMTP_SECURE ?? 'true') === 'true',
+    user: process.env.SMTP_USER || process.env.NODEMAILER_HOST_EMAIL || '',
+    pass: process.env.SMTP_PASS || process.env.NODEMAILER_HOST_PASS || '',
+  },
+  // Base URL of the admin dashboard; each finding links to <url>/findings/<id>. Optional.
+  dashboardUrl: process.env.ADMIN_DASHBOARD_URL || '',
+  maxFindingsPerDigest: Math.max(1, Number(process.env.ALERT_MAX_FINDINGS_PER_DIGEST || 200)),
+};
+
 export default {
   // Server
   NODE_ENV: process.env.NODE_ENV,
@@ -103,6 +124,7 @@ export default {
   contact_email: process.env.CONTACT_EMAIL,
   logo_url: process.env.LOGO_URL,
   alert_email: process.env.ALERT_EMAIL,
+  alerts,
 
   // Monitoring / logging
   sentry_dsn: process.env.SENTRY_DSN,
