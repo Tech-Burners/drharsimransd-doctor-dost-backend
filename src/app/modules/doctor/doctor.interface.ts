@@ -11,6 +11,13 @@ export type TDoctorPayoutMode = 'commission' | 'retainer';
 
 export type TPreferredPayout = 'bank' | 'upi';
 
+export interface TDoctorRetainerUsage {
+  periodStartedAt: Date | null;
+  callSeconds: number;
+  carriedOnlineSeconds: number;
+  thresholdNotifiedAt: Date | null;
+}
+
 export type TDoctorSpecialty =
   | 'general_physician'
   | 'pediatrician'
@@ -52,6 +59,7 @@ export interface TDoctor {
   // null => fall back to PlatformSetting.commissionPct
   commissionPercent: number | null;
   payoutMode: TDoctorPayoutMode;
+  retainerUsage: TDoctorRetainerUsage;
 
   bankAccountName: string | null;
   bankAccountNumber: string | null;

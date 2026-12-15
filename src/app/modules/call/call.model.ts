@@ -116,6 +116,15 @@ const callSchema = new Schema<TCall>(
       default: false,
     },
 
+    // Doctor.payoutMode at call start. Finalize decides "earning row or not" from this, so an
+    // admin switching the mode mid-call never changes how that call pays. null on calls created
+    // before the field existed (finalize then falls back to the doctor's current mode).
+    payoutModeSnapshot: {
+      type: String,
+      enum: ['commission', 'retainer', null],
+      default: null,
+    },
+
     // Billing (integer paise)
     commissionPercentSnapshot: {
       type: Number,

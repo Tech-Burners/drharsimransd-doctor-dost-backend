@@ -57,6 +57,7 @@ export interface TCall {
   // All monetary amounts are integer paise
   // Commission % applied to this call, frozen when the call starts
   commissionPercentSnapshot: number;
+  payoutModeSnapshot: 'commission' | 'retainer' | null;
   grossPaise: number;
   commissionPaise: number;
   netPaise: number;

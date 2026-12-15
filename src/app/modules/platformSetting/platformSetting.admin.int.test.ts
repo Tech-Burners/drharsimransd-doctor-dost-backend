@@ -79,6 +79,9 @@ describe('Phase 9: admin PlatformSetting HTTP', () => {
       minWalletPaise: 10000,
       roundingMode: 'up',
       recoveryPeriodDays: 90,
+      retainerCallMinutesThreshold: 500,
+      retainerOnlineHoursThreshold: 720,
+      retainerCountersResetOnModeSwitch: false,
       urgentCallDayRatePaise: 3500,
       urgentCallNightRatePaise: 5000,
       recordingRetentionYears: 3,
@@ -163,20 +166,36 @@ describe('Phase 9: admin PlatformSetting HTTP', () => {
     );
   });
 
-  it('admin can update recoveryPeriodDays, audited', async () => {
+  it('admin can update recoveryPeriodDays and the retainer settings, each audited', async () => {
     const admin = await adminAuth();
     await makeSettings();
-    const res = await put(admin.auth, { recoveryPeriodDays: 120 });
+    const res = await put(admin.auth, {
+      recoveryPeriodDays: 120,
+      retainerCallMinutesThreshold: 600,
+      retainerOnlineHoursThreshold: 800,
+      retainerCountersResetOnModeSwitch: true,
+    });
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ recoveryPeriodDays: 120 });
+    expect(res.body.data).toMatchObject({
+      recoveryPeriodDays: 120,
+      retainerCallMinutesThreshold: 600,
+      retainerOnlineHoursThreshold: 800,
+      retainerCountersResetOnModeSwitch: true,
+    });
     const logs = await SettingChangeLog.find({ entityType: SETTING_CHANGE_ENTITY_TYPE.PLATFORM_SETTING }).lean();
     const byField = new Map(logs.map((l) => [l.field, l]));
     expect(byField.get('recoveryPeriodDays')).toMatchObject({ oldValue: 90, newValue: 120 });
+    expect(byField.get('retainerCallMinutesThreshold')).toMatchObject({ oldValue: 500, newValue: 600 });
+    expect(byField.get('retainerOnlineHoursThreshold')).toMatchObject({ oldValue: 720, newValue: 800 });
+    expect(byField.get('retainerCountersResetOnModeSwitch')).toMatchObject({ oldValue: false, newValue: true });
 
     for (const body of [
       { recoveryPeriodDays: 0 },
       { recoveryPeriodDays: 1.5 },
       { recoveryPeriodDays: null },
+      { retainerCallMinutesThreshold: 0 },
+      { retainerOnlineHoursThreshold: -1 },
+      { retainerCountersResetOnModeSwitch: 'yes' },
     ]) {
       expect((await put(admin.auth, body)).status).toBe(400);
     }

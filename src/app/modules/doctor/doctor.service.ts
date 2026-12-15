@@ -13,6 +13,7 @@ import { presenceService } from '../presence/presence.service';
 import { SettingChangeLog } from '../settingChangeLog/settingChangeLog.model';
 import { SETTING_CHANGE_ENTITY_TYPE } from '../settingChangeLog/settingChangeLog.constants';
 import { WITHDRAWAL_DESTINATION_TYPE } from '../withdrawalRequest/withdrawalRequest.constants';
+import { retainerService } from './retainer.service';
 
 type Actor = { userId: string; role: string };
 
@@ -310,8 +311,9 @@ const getPublicById = async (doctorId: string) => {
 };
 
 /**
- * Admin: set Doctor.payoutMode (commission | retainer). Affects future call finalize /
- * withdrawal eligibility only — does not rewrite existing earnings or withdrawal requests.
+ * Admin: set Doctor.payoutMode (commission | retainer), at onboarding or later. Affects calls
+ * STARTED after the change (each call snapshots the mode) and withdrawal eligibility — never
+ * rewrites existing earnings or withdrawal requests. Opens/closes the retainer period.
  * SettingChangeLog only when the value actually changes. Doctor + audit in one session.
  */
 const updatePayoutMode = async (
@@ -335,8 +337,11 @@ const updatePayoutMode = async (
 
     const oldValue = doctor.payoutMode as TDoctorPayoutMode;
     if (oldValue !== payoutMode) {
+      const before = doctor.toObject();
       doctor.payoutMode = payoutMode;
       await doctor.save({ session });
+      // Retainer period bookkeeping (start / close the period, optional counter reset).
+      await retainerService.onModeChange(session, before, oldValue, payoutMode, actor.userId, new Date());
       await SettingChangeLog.create(
         [
           {

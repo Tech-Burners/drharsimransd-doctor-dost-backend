@@ -39,7 +39,7 @@ const wholeRupeePaise = z
 /**
  * Admin-writable PlatformSetting fields.
  * Client (2026-11-16): commission, min wallet, day/night windows, and urgent rates are editable.
- * Client (2026-12-15): recoveryPeriodDays (90 by default) is editable.
+ * Client (2026-12-15): recoveryPeriodDays (90 by default) and the retainer thresholds are editable.
  * Still blocked: roundingMode (decision 6 fixes round-up), recordingRetentionYears (retention
  * policy is fixed at 3 years by the client; not an admin knob).
  */
@@ -57,6 +57,9 @@ const updateBody = z
     minTopupPaise: wholeRupeePaise.optional(),
     maxTopupPaise: wholeRupeePaise.optional(),
     recoveryPeriodDays: positiveInt.optional(),
+    retainerCallMinutesThreshold: positiveInt.optional(),
+    retainerOnlineHoursThreshold: positiveInt.optional(),
+    retainerCountersResetOnModeSwitch: z.boolean().optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, {
@@ -99,6 +102,9 @@ export const PLATFORM_SETTING_WRITABLE_FIELDS = [
   'minTopupPaise',
   'maxTopupPaise',
   'recoveryPeriodDays',
+  'retainerCallMinutesThreshold',
+  'retainerOnlineHoursThreshold',
+  'retainerCountersResetOnModeSwitch',
 ] as const;
 
 export type PlatformSettingWritableField = (typeof PLATFORM_SETTING_WRITABLE_FIELDS)[number];

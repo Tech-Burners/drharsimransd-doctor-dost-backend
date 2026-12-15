@@ -14,12 +14,29 @@ import { withStore } from '../../../shared/rateLimit';
 import { logger } from '../../../shared/logger';
 import { Doctor } from '../doctor/doctor.model';
 import { User } from '../user/user.model';
+import { onlineSessionService, OnlineSessionSweepStats } from './onlineSession.service';
+import { ONLINE_SESSION_END_REASON } from './onlineSession.model';
 
 export const presenceKey = (doctorId: string) => `presence:doctor:${doctorId}`;
 
 /** Set or renew the key. One Redis write; no Mongo write. */
 const heartbeat = (doctorId: string): Promise<unknown> =>
   withStore((s) => s.set(presenceKey(doctorId), '1', 'EX', config.presence_ttl_seconds));
+
+/**
+ * Socket heartbeat. Renews the key; if the key had ALREADY expired (a network gap longer than
+ * the TTL, after which the sweep closed the session and cleared the cache) this is a return to
+ * online, so the session is reopened and the cache set. That is a state change, not a
+ * per-heartbeat write: a live key costs one TTL read and one SET, no Mongo.
+ */
+const renew = async (doctorId: string): Promise<{ revived: boolean }> => {
+  const ttl = await withStore((s) => s.ttl(presenceKey(doctorId)));
+  await heartbeat(doctorId);
+  if (ttl > 0) return { revived: false };
+  await onlineSessionService.open(doctorId);
+  await cacheIsOnline(doctorId, true);
+  return { revived: true };
+};
 
 const clear = (doctorId: string): Promise<unknown> => withStore((s) => s.del(presenceKey(doctorId)));
 
@@ -52,6 +69,7 @@ const goOnline = async (userId: string): Promise<string | null> => {
   if (!who) return null;
   await heartbeat(who.doctorId);
   await cacheIsOnline(who.doctorId, true);
+  await onlineSessionService.open(who.doctorId);
   return who.doctorId;
 };
 
@@ -59,12 +77,14 @@ const goOnline = async (userId: string): Promise<string | null> => {
 const goOffline = async (doctorId: string): Promise<void> => {
   await clear(doctorId);
   await cacheIsOnline(doctorId, false);
+  await onlineSessionService.close(doctorId, new Date(), ONLINE_SESSION_END_REASON.OFFLINE);
 };
 
 export interface PresenceSweepStats {
   checked: number;
   cleared: number;
   errors: number;
+  sessions?: OnlineSessionSweepStats;
 }
 
 /**
@@ -94,11 +114,16 @@ export const runPresenceSweep = async (): Promise<PresenceSweepStats> => {
     }
   }
 
+  // Online sessions (retainer online hours): extend the live ones, close the ones whose key
+  // expired. This is what stops a crashed app from leaving a session open forever.
+  stats.sessions = await onlineSessionService.sweep(isOnline);
+
   return stats;
 };
 
 export const presenceService = {
   heartbeat,
+  renew,
   isOnline,
   goOnline,
   goOffline,

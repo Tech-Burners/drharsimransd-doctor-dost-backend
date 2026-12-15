@@ -21,7 +21,9 @@ export const startPresenceWorkers = async (): Promise<Worker[]> => {
     PRESENCE_SWEEP_QUEUE,
     async () => {
       const stats = await runPresenceSweep();
-      if (stats.cleared || stats.errors) logger.info(stats, 'presence sweep');
+      if (stats.cleared || stats.errors || stats.sessions?.closed || stats.sessions?.errors) {
+        logger.info(stats, 'presence sweep');
+      }
     },
     1,
   );

@@ -23,6 +23,22 @@ adminDoctorRoutes.put(
   doctorController.updatePayoutMode,
 );
 
+adminDoctorRoutes.get(
+  '/usage',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.usageListSchema),
+  doctorController.listRetainerUsage,
+);
+
+adminDoctorRoutes.get(
+  '/:id/usage',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.idSchema),
+  doctorController.getRetainerUsage,
+);
+
 adminDoctorRoutes.put(
   '/:id/reviews-visibility',
   authenticate,
@@ -194,5 +210,39 @@ registerRoute({
     401: { description: 'Not authenticated' },
     403: { description: 'Not an admin' },
     404: { description: 'Doctor missing or soft-deleted' },
+  },
+});
+
+const usageDescription =
+  'Per doctor: payoutMode, periodStartedAt, callSeconds/callMinutes (talk time of retainer calls), onlineSeconds/onlineHours (heartbeat-based online sessions), thresholds (PlatformSetting), crossed flags and thresholdNotifiedAt';
+
+registerRoute({
+  method: 'get',
+  path: '/admin/doctors/usage',
+  tags: ['admin'],
+  summary: `Admin only. Retainer usage list, retainer doctors by default (payoutMode=retainer|commission|all). ${usageDescription}`,
+  security: bearer,
+  request: { query: doctorBodies.usageListQuery },
+  responses: {
+    200: { description: 'Usage rows with pagination in meta' },
+    400: { description: 'Invalid query' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+  },
+});
+
+registerRoute({
+  method: 'get',
+  path: '/admin/doctors/{id}/usage',
+  tags: ['admin'],
+  summary: `Admin only. One doctor's retainer usage (any mode; a commission doctor shows the totals carried from earlier retainer periods). ${usageDescription}`,
+  security: bearer,
+  request: { params: doctorBodies.idParams },
+  responses: {
+    200: { description: 'Usage' },
+    400: { description: 'Invalid id' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+    404: { description: 'Doctor not found' },
   },
 });

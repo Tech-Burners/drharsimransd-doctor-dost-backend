@@ -33,6 +33,9 @@ export type PlatformSettingView = {
   minTopupPaise: number;
   maxTopupPaise: number;
   recoveryPeriodDays: number | null;
+  retainerCallMinutesThreshold: number;
+  retainerOnlineHoursThreshold: number;
+  retainerCountersResetOnModeSwitch: boolean;
   createdAt: Date | null;
   updatedAt: Date | null;
 };
@@ -53,6 +56,9 @@ const toView = (row: TPlatformSetting & { _id: Types.ObjectId }): PlatformSettin
   minTopupPaise: row.minTopupPaise,
   maxTopupPaise: row.maxTopupPaise,
   recoveryPeriodDays: row.recoveryPeriodDays ?? null,
+  retainerCallMinutesThreshold: row.retainerCallMinutesThreshold,
+  retainerOnlineHoursThreshold: row.retainerOnlineHoursThreshold,
+  retainerCountersResetOnModeSwitch: row.retainerCountersResetOnModeSwitch,
   createdAt: row.createdAt ?? null,
   updatedAt: row.updatedAt ?? null,
 });

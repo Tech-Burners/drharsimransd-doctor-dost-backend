@@ -85,6 +85,26 @@ export const outboxHandlers: OutboxHandlers = {
     });
   },
 
+  [OUTBOX_EVENT_TYPE.RETAINER_THRESHOLD_ADMIN_NOTICE]: async (event) => {
+    const p = event.payload as {
+      userId: string; doctorId: string; doctorName: string; callMinutes: number; onlineHours: number;
+      thresholds: { callMinutes: number; onlineHours: number };
+      crossed: { callMinutes: boolean; onlineHours: boolean };
+    };
+    const reached = [
+      p.crossed.callMinutes ? `${p.callMinutes} call minutes (threshold ${p.thresholds.callMinutes})` : null,
+      p.crossed.onlineHours ? `${p.onlineHours} online hours (threshold ${p.thresholds.onlineHours})` : null,
+    ].filter(Boolean).join(' and ');
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.SYSTEM,
+      title: 'Retainer doctor reached a threshold',
+      body: `${p.doctorName || 'A retainer doctor'} has reached ${reached}. Consider switching them to commission.`,
+      data: { kind: 'retainer_threshold', ...p },
+      outboxEventId: String(event._id),
+    });
+  },
+
   [OUTBOX_EVENT_TYPE.REFUND_PATIENT_NOTICE]: async (event) => {
     const p = event.payload as {
       userId: string; callId: string; amountPaise: number; status: string; reference: string; refundEntryId: string;

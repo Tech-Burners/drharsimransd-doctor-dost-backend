@@ -25,3 +25,13 @@ export const URGENT_CALL_NIGHT_RATE_DEFAULT_PAISE = 50 * PAISE_PER_RUPEE;
 // Client decision (2026-12-15): 90 days. Admin-editable in PlatformSetting;
 // set it to null to disable write-offs altogether.
 export const RECOVERY_PERIOD_DEFAULT_DAYS = 90;
+
+// Retainer doctors (client meeting 2026-12-15). When a retainer doctor crosses EITHER
+// threshold the admin is notified once, to consider switching them to commission.
+// Admin-editable in PlatformSetting; these are the defaults.
+export const RETAINER_CALL_MINUTES_THRESHOLD_DEFAULT = 500;
+export const RETAINER_ONLINE_HOURS_THRESHOLD_DEFAULT = 720;
+// OPEN (client): do the counters restart when a doctor goes back to retainer? Configurable.
+// Default false = cumulative across retainer periods (nothing is discarded; switch to true to
+// restart from zero on each new retainer period).
+export const RETAINER_COUNTERS_RESET_DEFAULT = false;

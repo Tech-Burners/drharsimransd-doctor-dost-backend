@@ -110,6 +110,35 @@ const doctorSchema = new Schema<TDoctor>(
       default: DOCTOR_PAYOUT_MODE.COMMISSION,
     },
 
+    // Retainer usage (client meeting 2026-12-15). See doctor/retainer.service.ts.
+    retainerUsage: {
+      type: new Schema(
+        {
+          // Start of the current retainer period; null while on commission.
+          periodStartedAt: { type: Date, default: null },
+          // Talk time of finalized retainer calls, incremented in the call-end transaction.
+          callSeconds: {
+            type: Number,
+            default: 0,
+            min: 0,
+            validate: { validator: Number.isSafeInteger, message: 'callSeconds must be a whole number' },
+          },
+          // Online time of earlier retainer periods, folded in when the doctor leaves retainer.
+          carriedOnlineSeconds: {
+            type: Number,
+            default: 0,
+            min: 0,
+            validate: { validator: Number.isSafeInteger, message: 'carriedOnlineSeconds must be a whole number' },
+          },
+          // Admin notified that a threshold was crossed. Set once; never notified again
+          // while set (cleared only by a counter reset on a new retainer period).
+          thresholdNotifiedAt: { type: Date, default: null },
+        },
+        { _id: false, strict: true },
+      ),
+      default: () => ({}),
+    },
+
     bankAccountName: {
       type: String,
       trim: true,

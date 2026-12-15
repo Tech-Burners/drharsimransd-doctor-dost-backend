@@ -14,6 +14,9 @@ import {
   TOPUP_DEFAULT_MIN_PAISE,
   URGENT_CALL_DAY_RATE_DEFAULT_PAISE,
   URGENT_CALL_NIGHT_RATE_DEFAULT_PAISE,
+  RETAINER_CALL_MINUTES_THRESHOLD_DEFAULT,
+  RETAINER_ONLINE_HOURS_THRESHOLD_DEFAULT,
+  RETAINER_COUNTERS_RESET_DEFAULT,
 } from './platformSetting.constants';
 
 const platformSettingSchema = new Schema<TPlatformSetting>(
@@ -147,6 +150,29 @@ const platformSettingSchema = new Schema<TPlatformSetting>(
         validator: (v: number | null) => v === null || Number.isInteger(v),
         message: 'Recovery period must be a whole number of days',
       },
+    },
+
+    // Retainer doctors (client meeting 2026-12-15): notify the admin once when a retainer
+    // doctor reaches either threshold.
+    retainerCallMinutesThreshold: {
+      type: Number,
+      required: true,
+      min: 1,
+      default: RETAINER_CALL_MINUTES_THRESHOLD_DEFAULT,
+      validate: { validator: Number.isSafeInteger, message: 'Must be a whole number of minutes' },
+    },
+    retainerOnlineHoursThreshold: {
+      type: Number,
+      required: true,
+      min: 1,
+      default: RETAINER_ONLINE_HOURS_THRESHOLD_DEFAULT,
+      validate: { validator: Number.isSafeInteger, message: 'Must be a whole number of hours' },
+    },
+    // OPEN (client): restart the counters on each new retainer period. Default: cumulative.
+    retainerCountersResetOnModeSwitch: {
+      type: Boolean,
+      required: true,
+      default: RETAINER_COUNTERS_RESET_DEFAULT,
     },
   },
   {

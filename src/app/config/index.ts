@@ -115,6 +115,7 @@ export default {
   // Operational Tuning
   presence_ttl_seconds: Number(process.env.PRESENCE_TTL_SECONDS || 90),
   presence_sweep_seconds: Number(process.env.PRESENCE_SWEEP_SECONDS || 60),
+  retainer_threshold_check_seconds: Number(process.env.RETAINER_THRESHOLD_CHECK_SECONDS || 900),
   call_cooldown_seconds: Number(process.env.CALL_COOLDOWN_SECONDS || 45),
   call_orphan_grace_seconds: Number(
     process.env.CALL_ORPHAN_GRACE_SECONDS || 300

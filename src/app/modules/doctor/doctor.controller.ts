@@ -3,6 +3,7 @@ import httpStatus from 'http-status';
 import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { doctorService } from './doctor.service';
+import { retainerService } from './retainer.service';
 
 const actorOf = (req: Request) => ({
   userId: req.user.userId as string,
@@ -88,6 +89,20 @@ const updateReviewsVisibility = catchAsync(async (req: Request, res: Response) =
   });
 });
 
+const listRetainerUsage = catchAsync(async (req: Request, res: Response) => {
+  const { rows, meta } = await retainerService.listUsage({
+    payoutMode: (req.query.payoutMode as 'retainer' | 'commission' | 'all') ?? 'retainer',
+    page: Number(req.query.page) || 1,
+    limit: Number(req.query.limit) || 20,
+  });
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Usage retrieved successfully', data: rows, meta });
+});
+
+const getRetainerUsage = catchAsync(async (req: Request, res: Response) => {
+  const data = await retainerService.getUsage(req.params.id);
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Usage retrieved successfully', data });
+});
+
 export const doctorController = {
   updateRates,
   updateProfile,
@@ -96,4 +111,6 @@ export const doctorController = {
   getPublicById,
   updatePayoutMode,
   updateReviewsVisibility,
+  listRetainerUsage,
+  getRetainerUsage,
 };

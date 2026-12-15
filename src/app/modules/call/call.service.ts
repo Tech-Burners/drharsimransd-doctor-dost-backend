@@ -185,6 +185,7 @@ const start = async (actor: Actor, input: StartInput, opts: { now?: Date } = {})
             ratePaisePerMin,
             maxAffordableSeconds,
             commissionPercentSnapshot,
+            payoutModeSnapshot: doctor.payoutMode,
             agoraChannelName: channelName,
             agoraUidPatient: String(agoraUidPatient),
             agoraUidDoctor: String(agoraUidDoctor),
@@ -484,6 +485,14 @@ const finalizeInSession = async (callId: string, now: Date, session: ClientSessi
   );
   if (update.modifiedCount !== 1) return noop;
 
+  // Retainer: the mode SNAPSHOTTED at call start decides (fallback for calls created before the
+  // snapshot existed). Talk time counts toward the retainer threshold whether or not the call was
+  // charged, in this same transaction, so an aborted finalize never counts it.
+  const isRetainerCall = (call.payoutModeSnapshot ?? doctor?.payoutMode) === 'retainer';
+  if (isRetainerCall && durationSeconds > 0) {
+    await Doctor.updateOne({ _id: call.doctorId }, { $inc: { 'retainerUsage.callSeconds': durationSeconds } }, { session });
+  }
+
   if (paid) {
     // Ledger debit + wallet cache (walletService.append), the call fields above, and the
     // DoctorEarning below all commit together or not at all.
@@ -499,8 +508,8 @@ const finalizeInSession = async (callId: string, now: Date, session: ClientSessi
       metadata: { durationSeconds, billedMinutes: billing.billedMinutes, ratePaisePerMin: call.ratePaisePerMin },
     });
 
-    // A retainer doctor is paid another way: no earning row.
-    if (doctor && doctor.payoutMode !== 'retainer') {
+    // A retainer doctor is paid outside the app: no earning row, so nothing to withdraw.
+    if (doctor && !isRetainerCall) {
       await DoctorEarning.create(
         [
           {

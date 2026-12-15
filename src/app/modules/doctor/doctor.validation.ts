@@ -108,6 +108,15 @@ const reviewsVisibilityBody = z
   })
   .strict();
 
+// Admin only. Retainer usage list; retainer doctors by default.
+const usageListQuery = z
+  .object({
+    payoutMode: z.enum(['retainer', 'commission', 'all']).default('retainer'),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
+
 export const doctorBodies = {
   ratesBody,
   profileBody,
@@ -116,6 +125,7 @@ export const doctorBodies = {
   idParams,
   payoutModeBody,
   reviewsVisibilityBody,
+  usageListQuery,
 };
 
 export const doctorValidation = {
@@ -126,4 +136,5 @@ export const doctorValidation = {
   idSchema: z.object({ params: idParams }),
   payoutModeSchema: z.object({ params: idParams, body: payoutModeBody }),
   reviewsVisibilitySchema: z.object({ params: idParams, body: reviewsVisibilityBody }),
+  usageListSchema: z.object({ query: usageListQuery }),
 };
