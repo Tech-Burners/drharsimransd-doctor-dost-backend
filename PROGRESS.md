@@ -31,7 +31,29 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
-**90-day rule + admin clawback (decision 32): DONE (uncommitted).**
+**Retainer answers (decisions 42, 43): DONE (committed).**
+- Counters accumulate; `retainerCountersResetOnModeSwitch` removed (PUT /admin/settings now
+  rejects it) and replaced by `retainerInactivityAlertDays` (default 7).
+- `Doctor.retainerUsage` gains `settlementPeriodStartedAt` (current period; set on the first
+  switch to retainer and on every settle) and `inactivityNotifiedAt`. `periodStartedAt` is now
+  the segment start (last switch to retainer). Current-period online time = carried + sessions
+  inside [max(segment start, period start), now).
+- `RetainerPeriod` (append-only, unique {doctorId, periodStartedAt}).
+  `POST /admin/doctors/:id/retainer-periods/settle` (Idempotency-Key): one transaction writes
+  the snapshot, zeroes the counters, starts the new period, clears thresholdNotifiedAt and
+  writes SettingChangeLog `retainerPeriod.settled`. 409 if not on retainer, if the period is
+  empty (also stops a double click) or settled concurrently. `GET .../retainer-periods`.
+- Inactivity check runs in the retainer worker tick: measured from the later of the last
+  session end and the last switch to retainer; skipped while a session is open; conditional
+  stamp + outbox notice per admin in one transaction. `onlineSessionService.open` re-arms.
+- Usage views add `lifetime` (settled periods + current), `lastOnlineAt`, `isOnlineNow`,
+  `inactivityNotifiedAt`, `thresholds.inactivityDays`.
+- `PUT /admin/doctors/:id/rates` (retainer only, 409 on commission, audited with the admin);
+  `PUT /doctor/rates` answers 403 on retainer. Rates kept on a switch to commission.
+- Tests: retainer.int.test.ts +19 (settle, history, concurrency, idempotency, inactivity, rates);
+  the two reset-setting tests replaced. Full suite 669 passed, 19 skipped.
+
+**90-day rule + admin clawback (decision 32): DONE (committed in 08e3127).**
 - `refundCallInSession`: if the call ended (endedAt, else the call id's timestamp) more than
   `recoveryPeriodDays` before the refund, a `released` / `withdrawn` earning is not reversed or
   recovered and a pending withdrawal is not reduced; the patient still gets the full charge.

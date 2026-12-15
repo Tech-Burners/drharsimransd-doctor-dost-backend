@@ -117,6 +117,31 @@ const usageListQuery = z
   })
   .strict();
 
+// Admin only. Records an off-app payment to a retainer doctor and closes the current period.
+// amountPaidPaise is a record of what was paid outside the app (integer paise); the server
+// never moves money from it. paidAt may not be in the future (5 minutes of clock skew allowed).
+const PAID_AT_SKEW_MS = 5 * 60 * 1000;
+const settlePeriodBody = z
+  .object({
+    amountPaidPaise: z
+      .number({ required_error: 'amountPaidPaise is required', invalid_type_error: 'amountPaidPaise must be a number of paise' })
+      .int({ message: 'amountPaidPaise must be a whole number of paise' })
+      .positive({ message: 'amountPaidPaise must be positive' })
+      .max(Number.MAX_SAFE_INTEGER, { message: 'amountPaidPaise is too large' }),
+    paidAt: z.coerce
+      .date({ required_error: 'paidAt is required', invalid_type_error: 'paidAt must be a date' })
+      .refine((d) => d.getTime() <= Date.now() + PAID_AT_SKEW_MS, { message: 'paidAt cannot be in the future' }),
+    note: z.union([z.string().trim().min(1).max(1000), z.null()]).optional(),
+  })
+  .strict();
+
+const pageQuery = z
+  .object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
+
 export const doctorBodies = {
   ratesBody,
   profileBody,
@@ -126,6 +151,8 @@ export const doctorBodies = {
   payoutModeBody,
   reviewsVisibilityBody,
   usageListQuery,
+  settlePeriodBody,
+  pageQuery,
 };
 
 export const doctorValidation = {
@@ -137,4 +164,7 @@ export const doctorValidation = {
   payoutModeSchema: z.object({ params: idParams, body: payoutModeBody }),
   reviewsVisibilitySchema: z.object({ params: idParams, body: reviewsVisibilityBody }),
   usageListSchema: z.object({ query: usageListQuery }),
+  adminRatesSchema: z.object({ params: idParams, body: ratesBody }),
+  settlePeriodSchema: z.object({ params: idParams, body: settlePeriodBody }),
+  periodListSchema: z.object({ params: idParams, query: pageQuery }),
 };

@@ -23,6 +23,9 @@ These are not style preferences. Breaking any of them is a defect.
    against a server-side minimum and maximum. It is still never trusted for the credit: the
    wallet is credited only from the verified Razorpay webhook, for the amount stored on the
    server's `PaymentOrder`, and only when Razorpay's captured amount equals it.
+   **Not an exception: the retainer settle amount** (decision 42). `amountPaidPaise` on
+   `POST /admin/doctors/:id/retainer-periods/settle` is the admin's record of a payment made
+   outside the app. Nothing moves in the app and nothing computes from it.
 
 2. **`WalletLedger` is authoritative. `Wallet.balancePaise` is a cache.** Every movement is a
    new ledger document. Nothing is ever updated or deleted. The cache is written in the same
@@ -102,10 +105,11 @@ MongoDB multi-document transactions need a replica set. Local dev runs
 `mongod --replSet rs0` with the set initiated. If a transaction call throws because of the
 topology, **fix the topology — never remove the session to silence it.**
 
-Seven operations run in a session, and only these seven (the sixth, refund, was approved by the
+Eight operations run in a session, and only these eight (the sixth, refund, was approved by the
 client after the Phase 5 review, decision 24; the recovery write-off is part of it, as the same
 kind of financial adjustment; the seventh, the admin withdrawal decision, was approved on
-2026-12-15, decision 40):
+2026-12-15, decision 40; the eighth, the retainer period settle, was specified as atomic on
+2026-12-15, decision 42):
 
 | Operation | Must commit together |
 |---|---|
@@ -116,8 +120,9 @@ kind of financial adjustment; the seventh, the admin withdrawal decision, was ap
 | Withdrawal request | The request, plus the claim stamped on the funding earnings rows, and any recovery it settles |
 | Withdrawal decision (admin paid / rejected) | The request status, the claim cleared from the funding earnings on rejection (that money is available again), and the doctor's `OutboxEvent` notice |
 | Refund (admin, or prescription expiry) | Ledger credit `call:<callId>:refund`, wallet cache, the call's `DoctorEarning` (forfeited, or reversed with any recovery recorded), a pending withdrawal request reduced or cancelled, the `DoctorLedgerAdjustment` rows, `prescriptionStatus` on the expiry path, and the `OutboxEvent` rows for notifications. The admin recovery write-off and the admin manual clawback (decision 32) use the same pattern |
+| Retainer period settle (admin) | The `RetainerPeriod` snapshot, the doctor's `retainerUsage` counters reset with a new period start (threshold notice re-armed), and the `SettingChangeLog` row |
 
-All seven: `writeConcern: { w: 'majority' }`, `readConcern: 'snapshot'`, wrapped in a retry on
+All eight: `writeConcern: { w: 'majority' }`, `readConcern: 'snapshot'`, wrapped in a retry on
 `TransientTransactionError`.
 
 Retry safety: the driver re-runs the whole callback on a `TransientTransactionError` (for
@@ -175,7 +180,9 @@ Treat these as fixed. Do not re-litigate them in code.
 | 38 | **Reconciliation alert emails (9.11)** go to the client's admin address, configured in env (`ALERT_EMAIL_TO`), never hardcoded |
 | 39 | **Razorpay settlement reconciliation (9.12)**: IST midnight-to-midnight day, by payment success time; check the previous day plus earlier pending orders that completed later; match on Razorpay Payment ID and compare ID + amount + status; mainly successful payments, pending/failed flagged only if unresolved past a threshold. Three CRITICAL mismatch types: (a) success at Razorpay, missing in our DB; (b) success in our DB, not at Razorpay; (c) ID matches but amount or status differ. Never auto-credit or auto-refund, notify the admin only. A new notification each run, history kept. Razorpay API down: ONE warning, no repeats. Built against mocks/fixtures until Razorpay access is given |
 | 40 | **Withdrawals**: approve/reject updates every related record atomically (the seventh transaction). Only the eligible settled amount (released, unclaimed, net of recoveries) is withdrawable; a rejected amount becomes available again. The "Ended Early" prescription label is acceptable |
-| 41 | **Retainer doctors**: an admin sets each doctor to `retainer` or `commission` (at onboarding or later; every change audited in `SettingChangeLog`). Retainer: no earning row, withdrawal blocked, paid outside the app. Call minutes (talk time) and online hours (heartbeat-based sessions, closed by the worker sweep when presence expires) are tracked per retainer doctor; crossing `PlatformSetting.retainerCallMinutesThreshold` (500) **or** `retainerOnlineHoursThreshold` (720) notifies the admins once (`retainerUsage.thresholdNotifiedAt`). The mode is snapshotted on each call at start. After a switch to commission, normal billing with the commission snapshot |
+| 41 | **Retainer doctors**: an admin sets each doctor to `retainer` or `commission` (at onboarding or later; every change audited in `SettingChangeLog`). Retainer: no earning row, withdrawal blocked, paid outside the app. Call minutes (talk time) and online hours (heartbeat-based sessions, closed by the worker sweep when presence expires) are tracked per retainer doctor; crossing `PlatformSetting.retainerCallMinutesThreshold` (500) **or** `retainerOnlineHoursThreshold` (720) notifies the admins once per settlement period (`retainerUsage.thresholdNotifiedAt`). The mode is snapshotted on each call at start. After a switch to commission, normal billing with the commission snapshot |
+| 42 | **Retainer answers (client, 2026-12-15).** (1) A retainer call charges the patient normally and the **platform keeps 100%** (no earning row). (2) **Counters keep adding up**, across mode switches; **no automatic reset**, on inactivity or otherwise. The admin closes a period by **settling** it: `POST /admin/doctors/:id/retainer-periods/settle { amountPaidPaise, paidAt, note }` records the off-app payment, snapshots the period's call and online time into an append-only `RetainerPeriod`, and starts a new period at zero (threshold notice re-armed). It is atomic (the eighth transaction), audited and needs an `Idempotency-Key`. History: `GET /admin/doctors/:id/retainer-periods`. **Inactivity alert:** a retainer doctor with no online session for `PlatformSetting.retainerInactivityAlertDays` (default 7) notifies the admins once per inactivity stretch (`retainerUsage.inactivityNotifiedAt`, re-armed when the doctor next comes online). The usage endpoints show the current period, the lifetime totals and `lastOnlineAt`. (3) Call minutes are **actual talk time, free short calls included**. (4) A refund after `recoveryPeriodDays` is absorbed by the platform; an admin can claw it back manually (decision 32) |
+| 43 | **The admin sets a retainer doctor's per-minute rates** (`PUT /admin/doctors/:id/rates`, day and night, audited with the admin as `changedBy`). While on retainer the doctor cannot (`PUT /doctor/rates` answers 403 with a message). The admin endpoint refuses a commission doctor (409: they set their own, decision 3). On a switch to commission the admin-set rates stay and the doctor may edit them (pending client confirmation; implemented as the default) |
 
 ---
 
@@ -186,9 +193,7 @@ Each needs an answer before the work that depends on it. Do not pick a value.
 | Open | Blocks |
 |---|---|
 | Which release flips `LEGACY_SIGNUP_MODE` to `gone`, and confirmation from the Flutter and dashboard teams | Legacy signup 410 |
-| Retainer: does the patient still pay for a retainer call (platform keeps 100%)? **Today: yes**, charged normally, no earning row | Retainer pricing |
-| Retainer: do the counters restart on a new retainer period? Configurable, `PlatformSetting.retainerCountersResetOnModeSwitch`, default `false` (cumulative) | Nothing (setting) |
-| Retainer: call minutes are counted as **actual talk time** (`durationSeconds`), including free short calls, not billed minutes | Nothing (reporting) |
+| Retainer: on a switch to commission, do the admin-set rates stay (the doctor may edit them afterwards)? **Implemented as the default** (decision 43); confirm | Nothing (default in place) |
 | Privacy policy / DPDP retention sign-off (decision 36) | Final sign-off of erasure, not the build |
 | Razorpay API access (decision 39) | Running 9.12 against the real API; built on fixtures meanwhile |
 
@@ -232,7 +237,7 @@ Closed on 2026-12-15 except research consent; kept here as a record of what was 
 - Errors: one `AppError` class, one global error handler, one response envelope.
 - Soft delete: the shared `softDeletePlugin`, never per-model hooks. Financial, audit and
   allowance collections have **no** soft delete: `Call`, `WalletLedger`, `DoctorEarning`,
-  `PaymentOrder`, `RecordingAccessLog`, `ShortCallAllowance`, `DoctorLedgerAdjustment` (also append-only), `OutboxEvent`, `DoctorOnlineSession`.
+  `PaymentOrder`, `RecordingAccessLog`, `ShortCallAllowance`, `DoctorLedgerAdjustment` (also append-only), `OutboxEvent`, `DoctorOnlineSession`, `RetainerPeriod` (also append-only).
 - Timezone: all rate-window logic evaluates in `Asia/Kolkata` on the server. Store UTC.
   Every window comparison goes through `src/shared/time.ts`, which wraps `date-fns-tz`.
   No raw `Date` arithmetic on hours anywhere — that is how an off-by-an-hour billing bug
@@ -242,7 +247,8 @@ Closed on 2026-12-15 except research consent; kept here as a record of what was 
   documentation.
 - Money-creating POST endpoints require an `Idempotency-Key` header and go through the
   idempotency middleware: `/wallet/orders`, `/calls`, `/doctor/withdrawals`,
-  `/calls/:id/prescription`. Mobile networks here drop requests, and the app retries.
+  `/calls/:id/prescription`, and the admin `/admin/doctors/:id/retainer-periods/settle`.
+  Mobile networks here drop requests, and the app retries.
 - `Doctor.isOnline` is a cache of Redis presence, refreshed by the presence sweep. It is a
   Mongo field so the patient doctor list can filter and sort on it. It is never the source
   of truth, and nothing writes it on every heartbeat.
@@ -258,7 +264,7 @@ process runs once per instance, which means twice as soon as there are two.
 
 | Job | Trigger |
 |---|---|
-| Retainer threshold check | Every 15 min (`RETAINER_THRESHOLD_CHECK_SECONDS`). Notifies admins once per retainer doctor through the outbox |
+| Retainer threshold + inactivity check | Every 15 min (`RETAINER_THRESHOLD_CHECK_SECONDS`). Through the outbox, notifies admins once per settlement period when a threshold is crossed, and once per inactivity stretch when a retainer doctor has been offline `retainerInactivityAlertDays` |
 | Prescription reminder | Delayed, 1h after call end, job id = call id. Not queued for free calls |
 | Prescription expiry + refund | Delayed, 2h after call end, job id = call id. Not queued for free calls |
 | Overdue-prescription sweep | Every 15 min — catches jobs Redis lost |

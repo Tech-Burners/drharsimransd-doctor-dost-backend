@@ -1,6 +1,7 @@
-// Doctor self-service and public list (Phase 8) + admin payout-mode (Phase 9 Task 9.8).
+// Doctor self-service and public list (Phase 8) + admin payout-mode (Phase 9 Task 9.8) + admin
+// rates for retainer doctors (client, 2026-12-15).
 // Self-service ownership resolves Doctor by authenticated user id — never from body/query/path.
-// Admin payout-mode targets Doctor by path id; payoutMode itself is never doctor-self-service.
+// Admin writes target Doctor by path id; payoutMode itself is never doctor-self-service.
 import httpStatus from 'http-status';
 import { Types } from 'mongoose';
 import AppError from '../../error/AppError';
@@ -31,12 +32,15 @@ export type UpdateRatesInput = {
 };
 
 /**
- * Update the doctor's day/night rates. Snapshots on existing Calls are never touched.
- * Appends SettingChangeLog rows only for fields whose value actually changes.
+ * Write the day/night rates and audit them. Snapshots on existing Calls are never touched.
+ * Appends SettingChangeLog rows only for fields whose value actually changes; changedBy is the
+ * doctor (self-service) or the admin (retainer doctors).
  */
-const updateRates = async (actor: Actor, input: UpdateRatesInput) => {
-  const doctor = await doctorOf(actor);
-
+const applyRates = async (
+  doctor: InstanceType<typeof Doctor>,
+  input: UpdateRatesInput,
+  changedBy: Types.ObjectId,
+) => {
   const changes: Array<{ field: string; oldValue: number | null; newValue: number }> = [];
   if (doctor.consultationRateDayPaise !== input.consultationRateDayPaise) {
     changes.push({
@@ -66,7 +70,7 @@ const updateRates = async (actor: Actor, input: UpdateRatesInput) => {
         field: c.field,
         oldValue: c.oldValue,
         newValue: c.newValue,
-        changedBy: doctor.userId,
+        changedBy,
       })),
     );
   }
@@ -75,7 +79,50 @@ const updateRates = async (actor: Actor, input: UpdateRatesInput) => {
     consultationRateDayPaise: doctor.consultationRateDayPaise,
     consultationRateNightPaise: doctor.consultationRateNightPaise,
     rateUpdatedAt: doctor.rateUpdatedAt,
+    changed: changes.length > 0,
   };
+};
+
+export const RETAINER_RATES_LOCKED_MESSAGE =
+  'Your consultation rates are set by the admin while you are on a retainer. Contact the admin to change them.';
+
+/**
+ * Doctor self-service rates (decision 3). Refused (403) while the doctor is on a retainer: the
+ * admin sets a retainer doctor's rates (client, 2026-12-15).
+ */
+const updateRates = async (actor: Actor, input: UpdateRatesInput) => {
+  const doctor = await doctorOf(actor);
+  if (doctor.payoutMode === DOCTOR_PAYOUT_MODE.RETAINER) {
+    throw new AppError(httpStatus.FORBIDDEN, RETAINER_RATES_LOCKED_MESSAGE);
+  }
+  const out = await applyRates(doctor, input, doctor.userId);
+  return {
+    consultationRateDayPaise: out.consultationRateDayPaise,
+    consultationRateNightPaise: out.consultationRateNightPaise,
+    rateUpdatedAt: out.rateUpdatedAt,
+  };
+};
+
+/**
+ * Admin: set a RETAINER doctor's day and night rates (client, 2026-12-15). Applies to calls
+ * started afterwards (each call snapshots its rate at start). A commission doctor sets their own
+ * rates (409). On a later switch to commission the admin-set rates stay, and the doctor may edit
+ * them from then on (client's pending answer; default implemented).
+ */
+const adminUpdateRates = async (actor: Actor, doctorId: string, input: UpdateRatesInput) => {
+  if (!Types.ObjectId.isValid(doctorId)) {
+    throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
+  }
+  const doctor = await Doctor.findById(doctorId);
+  if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
+  if (doctor.payoutMode !== DOCTOR_PAYOUT_MODE.RETAINER) {
+    throw new AppError(
+      httpStatus.CONFLICT,
+      'This doctor is on commission and sets their own rates. Switch them to retainer first.',
+    );
+  }
+  const out = await applyRates(doctor, input, new Types.ObjectId(actor.userId));
+  return { id: String(doctor._id), ...out };
 };
 
 export type UpdateProfileInput = {
@@ -340,8 +387,8 @@ const updatePayoutMode = async (
       const before = doctor.toObject();
       doctor.payoutMode = payoutMode;
       await doctor.save({ session });
-      // Retainer period bookkeeping (start / close the period, optional counter reset).
-      await retainerService.onModeChange(session, before, oldValue, payoutMode, actor.userId, new Date());
+      // Retainer segment bookkeeping (counters are never reset here).
+      await retainerService.onModeChange(session, before, oldValue, payoutMode, new Date());
       await SettingChangeLog.create(
         [
           {
@@ -405,6 +452,7 @@ const updateReviewsVisibility = async (actor: Actor, doctorId: string, reviewsPu
 
 export const doctorService = {
   updateRates,
+  adminUpdateRates,
   updateProfile,
   setAvailability,
   listPublic,

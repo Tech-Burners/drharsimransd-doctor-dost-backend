@@ -114,8 +114,12 @@ const doctorSchema = new Schema<TDoctor>(
     retainerUsage: {
       type: new Schema(
         {
-          // Start of the current retainer period; null while on commission.
+          // Start of the current retainer SEGMENT (since the last switch to retainer or the
+          // last settle); online time is measured from here. null while on commission.
           periodStartedAt: { type: Date, default: null },
+          // Start of the current SETTLEMENT period: the counters below belong to it. Set on the
+          // first switch to retainer and on every admin settle; kept across mode switches.
+          settlementPeriodStartedAt: { type: Date, default: null },
           // Talk time of finalized retainer calls, incremented in the call-end transaction.
           callSeconds: {
             type: Number,
@@ -130,9 +134,13 @@ const doctorSchema = new Schema<TDoctor>(
             min: 0,
             validate: { validator: Number.isSafeInteger, message: 'carriedOnlineSeconds must be a whole number' },
           },
-          // Admin notified that a threshold was crossed. Set once; never notified again
-          // while set (cleared only by a counter reset on a new retainer period).
+          // Admin notified that a threshold was crossed. Set once per settlement period; cleared
+          // when an admin settles the period.
           thresholdNotifiedAt: { type: Date, default: null },
+          // Admins notified that this retainer doctor has been offline for
+          // PlatformSetting.retainerInactivityAlertDays. Once per inactivity stretch: cleared
+          // (re-armed) when the doctor next comes online, or is switched to retainer again.
+          inactivityNotifiedAt: { type: Date, default: null },
         },
         { _id: false, strict: true },
       ),

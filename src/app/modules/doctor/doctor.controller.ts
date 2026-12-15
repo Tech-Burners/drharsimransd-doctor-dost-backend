@@ -98,6 +98,36 @@ const listRetainerUsage = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Usage retrieved successfully', data: rows, meta });
 });
 
+const adminUpdateRates = catchAsync(async (req: Request, res: Response) => {
+  const data = await doctorService.adminUpdateRates(actorOf(req), req.params.id, {
+    consultationRateDayPaise: req.body.consultationRateDayPaise,
+    consultationRateNightPaise: req.body.consultationRateNightPaise,
+  });
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: data.changed ? 'Rates updated successfully' : 'Rates unchanged',
+    data,
+  });
+});
+
+const settleRetainerPeriod = catchAsync(async (req: Request, res: Response) => {
+  const data = await retainerService.settlePeriod(actorOf(req), req.params.id, {
+    amountPaidPaise: req.body.amountPaidPaise,
+    paidAt: new Date(req.body.paidAt),
+    note: req.body.note ?? null,
+  });
+  sendResponse(res, { statusCode: httpStatus.CREATED, success: true, message: 'Retainer period settled', data });
+});
+
+const listRetainerPeriods = catchAsync(async (req: Request, res: Response) => {
+  const { rows, meta } = await retainerService.listPeriods(req.params.id, {
+    page: Number(req.query.page) || 1,
+    limit: Number(req.query.limit) || 20,
+  });
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Retainer periods retrieved successfully', data: rows, meta });
+});
+
 const getRetainerUsage = catchAsync(async (req: Request, res: Response) => {
   const data = await retainerService.getUsage(req.params.id);
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Usage retrieved successfully', data });
@@ -113,4 +143,7 @@ export const doctorController = {
   updateReviewsVisibility,
   listRetainerUsage,
   getRetainerUsage,
+  adminUpdateRates,
+  settleRetainerPeriod,
+  listRetainerPeriods,
 };

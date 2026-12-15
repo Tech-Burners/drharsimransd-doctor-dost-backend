@@ -16,7 +16,7 @@ import {
   URGENT_CALL_NIGHT_RATE_DEFAULT_PAISE,
   RETAINER_CALL_MINUTES_THRESHOLD_DEFAULT,
   RETAINER_ONLINE_HOURS_THRESHOLD_DEFAULT,
-  RETAINER_COUNTERS_RESET_DEFAULT,
+  RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT,
 } from './platformSetting.constants';
 
 const platformSettingSchema = new Schema<TPlatformSetting>(
@@ -168,11 +168,14 @@ const platformSettingSchema = new Schema<TPlatformSetting>(
       default: RETAINER_ONLINE_HOURS_THRESHOLD_DEFAULT,
       validate: { validator: Number.isSafeInteger, message: 'Must be a whole number of hours' },
     },
-    // OPEN (client): restart the counters on each new retainer period. Default: cumulative.
-    retainerCountersResetOnModeSwitch: {
-      type: Boolean,
+    // A retainer doctor with no online session for this many days is reported to the admins
+    // once per inactivity stretch (counters are never reset automatically).
+    retainerInactivityAlertDays: {
+      type: Number,
       required: true,
-      default: RETAINER_COUNTERS_RESET_DEFAULT,
+      min: 1,
+      default: RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT,
+      validate: { validator: Number.isSafeInteger, message: 'Must be a whole number of days' },
     },
   },
   {

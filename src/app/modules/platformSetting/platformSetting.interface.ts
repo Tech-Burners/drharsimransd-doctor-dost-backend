@@ -29,8 +29,8 @@ export interface TPlatformSetting {
   // Retainer doctors: admin is notified once when either threshold is crossed.
   retainerCallMinutesThreshold: number;
   retainerOnlineHoursThreshold: number;
-  // OPEN (client): restart counters on each new retainer period. Default false (cumulative).
-  retainerCountersResetOnModeSwitch: boolean;
+  // Retainer doctor offline this many days -> admins notified once per inactivity stretch.
+  retainerInactivityAlertDays: number;
 
   createdAt?: Date;
   updatedAt?: Date;

@@ -10,6 +10,7 @@ import { SettingChangeLog } from '../settingChangeLog/settingChangeLog.model';
 import { SETTING_CHANGE_ENTITY_TYPE } from '../settingChangeLog/settingChangeLog.constants';
 import { PlatformSetting } from './platformSetting.model';
 import { TPlatformSetting } from './platformSetting.interface';
+import { RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT } from './platformSetting.constants';
 import {
   PLATFORM_SETTING_WRITABLE_FIELDS,
   PlatformSettingWritableField,
@@ -35,7 +36,7 @@ export type PlatformSettingView = {
   recoveryPeriodDays: number | null;
   retainerCallMinutesThreshold: number;
   retainerOnlineHoursThreshold: number;
-  retainerCountersResetOnModeSwitch: boolean;
+  retainerInactivityAlertDays: number;
   createdAt: Date | null;
   updatedAt: Date | null;
 };
@@ -58,7 +59,7 @@ const toView = (row: TPlatformSetting & { _id: Types.ObjectId }): PlatformSettin
   recoveryPeriodDays: row.recoveryPeriodDays ?? null,
   retainerCallMinutesThreshold: row.retainerCallMinutesThreshold,
   retainerOnlineHoursThreshold: row.retainerOnlineHoursThreshold,
-  retainerCountersResetOnModeSwitch: row.retainerCountersResetOnModeSwitch,
+  retainerInactivityAlertDays: row.retainerInactivityAlertDays ?? RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT,
   createdAt: row.createdAt ?? null,
   updatedAt: row.updatedAt ?? null,
 });

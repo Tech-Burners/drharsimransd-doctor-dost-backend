@@ -105,6 +105,22 @@ export const outboxHandlers: OutboxHandlers = {
     });
   },
 
+  [OUTBOX_EVENT_TYPE.RETAINER_INACTIVITY_ADMIN_NOTICE]: async (event) => {
+    const p = event.payload as {
+      userId: string; doctorId: string; doctorName: string; inactiveDays: number; alertDays: number;
+      lastOnlineAt: string | null;
+    };
+    const since = p.lastOnlineAt ? `${p.inactiveDays} days` : `${p.inactiveDays} days (never online)`;
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.SYSTEM,
+      title: 'Retainer doctor inactive',
+      body: `${p.doctorName || 'A retainer doctor'} has not been online for ${since}.`,
+      data: { kind: 'retainer_inactivity', ...p },
+      outboxEventId: String(event._id),
+    });
+  },
+
   [OUTBOX_EVENT_TYPE.REFUND_PATIENT_NOTICE]: async (event) => {
     const p = event.payload as {
       userId: string; callId: string; amountPaise: number; status: string; reference: string; refundEntryId: string;

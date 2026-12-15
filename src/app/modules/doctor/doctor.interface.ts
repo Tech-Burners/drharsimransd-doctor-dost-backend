@@ -13,9 +13,11 @@ export type TPreferredPayout = 'bank' | 'upi';
 
 export interface TDoctorRetainerUsage {
   periodStartedAt: Date | null;
+  settlementPeriodStartedAt: Date | null;
   callSeconds: number;
   carriedOnlineSeconds: number;
   thresholdNotifiedAt: Date | null;
+  inactivityNotifiedAt: Date | null;
 }
 
 export type TDoctorSpecialty =

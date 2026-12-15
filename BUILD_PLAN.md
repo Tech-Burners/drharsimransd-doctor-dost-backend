@@ -761,7 +761,7 @@ Register every route with the OpenAPI registry.
 
 ### Phase 9 additions after the 2026-12-15 client decisions
 
-Order of work: decisions (done) → retainer gaps (done) → admin lists → 9.11 alerting →
+Order of work: decisions (done) → retainer gaps (done) → retainer answers (done) → admin lists → 9.11 alerting →
 9.12 Razorpay settlement → recordings → DPDP erasure → Phase 10. Register every new route in
 OpenAPI; tests for all money logic.
 
@@ -772,10 +772,20 @@ Retainer doctors (decision 41)                                   [DONE 2026-12-1
 - DoctorOnlineSession: opened on online, closed on offline, closed by the presence sweep at
   lastSeenAt when the Redis key expired (crash-safe); no Mongo write per heartbeat
 - PlatformSetting.retainerCallMinutesThreshold (500), retainerOnlineHoursThreshold (720),
-  retainerCountersResetOnModeSwitch (false); all admin-editable and audited
+  retainerInactivityAlertDays (7); all admin-editable and audited
 - Worker job retainer-threshold (15 min): stamp thresholdNotifiedAt + outbox notice per admin,
-  one transaction, once only
-- GET /admin/doctors/usage, GET /admin/doctors/:id/usage
+  one transaction, once per settlement period; same tick runs the inactivity check
+- GET /admin/doctors/usage, GET /admin/doctors/:id/usage (current period, lifetime, lastOnlineAt)
+
+Retainer answers (decisions 42, 43)                              [DONE 2026-12-15]
+- Counters accumulate, never reset automatically (retainerCountersResetOnModeSwitch removed)
+- RetainerPeriod (append-only) + POST /admin/doctors/:id/retainer-periods/settle
+  { amountPaidPaise, paidAt, note }: atomic, audited, Idempotency-Key; new period at zero,
+  threshold re-armed. GET /admin/doctors/:id/retainer-periods (history)
+- Inactivity alert: no online session for retainerInactivityAlertDays -> admins once per stretch,
+  re-armed when the doctor comes online
+- PUT /admin/doctors/:id/rates for retainer doctors; PUT /doctor/rates 403 while on retainer;
+  rates kept on a switch to commission
 
 Alerting (9.11) additions
 - Recipient from env ALERT_EMAIL_TO (client: the admin address in decision 38)
@@ -859,7 +869,7 @@ money moves.
 
 ## Still waiting on the client
 
-Updated 2026-12-15. The client's final decisions are recorded as decisions 30–41 in `CLAUDE.md`.
+Updated 2026-12-15. The client's final decisions are recorded as decisions 30–43 in `CLAUDE.md`.
 
 | Item | Status |
 |---|---|
@@ -872,7 +882,8 @@ Updated 2026-12-15. The client's final decisions are recorded as decisions 30–
 | `recoveryPeriodDays` | **Closed (decision 32):** 90 days. A refund after the period does not claw back from the doctor (platform absorbs); admin manual clawback for fraud / technical error |
 | Refund notice channels | **Closed (decision 35):** in-app only for the MVP |
 | Retention | **Closed (decision 36):** recordings 3 y, prescriptions 3 y, payment records 7 y. Privacy policy sign-off still pending |
-| Retainer: does the patient pay for a retainer call? | **Open.** Today: yes, charged normally, platform keeps it |
-| Retainer: counters restart on a new period? | **Open, configurable** (`retainerCountersResetOnModeSwitch`, default false) |
+| Retainer: does the patient pay for a retainer call? | **Closed (decision 42):** yes, the platform keeps 100% |
+| Retainer: counters restart on a new period? | **Closed (decision 42):** they accumulate; an admin settle starts a new period; inactivity alert after 7 days |
+| Retainer: rates on a switch to commission | **Pending confirmation.** Default implemented: admin-set rates stay, the doctor may edit them (decision 43) |
 | Razorpay API access for 9.12 | **Open.** Build against fixtures |
 | `LEGACY_SIGNUP_MODE` flip release | **Open** |

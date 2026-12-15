@@ -81,7 +81,7 @@ describe('Phase 9: admin PlatformSetting HTTP', () => {
       recoveryPeriodDays: 90,
       retainerCallMinutesThreshold: 500,
       retainerOnlineHoursThreshold: 720,
-      retainerCountersResetOnModeSwitch: false,
+      retainerInactivityAlertDays: 7,
       urgentCallDayRatePaise: 3500,
       urgentCallNightRatePaise: 5000,
       recordingRetentionYears: 3,
@@ -173,21 +173,21 @@ describe('Phase 9: admin PlatformSetting HTTP', () => {
       recoveryPeriodDays: 120,
       retainerCallMinutesThreshold: 600,
       retainerOnlineHoursThreshold: 800,
-      retainerCountersResetOnModeSwitch: true,
+      retainerInactivityAlertDays: 14,
     });
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({
       recoveryPeriodDays: 120,
       retainerCallMinutesThreshold: 600,
       retainerOnlineHoursThreshold: 800,
-      retainerCountersResetOnModeSwitch: true,
+      retainerInactivityAlertDays: 14,
     });
     const logs = await SettingChangeLog.find({ entityType: SETTING_CHANGE_ENTITY_TYPE.PLATFORM_SETTING }).lean();
     const byField = new Map(logs.map((l) => [l.field, l]));
     expect(byField.get('recoveryPeriodDays')).toMatchObject({ oldValue: 90, newValue: 120 });
     expect(byField.get('retainerCallMinutesThreshold')).toMatchObject({ oldValue: 500, newValue: 600 });
     expect(byField.get('retainerOnlineHoursThreshold')).toMatchObject({ oldValue: 720, newValue: 800 });
-    expect(byField.get('retainerCountersResetOnModeSwitch')).toMatchObject({ oldValue: false, newValue: true });
+    expect(byField.get('retainerInactivityAlertDays')).toMatchObject({ oldValue: 7, newValue: 14 });
 
     for (const body of [
       { recoveryPeriodDays: 0 },
@@ -195,7 +195,9 @@ describe('Phase 9: admin PlatformSetting HTTP', () => {
       { recoveryPeriodDays: null },
       { retainerCallMinutesThreshold: 0 },
       { retainerOnlineHoursThreshold: -1 },
-      { retainerCountersResetOnModeSwitch: 'yes' },
+      { retainerInactivityAlertDays: 0 },
+      { retainerInactivityAlertDays: 2.5 },
+      { retainerCountersResetOnModeSwitch: true },
     ]) {
       expect((await put(admin.auth, body)).status).toBe(400);
     }

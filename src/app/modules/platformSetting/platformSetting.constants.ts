@@ -31,7 +31,7 @@ export const RECOVERY_PERIOD_DEFAULT_DAYS = 90;
 // Admin-editable in PlatformSetting; these are the defaults.
 export const RETAINER_CALL_MINUTES_THRESHOLD_DEFAULT = 500;
 export const RETAINER_ONLINE_HOURS_THRESHOLD_DEFAULT = 720;
-// OPEN (client): do the counters restart when a doctor goes back to retainer? Configurable.
-// Default false = cumulative across retainer periods (nothing is discarded; switch to true to
-// restart from zero on each new retainer period).
-export const RETAINER_COUNTERS_RESET_DEFAULT = false;
+// Client (2026-12-15): counters keep accumulating; they restart only when an admin settles a
+// period (POST /admin/doctors/:id/retainer-periods/settle). A retainer doctor with no online
+// session for this many days is reported to the admins once per inactivity stretch.
+export const RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT = 7;

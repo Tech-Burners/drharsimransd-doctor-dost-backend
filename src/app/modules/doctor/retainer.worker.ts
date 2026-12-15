@@ -1,4 +1,4 @@
-// Retainer threshold check — WORKER process only (src/worker.ts). Never imported by the API:
+// Retainer threshold + inactivity checks — WORKER process only (src/worker.ts). Never imported by the API:
 // a schedule registered in the API would run once per API instance.
 import { Worker } from 'bullmq';
 import config from '../../config';
@@ -16,8 +16,11 @@ export const startRetainerWorkers = async (): Promise<Worker[]> => {
   const worker = createWorker(
     RETAINER_THRESHOLD_QUEUE,
     async () => {
-      const stats = await retainerService.runThresholdCheck();
-      if (stats.notified || stats.errors) logger.info(stats, 'retainer threshold check');
+      const threshold = await retainerService.runThresholdCheck();
+      if (threshold.notified || threshold.errors) logger.info(threshold, 'retainer threshold check');
+      // Same tick: retainer doctors offline for PlatformSetting.retainerInactivityAlertDays.
+      const inactivity = await retainerService.runInactivityCheck();
+      if (inactivity.notified || inactivity.errors) logger.info(inactivity, 'retainer inactivity check');
     },
     1,
   );

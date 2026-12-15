@@ -1,6 +1,8 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { authenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
+import { requireIdempotency } from '../../middleware/requireIdempotency';
 import { USER_ROLE } from '../user/user.constants';
 import { registerRoute } from '../../../shared/openapi';
 import { doctorBodies, doctorValidation } from './doctor.validation';
@@ -37,6 +39,31 @@ adminDoctorRoutes.get(
   requireRole(USER_ROLE.ADMIN),
   validateRequest(doctorValidation.idSchema),
   doctorController.getRetainerUsage,
+);
+
+adminDoctorRoutes.put(
+  '/:id/rates',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.adminRatesSchema),
+  doctorController.adminUpdateRates,
+);
+
+adminDoctorRoutes.post(
+  '/:id/retainer-periods/settle',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.settlePeriodSchema),
+  requireIdempotency(),
+  doctorController.settleRetainerPeriod,
+);
+
+adminDoctorRoutes.get(
+  '/:id/retainer-periods',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.periodListSchema),
+  doctorController.listRetainerPeriods,
 );
 
 adminDoctorRoutes.put(
@@ -90,7 +117,7 @@ registerRoute({
   path: '/doctor/rates',
   tags: ['doctor'],
   summary:
-    'Doctor only. Set day and night consultation rates in integer paise. Applies to new calls only; in-progress and past calls keep their snapshotted rate. Writes SettingChangeLog for each changed field',
+    'Doctor only. Set day and night consultation rates in integer paise. Applies to new calls only; in-progress and past calls keep their snapshotted rate. Writes SettingChangeLog for each changed field. 403 while the doctor is on a retainer (the admin sets those rates: PUT /admin/doctors/{id}/rates)',
   security: bearer,
   request: {
     body: { required: true, content: { 'application/json': { schema: doctorBodies.ratesBody } } },
@@ -99,7 +126,7 @@ registerRoute({
     200: { description: '{ consultationRateDayPaise, consultationRateNightPaise, rateUpdatedAt }' },
     400: { description: 'Validation error (floats, missing fields, unknown keys)' },
     401: { description: 'Not authenticated' },
-    403: { description: 'Not a doctor' },
+    403: { description: 'Not a doctor, or the doctor is on a retainer (admin-set rates)' },
     404: { description: 'Doctor profile not found' },
   },
 });
@@ -214,7 +241,66 @@ registerRoute({
 });
 
 const usageDescription =
-  'Per doctor: payoutMode, periodStartedAt, callSeconds/callMinutes (talk time of retainer calls), onlineSeconds/onlineHours (heartbeat-based online sessions), thresholds (PlatformSetting), crossed flags and thresholdNotifiedAt';
+  'Per doctor: payoutMode; the CURRENT settlement period at the top level (periodStartedAt, callSeconds/callMinutes = talk time of retainer calls incl. free short calls, onlineSeconds/onlineHours = heartbeat-based online sessions, crossed flags, thresholdNotifiedAt); lifetime { callSeconds, callMinutes, onlineSeconds, onlineHours, settledPeriods, amountPaidPaise } = settled periods + current; lastOnlineAt, isOnlineNow, inactivityNotifiedAt; thresholds { callMinutes, onlineHours, inactivityDays } from PlatformSetting. Counters never reset automatically; only a settle starts a new period';
+
+registerRoute({
+  method: 'put',
+  path: '/admin/doctors/{id}/rates',
+  tags: ['admin'],
+  summary:
+    'Admin only. Set a RETAINER doctor\'s day and night consultation rates in integer paise (the doctor cannot while on retainer: PUT /doctor/rates answers 403). Applies to calls started afterwards; in-progress and past calls keep their snapshotted rate. A commission doctor sets their own rates (409). On a switch to commission the admin-set rates stay and the doctor may edit them. Writes SettingChangeLog (changedBy = admin) for each changed field',
+  security: bearer,
+  request: {
+    params: doctorBodies.idParams,
+    body: { required: true, content: { 'application/json': { schema: doctorBodies.ratesBody } } },
+  },
+  responses: {
+    200: { description: '{ id, consultationRateDayPaise, consultationRateNightPaise, rateUpdatedAt, changed }' },
+    400: { description: 'Validation error (non-integer, non-positive, unknown keys)' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+    404: { description: 'Doctor not found' },
+    409: { description: 'Doctor is on commission' },
+  },
+});
+
+registerRoute({
+  method: 'post',
+  path: '/admin/doctors/{id}/retainer-periods/settle',
+  tags: ['admin'],
+  summary:
+    'Admin only. Record an off-app payment to a RETAINER doctor and close the current period atomically: a RetainerPeriod snapshot (period start/end, callSeconds, onlineSeconds, amountPaidPaise, paidAt, note), the counters restart at zero with a new period starting now (threshold notice re-armed), SettingChangeLog audit. amountPaidPaise is only a record; no money moves in the app. Requires Idempotency-Key',
+  security: bearer,
+  request: {
+    headers: z.object({ 'Idempotency-Key': z.string().min(1).max(255) }),
+    params: doctorBodies.idParams,
+    body: { required: true, content: { 'application/json': { schema: doctorBodies.settlePeriodBody } } },
+  },
+  responses: {
+    201: { description: 'The settled period' },
+    400: { description: 'Validation error (amount not positive integer paise, paidAt in the future, unknown keys) or missing Idempotency-Key' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+    404: { description: 'Doctor not found' },
+    409: { description: 'Doctor not on retainer; nothing to settle (empty period); period already settled; Idempotency-Key reused with a different body' },
+  },
+});
+
+registerRoute({
+  method: 'get',
+  path: '/admin/doctors/{id}/retainer-periods',
+  tags: ['admin'],
+  summary: 'Admin only. Settled retainer periods of one doctor, newest first, with pagination in meta',
+  security: bearer,
+  request: { params: doctorBodies.idParams, query: doctorBodies.pageQuery },
+  responses: {
+    200: { description: 'Settled periods' },
+    400: { description: 'Invalid id or query' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+    404: { description: 'Doctor not found' },
+  },
+});
 
 registerRoute({
   method: 'get',

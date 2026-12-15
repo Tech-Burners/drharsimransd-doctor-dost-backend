@@ -59,7 +59,7 @@ const updateBody = z
     recoveryPeriodDays: positiveInt.optional(),
     retainerCallMinutesThreshold: positiveInt.optional(),
     retainerOnlineHoursThreshold: positiveInt.optional(),
-    retainerCountersResetOnModeSwitch: z.boolean().optional(),
+    retainerInactivityAlertDays: positiveInt.optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, {
@@ -104,7 +104,7 @@ export const PLATFORM_SETTING_WRITABLE_FIELDS = [
   'recoveryPeriodDays',
   'retainerCallMinutesThreshold',
   'retainerOnlineHoursThreshold',
-  'retainerCountersResetOnModeSwitch',
+  'retainerInactivityAlertDays',
 ] as const;
 
 export type PlatformSettingWritableField = (typeof PLATFORM_SETTING_WRITABLE_FIELDS)[number];

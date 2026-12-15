@@ -25,6 +25,7 @@ import { DoctorOnlineSession } from '../presence/onlineSession.model';
 import { onlineSessionService } from '../presence/onlineSession.service';
 import { Doctor } from './doctor.model';
 import { retainerService } from './retainer.service';
+import { RetainerPeriod } from './retainerPeriod.model';
 
 describe('Retainer doctors', () => {
   useTestDb();
@@ -217,7 +218,7 @@ describe('Retainer doctors', () => {
       expect((await reloadDoctor(doc.doctor._id))!.retainerUsage.periodStartedAt).toBeTruthy();
       // Pretend the period began 10 h ago, with 2 h online inside it and 1 h before it.
       const start = new Date(Date.now() - 10 * HOUR);
-      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.periodStartedAt': start } });
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.periodStartedAt': start, 'retainerUsage.settlementPeriodStartedAt': start } });
       await addSession(doc.doctor._id, new Date(start.getTime() + HOUR), 2);
       await addSession(doc.doctor._id, new Date(start.getTime() - 2 * HOUR), 1);
 
@@ -231,27 +232,28 @@ describe('Retainer doctors', () => {
       expect(logs.every((l) => String(l.changedBy) === String(admin.user._id))).toBe(true);
     });
 
-    it('reset = false (default): a new retainer period keeps the earlier counters', async () => {
+    it('counters keep adding up across mode switches: switching never resets them', async () => {
       const admin = await adminAuth();
-      const doc = await makeDoctor({ online: false, payoutMode: 'retainer' });
-      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 600, 'retainerUsage.carriedOnlineSeconds': 7200 } });
+      const doc = await makeDoctor({ online: false });
+      await setMode(admin.auth, doc.doctor._id, 'retainer');
+      const periodStart = (await reloadDoctor(doc.doctor._id))!.retainerUsage.settlementPeriodStartedAt;
+      expect(periodStart).toBeTruthy();
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 600, 'retainerUsage.carriedOnlineSeconds': 7200, 'retainerUsage.thresholdNotifiedAt': new Date() } });
       await setMode(admin.auth, doc.doctor._id, 'commission');
       await setMode(admin.auth, doc.doctor._id, 'retainer');
       const u = (await reloadDoctor(doc.doctor._id))!.retainerUsage;
-      expect(u).toMatchObject({ callSeconds: 600, carriedOnlineSeconds: 7200 });
-      expect(await SettingChangeLog.countDocuments({ field: 'retainerUsage.reset' })).toBe(0);
+      expect(u.callSeconds).toBe(600);
+      expect(u.carriedOnlineSeconds).toBe(7200);
+      expect(u.thresholdNotifiedAt).toBeTruthy();
+      // The settlement period is the same one: only a settle starts a new period.
+      expect(u.settlementPeriodStartedAt!.getTime()).toBe(periodStart!.getTime());
+      expect(await RetainerPeriod.countDocuments({})).toBe(0);
     });
 
-    it('reset = true: a new retainer period restarts the counters, and the old values are kept in the audit', async () => {
+    it('the old reset setting is gone: PlatformSetting rejects it', async () => {
       const admin = await adminAuth();
-      await PlatformSetting.updateOne({}, { $set: { retainerCountersResetOnModeSwitch: true } });
-      const doc = await makeDoctor({ online: false });
-      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 600, 'retainerUsage.carriedOnlineSeconds': 7200, 'retainerUsage.thresholdNotifiedAt': new Date() } });
-      await setMode(admin.auth, doc.doctor._id, 'retainer');
-      const u = (await reloadDoctor(doc.doctor._id))!.retainerUsage;
-      expect(u).toMatchObject({ callSeconds: 0, carriedOnlineSeconds: 0, thresholdNotifiedAt: null });
-      const log = (await SettingChangeLog.findOne({ field: 'retainerUsage.reset' }).lean())!;
-      expect(log.oldValue).toMatchObject({ callSeconds: 600, carriedOnlineSeconds: 7200 });
+      const res = await request(app).put('/api/v1/admin/settings').set(admin.auth).send({ retainerCountersResetOnModeSwitch: true });
+      expect(res.status).toBe(400);
     });
 
     it('a doctor on retainer before tracking existed uses the last audited switch as the period start', async () => {
@@ -357,6 +359,343 @@ describe('Retainer doctors', () => {
       expect((await request(app).get(`/api/v1/admin/doctors/${new mongoose.Types.ObjectId()}/usage`).set(admin.auth)).status).toBe(404);
       expect((await request(app).get(`/api/v1/admin/doctors/${doc.doctor._id}/usage`).set(doc.auth)).status).toBe(403);
       expect((await request(app).get('/api/v1/admin/doctors/usage')).status).toBe(401);
+    });
+  });
+
+  // ------------------------------------------------------------------ settle periods
+  describe('settle period (POST /admin/doctors/:id/retainer-periods/settle, GET history)', () => {
+    const DAY = 24 * HOUR;
+    const settle = (auth: Record<string, string>, id: unknown, body: object, key = `settle-${Math.random()}`) =>
+      request(app).post(`/api/v1/admin/doctors/${id}/retainer-periods/settle`).set(auth).set('Idempotency-Key', key).send(body);
+    const paid = (over: object = {}) => ({
+      amountPaidPaise: 2500000, paidAt: new Date(Date.now() - HOUR).toISOString(), note: 'December retainer, NEFT 123', ...over,
+    });
+    const session = (doctorId: unknown, start: number, hours: number) =>
+      DoctorOnlineSession.create({ doctorId, startedAt: new Date(start), lastSeenAt: new Date(start + hours * HOUR), endedAt: new Date(start + hours * HOUR), isOpen: false, endReason: 'offline' });
+    /** A retainer doctor (switched by the admin) whose segment and period began `hoursAgo` ago. */
+    const retainerDoctor = async (adminHeaders: Record<string, string>, hoursAgo = 10) => {
+      const doc = await makeDoctor({ online: false });
+      await setMode(adminHeaders, doc.doctor._id, 'retainer');
+      const start = new Date(Date.now() - hoursAgo * HOUR);
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.periodStartedAt': start, 'retainerUsage.settlementPeriodStartedAt': start } });
+      return { doc, start };
+    };
+
+    it('records the payment, snapshots the period, restarts the counters at zero, audits it, and shows history + lifetime', async () => {
+      const admin = await adminAuth();
+      const { doc, start } = await retainerDoctor(admin.auth);
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 1500, 'retainerUsage.thresholdNotifiedAt': new Date() } });
+      await session(doc.doctor._id, start.getTime() + HOUR, 2);
+
+      const res = await settle(admin.auth, doc.doctor._id, paid());
+      expect(res.status).toBe(201);
+      expect(res.body.data).toMatchObject({
+        doctorId: String(doc.doctor._id), callSeconds: 1500, callMinutes: 25, onlineSeconds: 7200, onlineHours: 2,
+        amountPaidPaise: 2500000, note: 'December retainer, NEFT 123', settledBy: String(admin.user._id),
+      });
+      expect(new Date(res.body.data.periodStartedAt).getTime()).toBe(start.getTime());
+      expect(res.body.data.thresholdNotifiedAt).toBeTruthy();
+
+      const u = (await reloadDoctor(doc.doctor._id))!.retainerUsage;
+      expect(u).toMatchObject({ callSeconds: 0, carriedOnlineSeconds: 0, thresholdNotifiedAt: null });
+      expect(u.settlementPeriodStartedAt!.getTime()).toBe(new Date(res.body.data.periodEndedAt).getTime());
+      expect(u.periodStartedAt!.getTime()).toBe(start.getTime()); // the segment (mode) did not change
+
+      const log = (await SettingChangeLog.findOne({ entityId: doc.doctor._id, field: 'retainerPeriod.settled' }).lean())!;
+      expect(String(log.changedBy)).toBe(String(admin.user._id));
+      expect(log.oldValue).toMatchObject({ callSeconds: 1500, onlineSeconds: 7200 });
+      expect(log.newValue).toMatchObject({ retainerPeriodId: res.body.data.id, amountPaidPaise: 2500000 });
+
+      const usage = (await request(app).get(`/api/v1/admin/doctors/${doc.doctor._id}/usage`).set(admin.auth)).body.data;
+      expect(usage).toMatchObject({
+        callSeconds: 0, onlineSeconds: 0, crossed: { any: false }, thresholdNotifiedAt: null,
+        lifetime: { callSeconds: 1500, callMinutes: 25, onlineSeconds: 7200, onlineHours: 2, settledPeriods: 1, amountPaidPaise: 2500000 },
+        isOnlineNow: false,
+      });
+      expect(new Date(usage.lastOnlineAt).getTime()).toBe(start.getTime() + 3 * HOUR);
+
+      const hist = await request(app).get(`/api/v1/admin/doctors/${doc.doctor._id}/retainer-periods`).set(admin.auth);
+      expect(hist.status).toBe(200);
+      expect(hist.body.data).toHaveLength(1);
+      expect(hist.body.meta).toMatchObject({ total: 1, page: 1 });
+    });
+
+    it('the next period counts only what happens after the settle; history is newest first; lifetime adds up', async () => {
+      const admin = await adminAuth();
+      const { doc, start } = await retainerDoctor(admin.auth);
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 600 } });
+      await session(doc.doctor._id, start.getTime() + HOUR, 2); // first period: 2 h
+      const settledAt = new Date(Date.now() - 5 * HOUR);
+      await retainerService.settlePeriod({ userId: String(admin.user._id), role: 'admin' }, String(doc.doctor._id), { amountPaidPaise: 100000, paidAt: settledAt }, settledAt);
+
+      await session(doc.doctor._id, Date.now() - 3 * HOUR, 1); // second period: 1 h
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $inc: { 'retainerUsage.callSeconds': 300 } });
+      const usage = await retainerService.getUsage(String(doc.doctor._id));
+      expect(usage).toMatchObject({ callSeconds: 300, onlineSeconds: 3600 });
+      expect(usage.periodStartedAt!.getTime()).toBe(settledAt.getTime());
+      expect(usage.lifetime).toMatchObject({ callSeconds: 900, onlineSeconds: 3 * 3600, settledPeriods: 1, amountPaidPaise: 100000 });
+
+      expect((await settle(admin.auth, doc.doctor._id, paid({ amountPaidPaise: 200000 }))).status).toBe(201);
+      const hist = (await request(app).get(`/api/v1/admin/doctors/${doc.doctor._id}/retainer-periods`).set(admin.auth)).body.data;
+      expect(hist.map((p: { amountPaidPaise: number; callSeconds: number; onlineSeconds: number }) => [p.amountPaidPaise, p.callSeconds, p.onlineSeconds]))
+        .toEqual([[200000, 300, 3600], [100000, 600, 7200]]);
+      expect((await retainerService.getUsage(String(doc.doctor._id))).lifetime).toMatchObject({ callSeconds: 900, onlineSeconds: 3 * 3600, settledPeriods: 2, amountPaidPaise: 300000 });
+    });
+
+    it('a retainer call ending after the settle counts in the new period', async () => {
+      const admin = await adminAuth();
+      const doc = await makeDoctor({ payoutMode: 'retainer' });
+      const { call } = await activeCall(doc);
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 100 } });
+      expect((await settle(admin.auth, doc.doctor._id, paid())).status).toBe(201);
+      await talk(call, 125);
+      await callService.finalize(String(call._id));
+      expect((await reloadDoctor(doc.doctor._id))!.retainerUsage.callSeconds).toBe(125);
+      expect((await RetainerPeriod.findOne({}).lean())!.callSeconds).toBe(100);
+    });
+
+    it('the threshold notice re-arms for the new period', async () => {
+      const admin = await adminAuth();
+      const { doc } = await retainerDoctor(admin.auth);
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 500 * 60 } });
+      expect(await retainerService.runThresholdCheck()).toMatchObject({ notified: 1 });
+      expect((await settle(admin.auth, doc.doctor._id, paid())).status).toBe(201);
+      expect(await retainerService.runThresholdCheck()).toMatchObject({ checked: 1, notified: 0 });
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 500 * 60 } });
+      expect(await retainerService.runThresholdCheck()).toMatchObject({ notified: 1 });
+      const keys = (await OutboxEvent.find({ type: 'retainer.threshold_admin_notice' }).lean()).map((e) => e.dedupeKey);
+      expect(new Set(keys).size).toBe(2);
+    });
+
+    it('refusals: commission 409, empty period 409, validation 400, unknown 404, admin only', async () => {
+      const admin = await adminAuth();
+      const commission = await makeDoctor({ online: false });
+      await Doctor.updateOne({ _id: commission.doctor._id }, { $set: { 'retainerUsage.callSeconds': 600 } });
+      expect((await settle(admin.auth, commission.doctor._id, paid())).status).toBe(409);
+
+      const { doc } = await retainerDoctor(admin.auth);
+      const empty = await settle(admin.auth, doc.doctor._id, paid());
+      expect(empty.status).toBe(409);
+      expect(empty.body.message).toMatch(/Nothing to settle/);
+
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 600 } });
+      for (const body of [
+        paid({ amountPaidPaise: 1500.5 }),
+        paid({ amountPaidPaise: 0 }),
+        paid({ amountPaidPaise: '1500' }),
+        paid({ paidAt: new Date(Date.now() + DAY).toISOString() }),
+        paid({ paidAt: 'yesterday' }),
+        paid({ note: '' }),
+        paid({ callSeconds: 0 }),
+        { paidAt: new Date().toISOString() },
+      ]) {
+        expect((await settle(admin.auth, doc.doctor._id, body)).status).toBe(400);
+      }
+      const noKey = await request(app).post(`/api/v1/admin/doctors/${doc.doctor._id}/retainer-periods/settle`).set(admin.auth).send(paid());
+      expect(noKey.status).toBe(400);
+      expect((await settle(admin.auth, new mongoose.Types.ObjectId(), paid())).status).toBe(404);
+      expect((await settle(doc.auth, doc.doctor._id, paid())).status).toBe(403);
+      expect((await request(app).get(`/api/v1/admin/doctors/${doc.doctor._id}/retainer-periods`).set(doc.auth)).status).toBe(403);
+      expect((await request(app).get(`/api/v1/admin/doctors/${new mongoose.Types.ObjectId()}/retainer-periods`).set(admin.auth)).status).toBe(404);
+      expect(await RetainerPeriod.countDocuments({})).toBe(0);
+      expect((await reloadDoctor(doc.doctor._id))!.retainerUsage.callSeconds).toBe(600);
+    });
+
+    it('a retried request (same Idempotency-Key) replays the answer and settles once', async () => {
+      const admin = await adminAuth();
+      const { doc } = await retainerDoctor(admin.auth);
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 600 } });
+      const body = paid();
+      const a = await settle(admin.auth, doc.doctor._id, body, 'same-key');
+      const b = await settle(admin.auth, doc.doctor._id, body, 'same-key');
+      expect(a.status).toBe(201);
+      expect(b.status).toBe(201);
+      expect(b.body.data.id).toBe(a.body.data.id);
+      expect(await RetainerPeriod.countDocuments({})).toBe(1);
+      // A double click with a fresh key finds an empty period.
+      expect((await settle(admin.auth, doc.doctor._id, body)).status).toBe(409);
+    });
+
+    it('two concurrent settles of the same period: exactly one commits', async () => {
+      const admin = await adminAuth();
+      const { doc } = await retainerDoctor(admin.auth);
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 600 } });
+      const actor = { userId: String(admin.user._id), role: 'admin' };
+      const input = { amountPaidPaise: 100000, paidAt: new Date(Date.now() - HOUR) };
+      const results = await Promise.allSettled([
+        retainerService.settlePeriod(actor, String(doc.doctor._id), input),
+        retainerService.settlePeriod(actor, String(doc.doctor._id), input),
+      ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const rejected = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+      expect(rejected.reason.statusCode).toBe(409);
+      expect(await RetainerPeriod.countDocuments({})).toBe(1);
+      expect(await SettingChangeLog.countDocuments({ field: 'retainerPeriod.settled' })).toBe(1);
+    });
+
+    it('settled periods are append-only', async () => {
+      const admin = await adminAuth();
+      const { doc } = await retainerDoctor(admin.auth);
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.callSeconds': 600 } });
+      await settle(admin.auth, doc.doctor._id, paid());
+      await expect(RetainerPeriod.updateOne({}, { $set: { amountPaidPaise: 1 } })).rejects.toThrow(/append-only/);
+      await expect(RetainerPeriod.deleteMany({})).rejects.toThrow(/append-only/);
+    });
+  });
+
+  // ------------------------------------------------------------------ inactivity alert
+  describe('inactivity alert', () => {
+    const DAY = 24 * HOUR;
+    const daysFromNow = (n: number) => new Date(Date.now() + n * DAY);
+    const drainAll = (at: Date) => outboxService.drain(outboxHandlers, { now: new Date(at.getTime() + 1000) });
+
+    it('a retainer doctor offline for 7 days (default) notifies every active admin ONCE', async () => {
+      const a1 = await adminAuth();
+      const a2 = await adminAuth();
+      const doc = await makeDoctor({ online: false });
+      await setMode(a1.auth, doc.doctor._id, 'retainer');
+
+      expect(await retainerService.runInactivityCheck(daysFromNow(6))).toMatchObject({ checked: 1, notified: 0 });
+      expect(await retainerService.runInactivityCheck(daysFromNow(8))).toMatchObject({ notified: 1 });
+      expect((await reloadDoctor(doc.doctor._id))!.retainerUsage.inactivityNotifiedAt).toBeTruthy();
+      const events = await OutboxEvent.find({ type: 'retainer.inactivity_admin_notice' }).lean();
+      expect(events.map((e) => (e.payload as { userId: string }).userId).sort()).toEqual([String(a1.user._id), String(a2.user._id)].sort());
+      expect(events[0].payload).toMatchObject({ doctorId: String(doc.doctor._id), inactiveDays: 8, alertDays: 7, lastOnlineAt: null });
+
+      // once per stretch
+      expect(await retainerService.runInactivityCheck(daysFromNow(30))).toMatchObject({ checked: 0, notified: 0 });
+
+      await drainAll(daysFromNow(30));
+      const note = (await Notification.findOne({ userId: a1.user._id }).lean())!;
+      expect(note).toMatchObject({ type: 'system', title: 'Retainer doctor inactive' });
+      expect(note.body).toMatch(/has not been online for 8 days \(never online\)/);
+      // counters untouched
+      expect((await reloadDoctor(doc.doctor._id))!.retainerUsage.callSeconds).toBe(0);
+    });
+
+    it('measured from the later of last online and the switch to retainer', async () => {
+      await adminAuth();
+      const doc = await makeDoctor({ online: false, payoutMode: 'retainer' });
+      const lastEnd = Date.now() - 10 * DAY;
+      await DoctorOnlineSession.create({ doctorId: doc.doctor._id, startedAt: new Date(lastEnd - HOUR), lastSeenAt: new Date(lastEnd), endedAt: new Date(lastEnd), isOpen: false, endReason: 'offline' });
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { 'retainerUsage.periodStartedAt': new Date(Date.now() - 2 * DAY) } });
+
+      expect(await retainerService.runInactivityCheck()).toMatchObject({ notified: 0 });
+      expect(await retainerService.runInactivityCheck(daysFromNow(6))).toMatchObject({ notified: 1 });
+      const ev = (await OutboxEvent.findOne({ type: 'retainer.inactivity_admin_notice' }).lean())!;
+      expect(ev.payload).toMatchObject({ inactiveDays: 8, lastOnlineAt: new Date(lastEnd).toISOString() });
+    });
+
+    it('an online doctor is not inactive; coming online re-arms the alert for the next stretch', async () => {
+      await adminAuth();
+      const doc = await makeDoctor({ online: false });
+      const admin = await adminAuth();
+      await setMode(admin.auth, doc.doctor._id, 'retainer');
+      const id = String(doc.doctor._id);
+
+      await presenceService.goOnline(String(doc.user._id));
+      expect(await retainerService.runInactivityCheck(daysFromNow(30))).toMatchObject({ checked: 1, notified: 0 });
+      await presenceService.goOffline(id);
+      expect(await retainerService.runInactivityCheck(daysFromNow(30))).toMatchObject({ notified: 1 });
+
+      // Comes online (a new session) -> re-armed; a second stretch notifies again.
+      await onlineSessionService.open(id, daysFromNow(40));
+      expect((await reloadDoctor(id))!.retainerUsage.inactivityNotifiedAt).toBeNull();
+      await onlineSessionService.close(id, daysFromNow(41), 'offline');
+      expect(await retainerService.runInactivityCheck(daysFromNow(45))).toMatchObject({ notified: 0 });
+      expect(await retainerService.runInactivityCheck(daysFromNow(49))).toMatchObject({ notified: 1 });
+      expect(await OutboxEvent.countDocuments({ type: 'retainer.inactivity_admin_notice' })).toBe(4); // 2 admins x 2 stretches
+    });
+
+    it('the number of days comes from settings; commission doctors are never checked', async () => {
+      await adminAuth();
+      await PlatformSetting.updateOne({}, { $set: { retainerInactivityAlertDays: 2 } });
+      const ret = await makeDoctor({ online: false, payoutMode: 'retainer' });
+      await Doctor.updateOne({ _id: ret.doctor._id }, { $set: { 'retainerUsage.periodStartedAt': new Date() } });
+      await makeDoctor({ online: false });
+      expect(await retainerService.runInactivityCheck(daysFromNow(1))).toMatchObject({ checked: 1, notified: 0 });
+      expect(await retainerService.runInactivityCheck(daysFromNow(3))).toMatchObject({ checked: 1, notified: 1 });
+    });
+
+    it('usage shows lastOnlineAt and isOnlineNow', async () => {
+      const admin = await adminAuth();
+      const doc = await makeDoctor({ online: false, payoutMode: 'retainer' });
+      const before = (await request(app).get(`/api/v1/admin/doctors/${doc.doctor._id}/usage`).set(admin.auth)).body.data;
+      expect(before).toMatchObject({ lastOnlineAt: null, isOnlineNow: false, thresholds: { inactivityDays: 7 }, inactivityNotifiedAt: null });
+      await presenceService.goOnline(String(doc.user._id));
+      const list = (await request(app).get('/api/v1/admin/doctors/usage').set(admin.auth)).body.data;
+      expect(list[0]).toMatchObject({ isOnlineNow: true, lifetime: { settledPeriods: 0 } });
+      expect(list[0].lastOnlineAt).toBeTruthy();
+    });
+  });
+
+  // ------------------------------------------------------------------ rates
+  describe('rates of retainer doctors', () => {
+    const adminRates = (auth: Record<string, string>, id: unknown, body: object) =>
+      request(app).put(`/api/v1/admin/doctors/${id}/rates`).set(auth).send(body);
+    const doctorRates = (auth: Record<string, string>, body: object) =>
+      request(app).put('/api/v1/doctor/rates').set(auth).send(body);
+
+    it('a retainer doctor cannot edit their own rates (403 with a clear message)', async () => {
+      const doc = await makeDoctor({ online: false, payoutMode: 'retainer' });
+      const res = await doctorRates(doc.auth, { consultationRateDayPaise: 9900, consultationRateNightPaise: 9900 });
+      expect(res.status).toBe(403);
+      expect(res.body.message).toMatch(/set by the admin while you are on a retainer/);
+      expect(await reloadDoctor(doc.doctor._id)).toMatchObject({ consultationRateDayPaise: 1500, consultationRateNightPaise: 2500 });
+      expect(await SettingChangeLog.countDocuments({ entityId: doc.doctor._id })).toBe(0);
+    });
+
+    it('the admin sets them, audited; new calls snapshot the admin rate', async () => {
+      const admin = await adminAuth();
+      const doc = await makeDoctor({ payoutMode: 'retainer' });
+      const res = await adminRates(admin.auth, doc.doctor._id, { consultationRateDayPaise: 4000, consultationRateNightPaise: 6000 });
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({ id: String(doc.doctor._id), consultationRateDayPaise: 4000, consultationRateNightPaise: 6000, changed: true });
+
+      const logs = await SettingChangeLog.find({ entityId: doc.doctor._id }).lean();
+      expect(logs.map((l) => [l.field, l.oldValue, l.newValue]).sort()).toEqual([
+        ['consultationRateDayPaise', 1500, 4000], ['consultationRateNightPaise', 2500, 6000],
+      ]);
+      expect(logs.every((l) => String(l.changedBy) === String(admin.user._id))).toBe(true);
+
+      const again = await adminRates(admin.auth, doc.doctor._id, { consultationRateDayPaise: 4000, consultationRateNightPaise: 6000 });
+      expect(again.body.data.changed).toBe(false);
+      expect(await SettingChangeLog.countDocuments({ entityId: doc.doctor._id })).toBe(2);
+
+      const { call } = await activeCall(doc);
+      expect(call.ratePaisePerMin).toBe(4000);
+    });
+
+    it('refusals: commission doctor 409, invalid body 400, unknown 404, admin only', async () => {
+      const admin = await adminAuth();
+      const commission = await makeDoctor({ online: false });
+      const ok = { consultationRateDayPaise: 4000, consultationRateNightPaise: 6000 };
+      expect((await adminRates(admin.auth, commission.doctor._id, ok)).status).toBe(409);
+      const ret = await makeDoctor({ online: false, payoutMode: 'retainer' });
+      for (const body of [
+        { consultationRateDayPaise: 40.5, consultationRateNightPaise: 6000 },
+        { consultationRateDayPaise: 0, consultationRateNightPaise: 6000 },
+        { consultationRateDayPaise: 4000 },
+        { ...ok, commissionPercent: 0 },
+      ]) {
+        expect((await adminRates(admin.auth, ret.doctor._id, body)).status).toBe(400);
+      }
+      expect((await adminRates(admin.auth, new mongoose.Types.ObjectId(), ok)).status).toBe(404);
+      expect((await adminRates(ret.auth, ret.doctor._id, ok)).status).toBe(403);
+      expect((await request(app).put(`/api/v1/admin/doctors/${ret.doctor._id}/rates`).send(ok)).status).toBe(401);
+      expect(await reloadDoctor(ret.doctor._id)).toMatchObject({ consultationRateDayPaise: 1500, consultationRateNightPaise: 2500 });
+    });
+
+    it('on a switch to commission the admin-set rates stay, and the doctor may edit them again', async () => {
+      const admin = await adminAuth();
+      const doc = await makeDoctor({ online: false, payoutMode: 'retainer' });
+      await adminRates(admin.auth, doc.doctor._id, { consultationRateDayPaise: 4000, consultationRateNightPaise: 6000 });
+      await setMode(admin.auth, doc.doctor._id, 'commission');
+      expect(await reloadDoctor(doc.doctor._id)).toMatchObject({ consultationRateDayPaise: 4000, consultationRateNightPaise: 6000 });
+      const res = await doctorRates(doc.auth, { consultationRateDayPaise: 3000, consultationRateNightPaise: 5000 });
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({ consultationRateDayPaise: 3000, consultationRateNightPaise: 5000 });
+      expect(res.body.data.changed).toBeUndefined();
     });
   });
 });

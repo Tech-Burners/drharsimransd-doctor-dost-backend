@@ -3,14 +3,22 @@
 // "is this doctor online now"; sessions are the history used for retainer online hours.
 import { ClientSession, Types } from 'mongoose';
 import { logger } from '../../../shared/logger';
+import { Doctor } from '../doctor/doctor.model';
 import { DoctorOnlineSession, ONLINE_SESSION_END_REASON, TOnlineSessionEndReason } from './onlineSession.model';
 
 const isDuplicateKey = (err: unknown) => (err as { code?: number })?.code === 11000;
 
-/** Open a session unless one is already open. Never throws for "already open". */
+/**
+ * Open a session unless one is already open. Never throws for "already open". A new session
+ * ends any inactivity stretch, so the retainer inactivity alert is re-armed here.
+ */
 const open = async (doctorId: string | Types.ObjectId, now: Date = new Date()): Promise<boolean> => {
   try {
     await DoctorOnlineSession.create({ doctorId, startedAt: now, lastSeenAt: now, isOpen: true });
+    await Doctor.updateOne(
+      { _id: doctorId, 'retainerUsage.inactivityNotifiedAt': { $ne: null } },
+      { $set: { 'retainerUsage.inactivityNotifiedAt': null } },
+    );
     return true;
   } catch (err) {
     if (isDuplicateKey(err)) return false;
@@ -103,4 +111,29 @@ const onlineSecondsBetween = async (
   return Math.floor(ms / 1000);
 };
 
-export const onlineSessionService = { open, close, sweep, onlineSecondsBetween };
+export interface LastOnline {
+  /** End of the latest session (lastSeenAt while it is still open), or null if never online. */
+  lastOnlineAt: Date | null;
+  isOnlineNow: boolean;
+}
+
+/** Latest online session per doctor, in one query. Sessions never overlap for one doctor. */
+const lastOnlineOf = async (
+  doctorIds: Types.ObjectId[],
+  session?: ClientSession,
+): Promise<Map<string, LastOnline>> => {
+  const out = new Map<string, LastOnline>();
+  if (doctorIds.length === 0) return out;
+  const agg = DoctorOnlineSession.aggregate<{ _id: Types.ObjectId; isOpen: boolean; lastSeenAt: Date; endedAt: Date | null }>([
+    { $match: { doctorId: { $in: doctorIds } } },
+    { $sort: { doctorId: 1, startedAt: -1 } },
+    { $group: { _id: '$doctorId', isOpen: { $first: '$isOpen' }, lastSeenAt: { $first: '$lastSeenAt' }, endedAt: { $first: '$endedAt' } } },
+  ]);
+  if (session) agg.session(session);
+  for (const r of await agg) {
+    out.set(String(r._id), { lastOnlineAt: r.isOpen ? r.lastSeenAt : (r.endedAt ?? r.lastSeenAt), isOnlineNow: r.isOpen });
+  }
+  return out;
+};
+
+export const onlineSessionService = { open, close, sweep, onlineSecondsBetween, lastOnlineOf };
