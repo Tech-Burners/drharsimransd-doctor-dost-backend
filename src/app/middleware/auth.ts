@@ -51,6 +51,23 @@ export const authenticate: RequestHandler = catchAsync(async (req, _res, next) =
   next();
 });
 
+/**
+ * For public routes that behave differently for a signed-in caller (e.g. per-user rate
+ * limits). A valid token attaches req.user; a missing or invalid one leaves the request
+ * anonymous. Never use it to protect anything.
+ */
+export const optionalAuthenticate: RequestHandler = catchAsync(async (req, _res, next) => {
+  const token = readToken(req);
+  if (token) {
+    try {
+      req.user = await verifyAccessToken(token);
+    } catch {
+      // anonymous
+    }
+  }
+  next();
+});
+
 /** Layer 2. Must run after authenticate. */
 export const requireRole =
   (...roles: string[]): RequestHandler =>

@@ -12,6 +12,7 @@ import { authRoutes } from './auth.route';
 import { User } from '../user/user.model';
 import { Doctor } from '../doctor/doctor.model';
 import Otp from '../otp/otp.model';
+import { otpService } from '../otp/otp.service';
 import { RefreshToken } from '../refreshToken/refreshToken.model';
 import { USER_ROLE } from '../user/user.constants';
 import { assertDoctorMayBeApproved, assertDoctorMayGoOnline } from '../doctor/doctor.gate';
@@ -750,6 +751,121 @@ describe('Phase 4 auth', () => {
       const { accessToken } = await signIn(doctor);
       expect((await sendWith(accessToken, { phone: '+919833344455' })).status).toBe(409);
       expect((await User.findById(doctor._id))?.phone).toBe(doctor.phone);
+    });
+  });
+
+  // ------------------------------------------------ phone claims (anti-squatting)
+  describe('phone claims', () => {
+    const HOUR = 3600 * 1000;
+    const X = '+919855566677';
+    const sendWith = (token: string, body?: object) => {
+      const r = request(app).post('/api/v1/auth/phone/send-otp').set(bearer(token));
+      return body ? r.send(body) : r;
+    };
+    const verifyWith = (token: string, otp: string) =>
+      request(app).post('/api/v1/auth/phone/verify').set(bearer(token)).send({ otp });
+    const age = (id: unknown, hours: number) =>
+      User.updateOne({ _id: id }, { $set: { phoneClaimedAt: new Date(Date.now() - hours * HOUR) } });
+    afterEach(() => {
+      config.phone_claim_ttl_hours = 24;
+    });
+
+    it('a claim is stamped, blocks other doctors for 24 h, then is released and moved', async () => {
+      const a = await makeUser(USER_ROLE.DOCTOR, { phone: '' });
+      const b = await makeUser(USER_ROLE.DOCTOR, { phone: '' });
+      const ta = (await signIn(a)).accessToken;
+      const tb = (await signIn(b)).accessToken;
+
+      expect((await sendWith(ta, { phone: X })).status).toBe(200);
+      expect((await User.findById(a._id))!.phoneClaimedAt).toBeInstanceOf(Date);
+
+      expect((await sendWith(tb, { phone: X })).status).toBe(409);
+      await age(a._id, 23);
+      expect((await sendWith(tb, { phone: X })).status).toBe(409);
+
+      await age(a._id, 25);
+      redis.advance(120); // past the per-number OTP resend cooldown
+      expect((await sendWith(tb, { phone: X })).status).toBe(200);
+      expect(await User.findById(a._id)).toMatchObject({ phone: '', phoneClaimedAt: null, phoneVerified: false });
+      expect(await User.findById(b._id)).toMatchObject({ phone: X, phoneVerified: false });
+
+      // A can no longer verify it with the code that went to X earlier.
+      expect((await verifyWith(ta, sms.lastCodeTo(X)!)).status).toBe(400);
+      // B verifies with the code the owner of X received.
+      expect((await verifyWith(tb, sms.lastCodeTo(X)!)).status).toBe(200);
+      expect(await User.findById(b._id)).toMatchObject({ phone: X, phoneVerified: true, phoneClaimedAt: null });
+    });
+
+    it('the window is configurable (PHONE_CLAIM_TTL_HOURS)', async () => {
+      config.phone_claim_ttl_hours = 1;
+      const a = await makeUser(USER_ROLE.DOCTOR, { phone: X, phoneClaimedAt: new Date(Date.now() - 2 * HOUR) });
+      const b = await makeUser(USER_ROLE.DOCTOR, { phone: '' });
+      expect((await sendWith((await signIn(b)).accessToken, { phone: X })).status).toBe(200);
+      expect((await User.findById(a._id))!.phone).toBe('');
+    });
+
+    it('resending to your own number renews your claim', async () => {
+      const a = await makeUser(USER_ROLE.DOCTOR, { phone: X, phoneClaimedAt: new Date(Date.now() - 30 * HOUR) });
+      expect((await sendWith((await signIn(a)).accessToken)).status).toBe(200);
+      expect((await User.findById(a._id))!.phoneClaimedAt!.getTime()).toBeGreaterThan(Date.now() - 60 * 1000);
+    });
+
+    it('whoever verifies by OTP wins: other unverified claims on the number are cleared', async () => {
+      // Two unverified holders (data from before claims existed, or a lost race).
+      const a = await makeUser(USER_ROLE.DOCTOR, { phone: X });
+      const b = await makeUser(USER_ROLE.DOCTOR, { phone: X });
+      const tb = (await signIn(b)).accessToken;
+      // B cannot even send while A's claim is live; B obtained a code for X another way
+      // (here: issued directly), which is proof of owning the number.
+      expect((await sendWith(tb)).status).toBe(409);
+      const issued = await otpService.issueOtp({ sentTo: X, receiverType: 'phone', purpose: 'phone-verification' });
+      if (!issued.ok) throw new Error('otp not issued');
+      expect((await verifyWith(tb, issued.code)).status).toBe(200);
+      expect(await User.findById(b._id)).toMatchObject({ phone: X, phoneVerified: true });
+      expect(await User.findById(a._id)).toMatchObject({ phone: '', phoneVerified: false });
+    });
+
+    it('a verified number stays exclusive: never claimable, even long after, and a second verify is a 409', async () => {
+      const owner = await makeUser(USER_ROLE.DOCTOR, { phone: X, phoneVerified: true, phoneClaimedAt: null });
+      await User.updateOne({ _id: owner._id }, { $set: { createdAt: new Date(Date.now() - 1000 * HOUR) } }, { timestamps: false, strict: false });
+      const b = await makeUser(USER_ROLE.DOCTOR, { phone: '' });
+      const tb = (await signIn(b)).accessToken;
+      expect((await sendWith(tb, { phone: X })).status).toBe(409);
+      expect((await User.findById(owner._id))!.phone).toBe(X);
+
+      // Even if another account ends up holding the number unverified, it cannot verify it:
+      // the unique index on verified phones refuses.
+      await User.updateOne({ _id: b._id }, { $set: { phone: X } });
+      await Otp.deleteMany({});
+      const issued = await otpService.issueOtp({ sentTo: X, receiverType: 'phone', purpose: 'phone-verification' });
+      if (!issued.ok) throw new Error('otp not issued');
+      const res = await verifyWith(tb, issued.code);
+      expect(res.status).toBe(409);
+      expect((await User.findById(b._id))!.phoneVerified).toBe(false);
+      expect(await User.findById(owner._id)).toMatchObject({ phone: X, phoneVerified: true });
+    });
+
+    it('registration never reveals a taken number: the account is created without it', async () => {
+      await makeUser(USER_ROLE.DOCTOR, { phone: X });
+      const res = await request(app).post('/api/v1/auth/register').send({ email: 'late@example.com', password: PASSWORD, role: 'doctor', phone: X });
+      expect(res.status).toBe(201);
+      expect(await User.findOne({ email: 'late@example.com' })).toMatchObject({ phone: '', phoneClaimedAt: null });
+    });
+
+    it('registration takes over a stale claim and stamps its own', async () => {
+      const a = await makeUser(USER_ROLE.DOCTOR, { phone: X, phoneClaimedAt: new Date(Date.now() - 48 * HOUR) });
+      await request(app).post('/api/v1/auth/register').send({ email: 'new-doc@example.com', password: PASSWORD, role: 'doctor', phone: X });
+      const created = (await User.findOne({ email: 'new-doc@example.com' }))!;
+      expect(created.phone).toBe(X);
+      expect(created.phoneClaimedAt).toBeInstanceOf(Date);
+      expect((await User.findById(a._id))!.phone).toBe('');
+    });
+
+    it('patients are outside claims: the same number on many patients is fine', async () => {
+      await makeUser(USER_ROLE.DOCTOR, { phone: X, phoneVerified: true });
+      await makeUser(USER_ROLE.PATIENT, { phone: X });
+      await makeUser(USER_ROLE.PATIENT, { phone: X });
+      expect(await User.countDocuments({ phone: X })).toBe(3);
     });
   });
 

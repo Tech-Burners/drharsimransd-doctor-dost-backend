@@ -11,6 +11,7 @@ import { logger } from '../../../shared/logger';
 import { sendSms, SmsNotConfiguredError } from '../../../shared/sms';
 import config from '../../config';
 import { AUTH_LIMITS as L, PHONE_REGEX } from './auth.constants';
+import { PHONE_IN_USE_MESSAGE, phoneClaimService } from './phoneClaim.service';
 
 export interface Actor {
   userId: string;
@@ -50,19 +51,14 @@ const setUnverifiedPhone = async (actor: Actor, phone: string) => {
   if (current.phoneVerified) {
     throw new AppError(httpStatus.CONFLICT, 'Phone number is already verified');
   }
-  if (current.phone === phone) return;
-  try {
-    const updated = await User.findOneAndUpdate(
-      { _id: actor.userId, role: USER_ROLE.DOCTOR, phoneVerified: { $ne: true } },
-      { $set: { phone, phoneVerified: false } },
-    );
-    if (!updated) throw new AppError(httpStatus.CONFLICT, 'Phone number is already verified');
-  } catch (err) {
-    if ((err as { code?: number }).code === 11000) {
-      throw new AppError(httpStatus.CONFLICT, 'This phone number is already in use by another account');
-    }
-    throw err;
-  }
+  // (Re)claim: 409 while another doctor holds it; a stale claim elsewhere is released, and
+  // this account's claim window starts again.
+  const fields = await phoneClaimService.prepareClaim(actor.userId, phone);
+  const updated = await User.findOneAndUpdate(
+    { _id: actor.userId, role: USER_ROLE.DOCTOR, phoneVerified: { $ne: true } },
+    { $set: fields },
+  );
+  if (!updated) throw new AppError(httpStatus.CONFLICT, 'Phone number is already verified');
 };
 
 const sendOtp = async (actor: Actor, ip: string, phone?: string) => {
@@ -75,6 +71,9 @@ const sendOtp = async (actor: Actor, ip: string, phone?: string) => {
   if (user.phoneVerified) {
     throw new AppError(httpStatus.CONFLICT, 'Phone number is already verified');
   }
+  // Sending to the number already on the account renews its claim (or refuses if another
+  // doctor took it over after this claim expired).
+  if (!phone) await setUnverifiedPhone(actor, user.phone);
 
   const issued = await otpService.issueOtp({ sentTo: user.phone, receiverType: 'phone', purpose: PURPOSE });
   if (!issued.ok) {
@@ -131,14 +130,23 @@ const verifyOtp = async (actor: Actor, otp: string) => {
 
   // Only if the phone is still the one that was verified. The account and phone both come
   // from this actor's record, so no other user's document can be touched.
-  const updated = await User.findOneAndUpdate(
-    { _id: actor.userId, phone: user.phone, role: USER_ROLE.DOCTOR },
-    { $set: { phoneVerified: true } },
-    { new: true },
-  );
+  let updated;
+  try {
+    updated = await User.findOneAndUpdate(
+      { _id: actor.userId, phone: user.phone, role: USER_ROLE.DOCTOR },
+      { $set: { phoneVerified: true, phoneClaimedAt: null } },
+      { new: true },
+    );
+  } catch (err) {
+    // Another doctor verified this number first: verified phones are unique.
+    if ((err as { code?: number }).code === 11000) throw new AppError(httpStatus.CONFLICT, PHONE_IN_USE_MESSAGE);
+    throw err;
+  }
   if (!updated) {
     throw new AppError(httpStatus.CONFLICT, 'Your phone number changed during verification. Start again.');
   }
+  // Verified by OTP: the number is this doctor's. Unverified claims elsewhere are cleared.
+  await phoneClaimService.onVerified(actor.userId, user.phone);
 
   return { phoneVerified: true };
 };

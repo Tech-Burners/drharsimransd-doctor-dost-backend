@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import httpStatus from 'http-status'
-import mongoose from 'mongoose'
 import AppError from '../../error/AppError'
 import { User } from './user.model'
 import config from '../../config'
@@ -17,8 +16,7 @@ import { NOTIFICATION_TYPE } from '../notification/notification.constants'
 import { TUser, TUserCreate,} from './user.interface'
 import { Doctor } from '../doctor/doctor.model'
 import { TDoctorSpecialty } from '../doctor/doctor.interface'
-import { DOCTOR_PAYOUT_MODE } from '../doctor/doctor.constants'
-import { RETAINER_RATES_LOCKED_MESSAGE } from '../doctor/doctor.service'
+import { phoneClaimService, PHONE_IN_USE_MESSAGE } from '../auth/phoneClaim.service'
 
 
 export interface OTPVerifyAndCreateUserProps {
@@ -216,11 +214,20 @@ const updateUser = async (id: string, payload: Partial<TUser>) => {
     throw new AppError(httpStatus.BAD_REQUEST, 'User not found');
   }
 
-  // A different phone number is a different, unverified number.
+  // A different phone number is a different, unverified number. For a doctor it is also a
+  // claim (auth/phoneClaim.service.ts): 409 while another doctor holds it.
   const update: Record<string, unknown> = { ...rest };
+  delete update.phoneClaimedAt;
   if (typeof rest.phone === 'string' && rest.phone.trim() !== isUserExist.phone) {
-    update.phone = rest.phone.trim();
-    update.phoneVerified = false;
+    const phone = rest.phone.trim();
+    Object.assign(
+      update,
+      isUserExist.role === USER_ROLE.DOCTOR && phone
+        ? await phoneClaimService.prepareClaim(id, phone)
+        : { phone, phoneVerified: false, phoneClaimedAt: null },
+    );
+  } else {
+    delete update.phone;
   }
 
   let user;
@@ -228,7 +235,7 @@ const updateUser = async (id: string, payload: Partial<TUser>) => {
     user = await User.findByIdAndUpdate(id, update, { new: true });
   } catch (err) {
     if ((err as { code?: number }).code === 11000) {
-      throw new AppError(httpStatus.CONFLICT, 'This phone number is already in use by another account');
+      throw new AppError(httpStatus.CONFLICT, PHONE_IN_USE_MESSAGE);
     }
     throw err;
   }
@@ -273,93 +280,62 @@ export interface TCompleteDoctorProfile {
   registrationNumber: string;
   medicalCouncil: string;
   yearOfExperience: number;
-  dayRate?: number;
-  nightRate?: number;
   profileImage?: string;
   signaturePath?: string;
   certificatePath?: string;
 }
 
+/**
+ * Doctor onboarding profile. No rates here: they go through PUT /doctor/rates, which audits
+ * them and enforces the retainer lock (decision 43); a body carrying dayRate / nightRate is
+ * refused at validation. No transaction either (not one of the eight in CLAUDE.md): the
+ * account write goes first, so a phone conflict stops before the doctor profile changes.
+ */
 const completeDoctorProfile = async (
   userId: string,
   payload: TCompleteDoctorProfile,
+  now: Date = new Date(),
 ) => {
-  const session = await mongoose.startSession();
-
-  try {
-    let result: { user: TUser | null; doctor: any } | undefined;
-
-    await session.withTransaction(async () => {
-      const user = await User.findById(userId).session(session);
-
-      if (!user) {
-        throw new AppError(httpStatus.NOT_FOUND, 'User not found');
-      }
-
-      // Rates are optional here. A retainer doctor's rates belong to the admin (decision 43):
-      // the same 403 as PUT /doctor/rates if this would change them.
-      const hasRates = payload.dayRate !== undefined || payload.nightRate !== undefined;
-      const existing = hasRates
-        ? await Doctor.findOne({ userId }).select('payoutMode consultationRateDayPaise consultationRateNightPaise').session(session).lean()
-        : null;
-      if (
-        existing?.payoutMode === DOCTOR_PAYOUT_MODE.RETAINER &&
-        ((payload.dayRate !== undefined && Number(payload.dayRate) !== existing.consultationRateDayPaise) ||
-          (payload.nightRate !== undefined && Number(payload.nightRate) !== existing.consultationRateNightPaise))
-      ) {
-        throw new AppError(httpStatus.FORBIDDEN, RETAINER_RATES_LOCKED_MESSAGE);
-      }
-      const rates = {
-        ...(payload.dayRate !== undefined && { consultationRateDayPaise: payload.dayRate }),
-        ...(payload.nightRate !== undefined && { consultationRateNightPaise: payload.nightRate }),
-        ...(hasRates && { rateUpdatedAt: new Date() }),
-      };
-
-      const doctor = await Doctor.findOneAndUpdate(
-        { userId },
-        {
-          bio: payload.about,
-          qualification: payload.qualification,
-          specialty: payload.speciality,
-          registrationNumber: payload.registrationNumber,
-          medicalCouncil: payload.medicalCouncil,
-          experienceYears: payload.yearOfExperience,
-          ...rates,
-          ...(payload.signaturePath && {
-            signaturePath: payload.signaturePath,
-          }),
-          ...(payload.certificatePath && {
-            certificatePath: payload.certificatePath,
-          }),
-        },
-        { new: true, upsert: true, setDefaultsOnInsert: true, session },
-      );
-
-      const phone = payload.phone?.trim();
-      const phoneChanged = phone !== undefined && phone !== user.phone;
-      const updatedUser = await User.findByIdAndUpdate(
-        userId,
-        {
-          name: payload.name,
-          // A different phone number is a different, unverified number.
-          ...(phoneChanged && { phone, phoneVerified: false }),
-          ...(payload.profileImage && { profileImage: payload.profileImage }),
-        },
-        { new: true, session },
-      );
-
-      result = { user: updatedUser, doctor };
-    });
-
-    return result!;
-  } catch (err) {
-    if ((err as { code?: number }).code === 11000) {
-      throw new AppError(httpStatus.CONFLICT, 'This phone number is already in use by another account');
-    }
-    throw err;
-  } finally {
-    await session.endSession();
+  const user = await User.findById(userId);
+  if (!user) {
+    throw new AppError(httpStatus.NOT_FOUND, 'User not found');
   }
+
+  // A different phone number is a different, unverified number, and a claim.
+  const phone = payload.phone?.trim();
+  const phoneChanged = phone !== undefined && phone !== user.phone;
+  const phoneFields = phoneChanged
+    ? phone
+      ? await phoneClaimService.prepareClaim(userId, phone, now)
+      : { phone: '', phoneVerified: false, phoneClaimedAt: null }
+    : {};
+
+  const updatedUser = await User.findByIdAndUpdate(
+    userId,
+    {
+      name: payload.name,
+      ...phoneFields,
+      ...(payload.profileImage && { profileImage: payload.profileImage }),
+    },
+    { new: true },
+  );
+
+  const doctor = await Doctor.findOneAndUpdate(
+    { userId },
+    {
+      bio: payload.about,
+      qualification: payload.qualification,
+      specialty: payload.speciality,
+      registrationNumber: payload.registrationNumber,
+      medicalCouncil: payload.medicalCouncil,
+      experienceYears: payload.yearOfExperience,
+      ...(payload.signaturePath && { signaturePath: payload.signaturePath }),
+      ...(payload.certificatePath && { certificatePath: payload.certificatePath }),
+    },
+    { new: true, upsert: true, setDefaultsOnInsert: true },
+  );
+
+  return { user: updatedUser, doctor };
 };
 
 

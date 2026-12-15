@@ -96,6 +96,8 @@ export default {
   otp_expire_time: Number(process.env.OTP_EXPIRE_TIME || 5),
   otp_token_expire_time: process.env.OTP_TOKEN_EXPIRE_TIME,
   otp_max_attempts: Number(process.env.OTP_MAX_ATTEMPTS || 5),
+  // An unverified doctor phone blocks other doctors for this long, then is released.
+  phone_claim_ttl_hours: Number(process.env.PHONE_CLAIM_TTL_HOURS || 24),
 
   // Default Admin
   admin_email: process.env.ADMIN_EMAIL,

@@ -228,6 +228,10 @@ describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () 
 
   // ------------------------------------------------- profile routes touched for B1
   describe('profile routes', () => {
+    let d0: Doc;
+    beforeEach(async () => {
+      d0 = await makeDoctor({ online: false });
+    });
     const profile = {
       name: 'Asha Rao',
       about: 'GP',
@@ -256,13 +260,24 @@ describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () 
       expect(await User.findById(doc.user._id).lean()).toMatchObject({ phone: '+919800011122', phoneVerified: false });
     });
 
-    it('complete-doctor-profile cannot change a retainer doctor\'s admin-set rates (403); unchanged rates pass', async () => {
-      const doc = await makeDoctor({ online: false, payoutMode: 'retainer' });
-      const changed = await request(app).patch('/api/v1/users/complete-doctor-profile').set(doc.auth).send({ ...profile, dayRate: 9900, nightRate: 2500 });
-      expect(changed.status).toBe(403);
-      expect((await Doctor.findById(doc.doctor._id).lean())!.consultationRateDayPaise).toBe(1500);
-      const same = await request(app).patch('/api/v1/users/complete-doctor-profile').set(doc.auth).send({ ...profile, dayRate: 1500, nightRate: 2500 });
-      expect(same.status).toBe(200);
+    it('complete-doctor-profile refuses rates (400, use PUT /doctor/rates) and changes nothing', async () => {
+      for (const extra of [{ dayRate: 9900 }, { nightRate: 9900 }, { dayRate: 1500, nightRate: 2500 }]) {
+        const res = await request(app).patch('/api/v1/users/complete-doctor-profile').set(d0.auth).send({ ...profile, name: 'Changed', ...extra });
+        expect(res.status).toBe(400);
+        expect(JSON.stringify(res.body)).toContain('PUT /doctor/rates');
+      }
+      expect(await Doctor.findById(d0.doctor._id).lean()).toMatchObject({ consultationRateDayPaise: 1500, consultationRateNightPaise: 2500 });
+      expect((await User.findById(d0.user._id).lean())!.name).not.toBe('Changed');
+      // The onboarding path the app uses instead: PUT /doctor/rates (audited).
+      expect((await request(app).put('/api/v1/doctor/rates').set(d0.auth).send({ consultationRateDayPaise: 2000, consultationRateNightPaise: 3000 })).status).toBe(200);
+    });
+
+    it('complete-doctor-profile: a phone conflict leaves the doctor profile untouched', async () => {
+      const other = await makeDoctor({ online: false });
+      const doc = await makeDoctor({ online: false });
+      const res = await request(app).patch('/api/v1/users/complete-doctor-profile').set(doc.auth).send({ ...profile, about: 'Should not land', phone: other.user.phone });
+      expect(res.status).toBe(409);
+      expect((await Doctor.findById(doc.doctor._id).lean())!.bio).not.toBe('Should not land');
     });
 
     it('change-password validates the body', async () => {

@@ -116,8 +116,6 @@ describe('Phase 8: PUT /doctor/profile', () => {
       registrationNumber: 'LEG-1',
       medicalCouncil: 'TMC',
       yearOfExperience: 3,
-      dayRate: 1500,
-      nightRate: 2500,
       certificatePath: 'uploads/profile/cert-legacy.pdf',
       signaturePath: 'uploads/profile/sig-legacy.png',
     });

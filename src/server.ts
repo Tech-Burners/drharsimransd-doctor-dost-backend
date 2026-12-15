@@ -7,6 +7,7 @@ import app from './app';
 import colors from 'colors'; // Ensure correct import
 import config from './app/config';
 import createDefaultAdmin from './app/DB/createDefaultAdmin';
+import { migrateUserPhoneIndex } from './app/DB/migrateUserPhoneIndex';
 import { initSocketIO } from './socket';
 import { logger } from './shared/logger';
 import { connectMongo } from './shared/db';
@@ -57,6 +58,9 @@ async function main() {
 
     //create a defult admin
     createDefaultAdmin()
+
+    // Idempotent: the doctor phone index now covers verified phones only.
+    await migrateUserPhoneIndex().catch((err) => logger.error({ err }, 'phone index migration failed'));
 
 
     // Start HTTP server

@@ -10,6 +10,7 @@ import { TUserRole } from '../user/user.interface';
 import { clear, enforce, hit, lock, lockRemaining } from '../../../shared/rateLimit';
 import { logger } from '../../../shared/logger';
 import { AUTH_LIMITS as L } from './auth.constants';
+import { phoneClaimService } from './phoneClaim.service';
 import {
   issueTokenPair,
   revokeAllRefreshTokens,
@@ -69,19 +70,35 @@ const register = async (
   const role = payload.role === USER_ROLE.DOCTOR ? USER_ROLE.DOCTOR : USER_ROLE.PATIENT;
   const name = payload.name?.trim() || '';
 
+  // A doctor's phone is a claim (auth/phoneClaim.service.ts). If another doctor holds the
+  // number, the account is created without it, silently: the response must not reveal it.
+  // The doctor adds a number later through /auth/phone/send-otp.
+  const now = new Date();
+  let phone = payload.phone?.trim() || '';
+  let phoneClaimedAt: Date | null = null;
+  if (role === USER_ROLE.DOCTOR && phone) {
+    if (await phoneClaimService.isClaimable(phone, now)) {
+      await phoneClaimService.releaseStaleClaims(null, phone, now);
+      phoneClaimedAt = now;
+    } else {
+      phone = '';
+    }
+  }
+
   try {
     await User.create({
       name,
       email,
       password: payload.password,
       role,
-      phone: payload.phone?.trim() || '',
+      phone,
+      phoneClaimedAt,
       status: USER_STATUS.ACTIVE,
     });
     await issueEmailCode(email, 'email-verification', 'Verify your email', name);
   } catch (err) {
     if ((err as { code?: number }).code !== 11000) throw err;
-    // Already registered (or the doctor phone is taken). Say nothing; if the owner never
+    // Already registered. Say nothing; if the owner never
     // verified their address, send them a fresh code.
     const existing = await User.findOne({ email });
     if (existing && !existing.emailVerified && existing.status === USER_STATUS.ACTIVE) {

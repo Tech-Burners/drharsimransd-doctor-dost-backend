@@ -64,20 +64,15 @@ const completeDoctorProfileBody = z.object({
       .number()
       .int({ message: 'Year of experience must be a whole number' })
       .min(0, { message: 'Year of experience cannot be negative' }),
-    // Integer paise. Optional; refused for a retainer doctor whose rates the admin sets
-    // (decision 43) unless unchanged. PUT /doctor/rates is the dedicated, audited endpoint.
-    dayRate: z.coerce
-      .number()
-      .int({ message: 'Day rate must be a whole number' })
-      .min(0, { message: 'Day rate cannot be negative' })
-      .optional(),
-    nightRate: z.coerce
-      .number()
-      .int({ message: 'Night rate must be a whole number' })
-      .min(0, { message: 'Night rate cannot be negative' })
-      .optional(),
 });
-const completeDoctorProfileSchema = z.object({ body: completeDoctorProfileBody });
+// Rates are not set here: PUT /doctor/rates audits them and enforces the retainer lock
+// (decision 43). A body that still carries them is refused rather than silently ignored.
+export const RATES_MOVED_MESSAGE = 'Rates are set with PUT /doctor/rates, not here';
+const completeDoctorProfileSchema = z.object({
+  body: completeDoctorProfileBody
+    .passthrough()
+    .refine((b) => !('dayRate' in b) && !('nightRate' in b), { message: RATES_MOVED_MESSAGE, path: ['dayRate'] }),
+});
 
 // PATCH /users/update-my-profile. Not strict: the service drops protected fields itself.
 const updateMyProfileBody = z.object({

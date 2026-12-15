@@ -15,6 +15,7 @@ export interface TUser {
   gender?: TGender;
   dateOfBirth?: Date;
   phoneVerified: boolean;
+  phoneClaimedAt?: Date | null;
   emailVerified: boolean;
   tokenVersion: number;
   status: TUserStatus;

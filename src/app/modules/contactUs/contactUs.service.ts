@@ -3,6 +3,8 @@ import AppError from '../../error/AppError';
 import { sendEmail } from '../../utils/mailSender';
 import config from '../../config';
 import { logger } from '../../../shared/logger';
+import { enforce } from '../../../shared/rateLimit';
+import { CONTACT_LIMITS } from './contactUs.constants';
 
 interface ContactUsPayload {
   name: string;
@@ -16,7 +18,13 @@ interface ContactUsPayload {
 const escapeHtml = (v: string) =>
   v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const contactUs = async (payload: ContactUsPayload) => {
+const contactUs = async (payload: ContactUsPayload, meta: { ip: string; userId?: string }) => {
+  const message429 = 'Too many messages. Please try again later.';
+  await enforce(`contact:ip:${meta.ip}`, CONTACT_LIMITS.IP_PER_HOUR, CONTACT_LIMITS.WINDOW_SECONDS, message429);
+  if (meta.userId) {
+    await enforce(`contact:user:${meta.userId}`, CONTACT_LIMITS.USER_PER_HOUR, CONTACT_LIMITS.WINDOW_SECONDS, message429);
+  }
+
   const raw = payload;
   const name = raw.name && escapeHtml(raw.name);
   const companyName = raw.companyName && escapeHtml(raw.companyName);

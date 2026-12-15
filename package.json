@@ -16,7 +16,8 @@
     "start:worker": "node ./dist/worker.js",
     "seed": "ts-node --transpile-only src/seed.ts",
     "test:integration": "jest --testPathPattern \"\\.int\\.test\"",
-    "openapi:export": "ts-node --transpile-only src/scripts/exportOpenApi.ts"
+    "openapi:export": "ts-node --transpile-only src/scripts/exportOpenApi.ts",
+    "migrate:phone-index": "ts-node --transpile-only src/scripts/migratePhoneIndex.ts"
   },
   "keywords": [],
   "author": "Rasel Chowdhury",

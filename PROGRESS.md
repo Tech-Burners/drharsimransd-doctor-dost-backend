@@ -31,6 +31,22 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
+**Follow-up fixes (committed).**
+- `complete-doctor-profile` no longer sets rates (400 if dayRate / nightRate are sent; the app calls
+  the audited `PUT /doctor/rates`) and no longer opens its own transaction: the account write goes
+  first (a phone conflict stops it), then the doctor profile.
+- Phone squatting: `User.phoneClaimedAt`; the unique doctor phone index now covers VERIFIED
+  phones only (`phone_1_verified_doctor`). An unverified claim blocks other doctors for
+  `PHONE_CLAIM_TTL_HOURS` (env, default 24; accounts without a stamp fall back to createdAt), then
+  another doctor's claim releases it. Verifying by OTP clears other unverified claims; a second
+  verify of a verified number is a 409. Registration with a held number creates the account
+  without it (no enumeration). Applied in register, send-otp (resend renews the claim),
+  complete-doctor-profile and update-my-profile. Startup migration `DB/migrateUserPhoneIndex.ts`
+  (also `npm run migrate:phone-index`) drops the old `phone_1` index.
+- `POST /contactUs`: Redis limits, 5/hour per IP and 5/hour per signed-in user
+  (`optionalAuthenticate`; an invalid token is treated as anonymous).
+- Add `PHONE_CLAIM_TTL_HOURS` to `.env.example` by hand (optional, default 24).
+
 **App integration backend changes (B1–B4): DONE (committed).**
 - B1: phone optional at `/auth/register` for every role. `POST /auth/phone/send-otp` takes an
   optional `{ phone }` (country code) that is set on the doctor's own account, unverified, before

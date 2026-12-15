@@ -52,6 +52,12 @@ const userSchema = new Schema<TUser>(
       type: Boolean,
       default: false,
     },
+    // When an unverified doctor phone was claimed. The claim blocks other doctors for
+    // PHONE_CLAIM_TTL_HOURS only (auth/phoneClaim.service.ts). null once verified or cleared.
+    phoneClaimedAt: {
+      type: Date,
+      default: null,
+    },
     // Set by POST /auth/verify-email, or at creation by the older OTP-first signup.
     emailVerified: {
       type: Boolean,
@@ -89,17 +95,20 @@ userSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
 
-// Phone is unique among non-deleted doctors only. Patients may leave it empty.
-// `phone: { $gt: '' }` is an addition to the planned filter: doctors are created
-// with phone '' until they complete their profile, and without it the second such
-// doctor would collide on the empty string.
+// A VERIFIED phone is unique among non-deleted doctors. An unverified one is only a claim,
+// exclusive for PHONE_CLAIM_TTL_HOURS through auth/phoneClaim.service.ts, so it is not in
+// this index. Patients may leave the phone empty and are not covered.
+// Existing databases carry the older index (unverified phones included): the startup
+// migration DB/migrateUserPhoneIndex.ts replaces it.
 userSchema.index(
   { phone: 1 },
   {
+    name: 'phone_1_verified_doctor',
     unique: true,
     partialFilterExpression: {
       role: USER_ROLE.DOCTOR,
       isDeleted: false,
+      phoneVerified: true,
       phone: { $gt: '' },
     },
   },
