@@ -4,6 +4,7 @@ import app from '../../../app';
 import { useTestDb } from '../../../test/helpers/db';
 import { installDoubles, makeDoctor, makePatient, removeDoubles } from '../../../test/helpers/callFixtures';
 import { Doctor } from '../doctor/doctor.model';
+import { User } from '../user/user.model';
 import { DoctorVerification } from './doctorVerification.model';
 import { VERIFICATION_STATUS } from './doctorVerification.constants';
 
@@ -140,8 +141,13 @@ describe('Phase 8: POST /doctor/verification', () => {
     expect(await DoctorVerification.countDocuments({ doctorId: doctor._id })).toBe(1);
   });
 
-  it('allows submit when phone is not verified (approval-time gate only)', async () => {
-    const { auth } = await withCert({ phoneVerified: false });
+  it('refuses submit until the phone is verified (403), and creates nothing', async () => {
+    const { doctor, auth } = await withCert({ phoneVerified: false });
+    const res = await submit(auth);
+    expect(res.status).toBe(403);
+    expect(res.body.message).toMatch(/phone/i);
+    expect(await DoctorVerification.countDocuments({ doctorId: doctor._id })).toBe(0);
+    await User.updateOne({ _id: doctor.userId }, { $set: { phoneVerified: true } });
     expect((await submit(auth)).status).toBe(201);
   });
 

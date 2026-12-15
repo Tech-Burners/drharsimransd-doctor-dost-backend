@@ -4,7 +4,7 @@ import { authenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
 import { requireIdempotency } from '../../middleware/requireIdempotency';
 import { USER_ROLE } from '../user/user.constants';
-import { registerRoute } from '../../../shared/openapi';
+import { ok, registerRoute } from '../../../shared/openapi';
 import { doctorBodies, doctorValidation } from './doctor.validation';
 import { doctorController } from './doctor.controller';
 
@@ -86,6 +86,8 @@ doctorPublicRoutes.get(
   doctorController.getPublicById,
 );
 
+doctorSelfRoutes.get('/me', authenticate, requireRole(USER_ROLE.DOCTOR), doctorController.getMe);
+
 doctorSelfRoutes.put(
   '/rates',
   authenticate,
@@ -111,6 +113,78 @@ doctorSelfRoutes.put(
 );
 
 const bearer = [{ bearerAuth: [] }];
+
+const paise = z.number().int().openapi({ description: 'Integer paise' });
+const DoctorOwnProfileSchema = z.object({
+  bio: z.string(),
+  qualification: z.string(),
+  specialty: z.string().nullable(),
+  registrationNumber: z.string(),
+  medicalCouncil: z.string(),
+  experienceYears: z.number().int(),
+  languagesSpoken: z.array(z.string()),
+  conditionsTreated: z.array(z.string()),
+  isAvailableForUrgentCalls: z.boolean(),
+  preferredPayout: z.enum(['bank', 'upi']).nullable(),
+  bankAccountName: z.string().nullable(),
+  bankAccountNumber: z.string().nullable().openapi({ description: 'Masked, last 4 digits only' }),
+  bankName: z.string().nullable(),
+  bankIfsc: z.string().nullable(),
+  upiId: z.string().nullable(),
+  certificatePath: z.string(),
+  signaturePath: z.string(),
+});
+export const DoctorMeSchema = z
+  .object({
+    id: z.string(),
+    userId: z.string(),
+    name: z.string(),
+    email: z.string(),
+    phone: z.string().nullable(),
+    phoneVerified: z.boolean(),
+    emailVerified: z.boolean(),
+    profileImage: z.string().nullable(),
+    gender: z.enum(['male', 'female', 'other']).nullable(),
+    dateOfBirth: z.string().datetime().nullable(),
+    profile: DoctorOwnProfileSchema,
+    rates: z.object({
+      consultationRateDayPaise: paise.nullable(),
+      consultationRateNightPaise: paise.nullable(),
+      rateUpdatedAt: z.string().datetime().nullable(),
+      editableByDoctor: z.boolean().openapi({ description: 'false while on a retainer (the admin sets the rates)' }),
+    }),
+    payoutMode: z.enum(['commission', 'retainer']),
+    approvalStatus: z.enum(['pending', 'approved', 'rejected', 'suspended']),
+    isOnline: z.boolean(),
+    ratingAvg: z.number(),
+    ratingCount: z.number().int(),
+    reviewsPublic: z.boolean(),
+    today: z.object({
+      date: z.string().openapi({ description: 'IST calendar day, yyyy-MM-dd' }),
+      calls: z.number().int().openapi({ description: 'Completed or low-balance-ended calls that ended today' }),
+      billedMinutes: z.number().int(),
+      talkSeconds: z.number().int(),
+      earningsPaise: paise
+        .nullable()
+        .openapi({ description: 'Net of today\'s held, released or withdrawn earnings. null for a retainer doctor' }),
+    }),
+  })
+  .openapi('DoctorMe');
+
+registerRoute({
+  method: 'get',
+  path: '/doctor/me',
+  tags: ['doctor'],
+  summary:
+    'Doctor only. Home-screen view: account, profile, rates, payout mode, approval status, phone verification, presence, rating, and today\'s (IST) calls, minutes and earnings',
+  security: bearer,
+  responses: {
+    200: ok('The doctor\'s own view', DoctorMeSchema),
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not a doctor' },
+    404: { description: 'Doctor profile not found' },
+  },
+});
 
 registerRoute({
   method: 'put',

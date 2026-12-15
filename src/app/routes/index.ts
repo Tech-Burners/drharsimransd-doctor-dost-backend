@@ -32,6 +32,7 @@ import { notificationSettingRoutes } from "../modules/notificationSetting/notifi
 import { notificationRoutes } from "../modules/notification/notification.route";
 import { adminListRoutes } from "../modules/adminList/adminList.route";
 import { adminFindingRoutes } from "../modules/reconciliationFinding/finding.route";
+import { publicConfigRoutes } from "../modules/publicConfig/publicConfig.route";
 
 const router = Router();
 
@@ -39,6 +40,11 @@ const moduleRoutes = [
   {
     path: '/health',
     route: healthRoutes,
+  },
+  {
+    // Public, no auth: GET /config/public
+    path: '/config',
+    route: publicConfigRoutes,
   },
   {
     path: '/device-tokens',

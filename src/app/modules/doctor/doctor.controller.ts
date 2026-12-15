@@ -10,6 +10,11 @@ const actorOf = (req: Request) => ({
   role: req.user.role as string,
 });
 
+const getMe = catchAsync(async (req: Request, res: Response) => {
+  const data = await doctorService.getMe(actorOf(req));
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Doctor profile', data });
+});
+
 const updateRates = catchAsync(async (req: Request, res: Response) => {
   const data = await doctorService.updateRates(actorOf(req), {
     consultationRateDayPaise: req.body.consultationRateDayPaise,
@@ -134,6 +139,7 @@ const getRetainerUsage = catchAsync(async (req: Request, res: Response) => {
 });
 
 export const doctorController = {
+  getMe,
   updateRates,
   updateProfile,
   setAvailability,

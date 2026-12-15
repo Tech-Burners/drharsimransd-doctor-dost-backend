@@ -30,15 +30,46 @@ const loadDoctorUser = async (actor: Actor) => {
   if (!user.phone || !PHONE_REGEX.test(user.phone)) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      'No valid phone number on your account. Update it with the country code first.',
+      'No valid phone number on your account. Send one with the country code, e.g. { "phone": "+919876543210" }.',
     );
   }
   return user;
 };
 
-const sendOtp = async (actor: Actor, ip: string) => {
+/**
+ * A doctor with no verified phone may set the number here (registration no longer requires
+ * one). It is written to the actor's own account, unverified, before the code is sent; the
+ * verify step then confirms it. A verified phone is never replaced through this route.
+ */
+const setUnverifiedPhone = async (actor: Actor, phone: string) => {
+  const current = await User.findById(actor.userId).select('role phone phoneVerified').lean();
+  if (!current) throw new AppError(httpStatus.NOT_FOUND, 'User not found');
+  if (current.role !== USER_ROLE.DOCTOR) {
+    throw new AppError(httpStatus.FORBIDDEN, 'Only doctors verify a phone number');
+  }
+  if (current.phoneVerified) {
+    throw new AppError(httpStatus.CONFLICT, 'Phone number is already verified');
+  }
+  if (current.phone === phone) return;
+  try {
+    const updated = await User.findOneAndUpdate(
+      { _id: actor.userId, role: USER_ROLE.DOCTOR, phoneVerified: { $ne: true } },
+      { $set: { phone, phoneVerified: false } },
+    );
+    if (!updated) throw new AppError(httpStatus.CONFLICT, 'Phone number is already verified');
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) {
+      throw new AppError(httpStatus.CONFLICT, 'This phone number is already in use by another account');
+    }
+    throw err;
+  }
+};
+
+const sendOtp = async (actor: Actor, ip: string, phone?: string) => {
   await enforce(`phoneotp:send:user:${actor.userId}`, L.PHONE_SEND_USER_LIMIT, L.PHONE_SEND_WINDOW_S, 'Too many OTP requests. Try again later.');
   await enforce(`phoneotp:send:ip:${ip}`, L.PHONE_SEND_IP_LIMIT, L.PHONE_SEND_WINDOW_S, 'Too many OTP requests. Try again later.');
+
+  if (phone) await setUnverifiedPhone(actor, phone.trim());
 
   const user = await loadDoctorUser(actor);
   if (user.phoneVerified) {

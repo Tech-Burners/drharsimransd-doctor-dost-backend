@@ -2,7 +2,7 @@
 // No raw Date arithmetic on hours or minutes anywhere else (CLAUDE.md, Timezone).
 //
 // All window logic is evaluated in Asia/Kolkata on the server. Dates are stored in UTC.
-import { formatInTimeZone, toZonedTime } from 'date-fns-tz';
+import { formatInTimeZone, fromZonedTime, toZonedTime } from 'date-fns-tz';
 
 export const IST_TIMEZONE = 'Asia/Kolkata';
 
@@ -22,6 +22,29 @@ export const toIst = (date: Date): Date => toZonedTime(date, IST_TIMEZONE);
 export const istMinuteOfDay = (date: Date): number => {
   const [hh, mm] = formatInTimeZone(date, IST_TIMEZONE, 'HH:mm').split(':');
   return Number(hh) * 60 + Number(mm);
+};
+
+/**
+ * The IST calendar day containing `date`, as real UTC instants: [start, end). India has no
+ * daylight saving, so every IST day is exactly 24 hours; the next midnight is still derived
+ * through the time zone rather than by adding hours.
+ */
+export const istDayRange = (date: Date): { start: Date; end: Date; day: string } => {
+  const day = formatInTimeZone(date, IST_TIMEZONE, 'yyyy-MM-dd');
+  const start = fromZonedTime(`${day}T00:00:00`, IST_TIMEZONE);
+  // Noon of the following IST day is safely inside it; take that day's midnight.
+  const nextDay = formatInTimeZone(new Date(start.getTime() + 36 * 3600 * 1000), IST_TIMEZONE, 'yyyy-MM-dd');
+  const end = fromZonedTime(`${nextDay}T00:00:00`, IST_TIMEZONE);
+  return { start, end, day };
+};
+
+/** Whole years from a date of birth to `now`, by IST calendar date. null without a dob. */
+export const ageInYears = (dateOfBirth: Date | null | undefined, now: Date): number | null => {
+  if (!dateOfBirth) return null;
+  const [by, bm, bd] = formatInTimeZone(dateOfBirth, IST_TIMEZONE, 'yyyy-MM-dd').split('-').map(Number);
+  const [ny, nm, nd] = formatInTimeZone(now, IST_TIMEZONE, 'yyyy-MM-dd').split('-').map(Number);
+  const age = ny - by - (nm < bm || (nm === bm && nd < bd) ? 1 : 0);
+  return age >= 0 ? age : null;
 };
 
 const parseHHmm = (value: string): number => {

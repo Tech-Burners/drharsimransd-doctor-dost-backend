@@ -66,7 +66,7 @@ describe('Phase 6B: call billing', () => {
       expect(String(allowance.callId)).toBe(String(call._id));
 
       const history = await request(app).get('/api/v1/calls').set(patient.auth);
-      expect(history.body.data[0]).toMatchObject({ isFreeShortCall: true, status: 'completed', grossPaise: 0 });
+      expect(history.body.data[0]).toMatchObject({ isFreeShortCall: true, status: 'completed', chargedPaise: 0 });
       expect(d.realtime.to(String(patient.user._id), 'call:ended')[0].payload).toMatchObject({ isFreeShortCall: true, status: 'completed' });
     });
 

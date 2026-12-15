@@ -22,19 +22,16 @@ const phone = z.string().trim().regex(PHONE_REGEX, {
 
 const refreshToken = z.string({ required_error: 'Refresh token is required!' }).min(10);
 
-// Admins are never self-registered.
-const registerBody = z
-  .object({
-    name: z.string().trim().min(1).max(100).optional(),
-    email,
-    password: newPassword,
-    role: z.enum([USER_ROLE.PATIENT, USER_ROLE.DOCTOR]).optional(),
-    phone: phone.optional(),
-  })
-  .refine((b) => b.role !== USER_ROLE.DOCTOR || !!b.phone, {
-    message: 'Phone is required for doctors',
-    path: ['phone'],
-  });
+// Admins are never self-registered. The phone is optional for every role: a doctor adds
+// and verifies it later through /auth/phone/send-otp + /auth/phone/verify, and a verified
+// phone is required before the doctor can submit verification, be approved or go online.
+const registerBody = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  email,
+  password: newPassword,
+  role: z.enum([USER_ROLE.PATIENT, USER_ROLE.DOCTOR]).optional(),
+  phone: phone.optional(),
+});
 
 const loginBody = z.object({
   email: z.string({ required_error: 'Email is required!' }).trim().min(1),
@@ -46,6 +43,12 @@ const forgotBody = z.object({ email });
 const resetBody = z.object({ email, otp, newPassword });
 const verifyEmailBody = z.object({ email, otp });
 const phoneVerifyBody = z.object({ otp });
+const changePasswordBody = z.object({
+  oldPassword: z.string({ required_error: 'Old password is required!' }).min(1),
+  newPassword,
+});
+// Optional: the number to verify. Omitted, the code goes to the phone already on the account.
+const phoneSendBody = z.object({ phone: phone.optional() });
 
 export const authBodies = {
   registerBody,
@@ -55,6 +58,8 @@ export const authBodies = {
   resetBody,
   verifyEmailBody,
   phoneVerifyBody,
+  phoneSendBody,
+  changePasswordBody,
 };
 
 export const authValidation = {
@@ -66,4 +71,6 @@ export const authValidation = {
   resetPasswordSchema: z.object({ body: resetBody }),
   verifyEmailSchema: z.object({ body: verifyEmailBody }),
   phoneVerifySchema: z.object({ body: phoneVerifyBody }),
+  phoneSendSchema: z.object({ body: phoneSendBody.optional() }),
+  changePasswordSchema: z.object({ body: changePasswordBody }),
 };

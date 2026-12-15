@@ -25,8 +25,81 @@ registry.registerComponent('securitySchemes', 'bearerAuth', {
   bearerFormat: 'JWT',
 });
 
+// ---- Response envelope ------------------------------------------------------------
+// Every response is { success, message, data, meta } (utils/sendResponse.ts) and every
+// error is the same envelope with data: null and meta.errorSources (globalErrorhandler.ts).
+
+export const PageMetaSchema = registry.register(
+  'PageMeta',
+  z
+    .object({
+      page: z.number().int(),
+      limit: z.number().int(),
+      total: z.number().int(),
+      totalPage: z.number().int(),
+    })
+    .passthrough()
+    .openapi({ description: 'Pagination. Some lists add more keys (e.g. totals).' }),
+);
+
+export const ErrorEnvelopeSchema = registry.register(
+  'ErrorEnvelope',
+  z.object({
+    success: z.literal(false),
+    message: z.string(),
+    data: z.null(),
+    meta: z.object({
+      requestId: z.string().optional(),
+      errorSources: z.array(z.object({ path: z.union([z.string(), z.number()]), message: z.string() })),
+    }),
+  }),
+);
+
+const GenericEnvelopeSchema = registry.register(
+  'Envelope',
+  z.object({
+    success: z.literal(true),
+    message: z.string(),
+    data: z.any().openapi({ description: 'See the operation summary / description' }),
+    meta: z.record(z.unknown()).nullable(),
+  }),
+);
+
+/** The success envelope around a typed data schema. */
+export const envelope = (data: z.ZodTypeAny, meta: z.ZodTypeAny = z.null()) =>
+  z.object({ success: z.literal(true), message: z.string(), data, meta });
+
+/** A typed success response: { description, content: envelope(data) }. */
+export const ok = (description: string, data: z.ZodTypeAny, meta?: z.ZodTypeAny) => ({
+  description,
+  content: { 'application/json': { schema: envelope(data, meta) } },
+});
+
+/** A typed paginated success response: data is an array of item, meta is PageMeta. */
+export const okPage = (description: string, item: z.ZodTypeAny) => ok(description, z.array(item), PageMetaSchema);
+
+type Responses = RouteConfig['responses'];
+
+/**
+ * A response without content gets the envelope: the generic success envelope for 2xx,
+ * the error envelope otherwise. Routes that describe their data pass content via ok().
+ */
+const withEnvelopes = (responses: Responses): Responses => {
+  const out: Responses = {};
+  for (const [code, res] of Object.entries(responses)) {
+    const r = res as { description: string; content?: unknown };
+    if (r && typeof r === 'object' && 'description' in r && !r.content) {
+      const schema = /^2/.test(code) ? GenericEnvelopeSchema : ErrorEnvelopeSchema;
+      out[code] = { ...r, content: { 'application/json': { schema } } };
+    } else {
+      out[code] = res;
+    }
+  }
+  return out;
+};
+
 export const registerRoute = (route: RouteConfig): void => {
-  registry.registerPath(route);
+  registry.registerPath({ ...route, responses: withEnvelopes(route.responses) });
 };
 
 export const buildOpenApiDocument = () =>

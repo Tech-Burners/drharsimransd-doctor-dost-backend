@@ -43,7 +43,7 @@ registerRoute({
   path: '/doctor/verification',
   tags: ['doctor'],
   summary:
-    'Doctor only. Submit a verification attempt using the certificate already on the Doctor profile. attemptNo = last + 1. Blocked while a pending attempt exists or resubmission is disallowed. Does not change approvalStatus; phone verification is checked at approval time only',
+    'Doctor only. Submit a verification attempt using the certificate already on the Doctor profile. attemptNo = last + 1. Blocked while a pending attempt exists or resubmission is disallowed. Does not change approvalStatus. Requires a verified phone (403 until POST /auth/phone/verify succeeds); approval checks it again',
   security: bearer,
   request: {
     body: {
@@ -55,7 +55,7 @@ registerRoute({
     201: { description: 'Created attempt { id, attemptNo, status, certificatePath, submittedAt, … }' },
     400: { description: 'Validation error (unknown body keys such as doctorId)' },
     401: { description: 'Not authenticated' },
-    403: { description: 'Not a doctor, or resubmission disallowed' },
+    403: { description: 'Not a doctor, phone not verified, or resubmission disallowed' },
     404: { description: 'Doctor profile not found' },
     409: { description: 'Pending attempt exists, or concurrent duplicate attemptNo' },
     422: { description: 'Doctor has no certificatePath on profile' },

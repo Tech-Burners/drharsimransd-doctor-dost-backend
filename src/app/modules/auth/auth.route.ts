@@ -5,7 +5,7 @@ import { authenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
 import { authBodies, authValidation } from './auth.validation';
 import { USER_ROLE } from '../user/user.constants';
-import { registerRoute } from '../../../shared/openapi';
+import { ok, registerRoute } from '../../../shared/openapi';
 
 export const authRoutes = Router();
 
@@ -23,6 +23,7 @@ authRoutes
     '/phone/send-otp',
     authenticate,
     requireRole(USER_ROLE.DOCTOR),
+    validateRequest(authValidation.phoneSendSchema),
     authController.sendPhoneOtp,
   )
   .post(
@@ -37,6 +38,7 @@ authRoutes
     '/change-password',
     authenticate,
     requireRole(USER_ROLE.PATIENT, USER_ROLE.DOCTOR, USER_ROLE.ADMIN),
+    validateRequest(authValidation.changePasswordSchema),
     authController.changePassword,
   );
 
@@ -51,7 +53,7 @@ const common = {
   503: { description: 'Rate limiter (Redis) unavailable' },
 };
 
-registerRoute({ method: 'post', path: '/auth/register', tags: ['auth'], summary: 'Register a patient (default) or doctor. Identical response whether or not the email exists', request: body(authBodies.registerBody), responses: { 201: { description: 'Verification code sent if registrable' }, ...common } });
+registerRoute({ method: 'post', path: '/auth/register', tags: ['auth'], summary: 'Register a patient (default) or doctor. Identical response whether or not the email exists. phone is optional for every role: a doctor adds and verifies it later (POST /auth/phone/send-otp, then /auth/phone/verify) and needs it verified before POST /doctor/verification', request: body(authBodies.registerBody), responses: { 201: { description: 'Verification code sent if registrable' }, ...common } });
 registerRoute({ method: 'post', path: '/auth/login', tags: ['auth'], summary: 'Email + password, all roles', request: body(authBodies.loginBody), responses: { 200: { description: '{ user, accessToken, refreshToken }' }, 401: { description: 'Invalid email or password' }, 403: { description: 'Account blocked' }, ...common } });
 registerRoute({ method: 'post', path: '/auth/refresh', tags: ['auth'], summary: 'Rotate the refresh token. Reusing a spent token revokes every session', request: body(authBodies.refreshBody), responses: { 200: { description: '{ accessToken, refreshToken }' }, 401: { description: 'Invalid, expired or reused refresh token' } } });
 registerRoute({ method: 'post', path: '/auth/logout', tags: ['auth'], summary: 'Revoke one refresh token', request: body(authBodies.refreshBody), responses: { 200: { description: 'Logged out (idempotent)' } } });
@@ -59,5 +61,6 @@ registerRoute({ method: 'post', path: '/auth/logout-all', tags: ['auth'], summar
 registerRoute({ method: 'post', path: '/auth/forgot-password', tags: ['auth'], summary: 'Email a reset code. Same response whether or not the account exists', request: body(authBodies.forgotBody), responses: { 200: { description: 'Code sent if registered' }, ...common } });
 registerRoute({ method: 'post', path: '/auth/reset-password', tags: ['auth'], summary: 'Verify the code, set a new password, revoke all sessions', request: body(authBodies.resetBody), responses: { 200: { description: 'Password reset' }, ...common } });
 registerRoute({ method: 'post', path: '/auth/verify-email', tags: ['auth'], summary: 'Verify the emailed code', request: body(authBodies.verifyEmailBody), responses: { 200: { description: '{ emailVerified: true }' }, ...common } });
-registerRoute({ method: 'post', path: '/auth/phone/send-otp', tags: ['auth'], summary: 'Doctor only. SMS a code to the phone on the authenticated account. No body', security: bearer, responses: { 200: { description: '{ sentTo (masked), expiresInSeconds, resendAfterSeconds }' }, 401: { description: 'Not authenticated' }, 403: { description: 'Not a doctor' }, 409: { description: 'Already verified' }, 429: { description: 'Resend cooldown or rate limit' }, 502: { description: 'SMS delivery failed' }, 503: { description: 'SMS provider not configured' } } });
+registerRoute({ method: 'post', path: '/auth/phone/send-otp', tags: ['auth'], summary: 'Doctor only. SMS a code to the phone to verify. Optional body { phone } (with country code) sets that number on the account, unverified, first; omitted, the code goes to the phone already on the account. A verified phone is never replaced here', request: { body: { required: false, ...json(authBodies.phoneSendBody) } }, security: bearer, responses: { 200: ok('Code sent', z.object({ sentTo: z.string().openapi({ description: 'Masked, last 4 digits' }), expiresInSeconds: z.number().int(), resendAfterSeconds: z.number().int() })), 400: { description: 'Invalid phone format, or no phone on the account and none sent' }, 401: { description: 'Not authenticated' }, 403: { description: 'Not a doctor' }, 409: { description: 'Already verified, or the number is in use by another account' }, 429: { description: 'Resend cooldown or rate limit' }, 502: { description: 'SMS delivery failed' }, 503: { description: 'SMS provider not configured' } } });
+registerRoute({ method: 'patch', path: '/auth/change-password', tags: ['auth'], summary: 'Any signed-in role. Check the old password and set a new one', request: body(authBodies.changePasswordBody), security: bearer, responses: { 200: { description: 'Password changed. data is the user (no password)' }, 400: { description: 'Validation error (new password length)' }, 401: { description: 'Not authenticated' }, 403: { description: 'Old password does not match' }, 404: { description: 'User not found' } } });
 registerRoute({ method: 'post', path: '/auth/phone/verify', tags: ['auth'], summary: 'Doctor only. Verify the code and set User.phoneVerified', request: body(authBodies.phoneVerifyBody), security: bearer, responses: { 200: { description: '{ phoneVerified: true }' }, 400: { description: 'Incorrect, expired or already used code' }, 401: { description: 'Not authenticated' }, 403: { description: 'Not a doctor' }, 429: { description: 'Attempt ceiling reached or rate limited' } } });

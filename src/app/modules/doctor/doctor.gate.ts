@@ -18,6 +18,9 @@ export const assertDoctorMayGoOnline = async (actor: { userId: string }): Promis
   if (!user.phoneVerified) throw new AppError(httpStatus.FORBIDDEN, PHONE_MESSAGE);
 };
 
+/** Called before a doctor submits a verification attempt. 403 until the phone is verified. */
+export const assertDoctorPhoneVerified = assertDoctorMayGoOnline;
+
 /** Called by the verification service before an admin approves a doctor. */
 export const assertDoctorMayBeApproved = async (doctorId: string): Promise<void> => {
   const doctor = await Doctor.findById(doctorId).select('userId').lean();

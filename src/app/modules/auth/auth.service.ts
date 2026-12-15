@@ -67,9 +67,6 @@ const register = async (
 
   // Never admin, whatever was sent.
   const role = payload.role === USER_ROLE.DOCTOR ? USER_ROLE.DOCTOR : USER_ROLE.PATIENT;
-  if (role === USER_ROLE.DOCTOR && !payload.phone) {
-    throw new AppError(httpStatus.BAD_REQUEST, 'Phone is required for doctors');
-  }
   const name = payload.name?.trim() || '';
 
   try {

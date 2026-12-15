@@ -4,7 +4,7 @@ import { authenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
 import { requireIdempotency } from '../../middleware/requireIdempotency';
 import { USER_ROLE } from '../user/user.constants';
-import { registerRoute } from '../../../shared/openapi';
+import { ok, PageMetaSchema, registerRoute } from '../../../shared/openapi';
 import { callBodies, callValidation } from './call.validation';
 import { callController } from './call.controller';
 
@@ -42,8 +42,96 @@ registerRoute({
     429: { description: 'Call cooldown: wait before placing another call' },
   },
 });
-registerRoute({ method: 'get', path: '/calls', tags: ['calls'], summary: 'Own call history (patient or doctor; admin sees all). Each row carries isFreeShortCall', security: bearer, request: { query: callBodies.listQuery }, responses: { 200: { description: 'Calls, newest first, with pagination in meta' } } });
-registerRoute({ method: 'get', path: '/calls/{id}', tags: ['calls'], summary: 'One call. Only a party to the call (or an admin) can read it', security: bearer, request: { params: callBodies.idParams }, responses: { 200: { description: 'The call' }, 404: { description: 'Not found, or not yours' } } });
+// ---- Call views (call.view.ts), one shape per role ------------------------------------
+const paise = z.number().int().openapi({ description: 'Integer paise' });
+const ts = z.string().datetime().nullable();
+const callBase = {
+  id: z.string(),
+  status: z.enum(['ringing', 'rejected', 'missed', 'active', 'completed', 'ended_low_balance', 'failed']),
+  endReason: z.string().nullable(),
+  timeSlot: z.enum(['day', 'night']),
+  isUrgent: z.boolean(),
+  ratePaisePerMin: paise,
+  startedAt: ts,
+  answeredAt: ts,
+  endedAt: ts,
+  durationSeconds: z.number().int(),
+  billedMinutes: z.number().int(),
+  isFreeShortCall: z.boolean(),
+  prescriptionStatus: z.string(),
+  createdAt: z.string().datetime(),
+};
+const refund = z.object({ refundedPaise: paise, refundedAt: ts }).nullable().openapi({ description: 'Full refund from the ledger, if any (decision 23)' });
+const doctorParty = z.object({ id: z.string(), name: z.string(), profileImage: z.string().nullable(), specialty: z.string().nullable() });
+const patientParty = z.object({
+  id: z.string(),
+  name: z.string(),
+  profileImage: z.string().nullable(),
+  age: z.number().int().nullable(),
+  gender: z.enum(['male', 'female', 'other']).nullable(),
+});
+export const CallPatientViewSchema = z
+  .object({
+    ...callBase,
+    chargedPaise: paise.openapi({ description: 'What the patient was charged for this call. 0 for a free or unbilled call' }),
+    refund,
+    doctor: doctorParty,
+    myRating: z
+      .object({ id: z.string(), stars: z.number().int(), comment: z.string(), isAnonymous: z.boolean(), createdAt: ts })
+      .nullable(),
+  })
+  .openapi('CallPatientView', { description: 'Patient view. Never carries commissionPaise or netPaise' });
+export const CallDoctorViewSchema = z
+  .object({
+    ...callBase,
+    grossPaise: paise,
+    commissionPaise: paise,
+    netPaise: paise,
+    prescriptionDeadlineAt: ts,
+    patient: patientParty,
+    rating: z
+      .object({
+        id: z.string(),
+        stars: z.number().int(),
+        comment: z.string(),
+        isAnonymous: z.boolean(),
+        reviewerName: z.string().openapi({ description: 'First name, or "Patient"' }),
+        createdAt: ts,
+      })
+      .nullable()
+      .openapi({ description: 'The rating left on this call, unless an admin hid it' }),
+  })
+  .openapi('CallDoctorView');
+export const CallAdminViewSchema = z
+  .object({
+    ...callBase,
+    maxAffordableSeconds: z.number().int(),
+    grossPaise: paise,
+    commissionPaise: paise,
+    netPaise: paise,
+    prescriptionDeadlineAt: ts,
+    refund,
+    patient: patientParty,
+    doctor: doctorParty,
+    rating: z
+      .object({
+        id: z.string(),
+        stars: z.number().int(),
+        comment: z.string(),
+        patientDisplay: z.string(),
+        isPublic: z.boolean(),
+        hiddenAt: ts,
+        createdAt: ts,
+      })
+      .nullable(),
+  })
+  .openapi('CallAdminView');
+const CallViewSchema = z.union([CallPatientViewSchema, CallDoctorViewSchema, CallAdminViewSchema]).openapi({
+  description: 'CallPatientView for a patient, CallDoctorView for a doctor, CallAdminView for an admin',
+});
+
+registerRoute({ method: 'get', path: '/calls', tags: ['calls'], summary: 'Own call history (patient or doctor; admin sees all), newest first. Shaped per role: the counterpart\'s name and avatar (a doctor also sees the patient\'s age and gender), the viewer\'s own rating, and for a patient only the charged amount', security: bearer, request: { query: callBodies.listQuery }, responses: { 200: ok('Calls, with pagination in meta', z.array(CallViewSchema), PageMetaSchema) } });
+registerRoute({ method: 'get', path: '/calls/{id}', tags: ['calls'], summary: 'One call, in the same per-role shape as the history. Only a party to the call (or an admin) can read it', security: bearer, request: { params: callBodies.idParams }, responses: { 200: ok('The call', CallViewSchema), 404: { description: 'Not found, or not yours' } } });
 registerRoute({ method: 'post', path: '/calls/{id}/accept', tags: ['calls'], summary: 'Doctor only, own call only. ringing -> active; returns the doctor\'s Agora token', security: bearer, request: { params: callBodies.idParams }, responses: { 200: { description: '{ channelName, agoraUid, agoraToken, ... }' }, 404: { description: 'Not found / not yours' }, 409: { description: 'No longer ringing' } } });
 registerRoute({ method: 'post', path: '/calls/{id}/reject', tags: ['calls'], summary: 'Doctor only, own call only. ringing -> rejected', security: bearer, request: { params: callBodies.idParams }, responses: { 200: { description: 'Rejected' }, 409: { description: 'No longer ringing' } } });
 registerRoute({ method: 'post', path: '/calls/{id}/end', tags: ['calls'], summary: 'A hint that this party ended the call. Changes no state and carries no duration: the call is closed and billed from the Agora events', security: bearer, request: { params: callBodies.idParams }, responses: { 202: { description: 'Noted' }, 404: { description: 'Not found / not yours' } } });

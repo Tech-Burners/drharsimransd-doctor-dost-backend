@@ -12,8 +12,17 @@ interface ContactUsPayload {
   message: string;
 }
 
+// The form is public: every field is escaped before it goes into the HTML email.
+const escapeHtml = (v: string) =>
+  v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
 const contactUs = async (payload: ContactUsPayload) => {
-  const { name, companyName, email, phone, message } = payload;
+  const raw = payload;
+  const name = raw.name && escapeHtml(raw.name);
+  const companyName = raw.companyName && escapeHtml(raw.companyName);
+  const email = raw.email && escapeHtml(raw.email);
+  const phone = raw.phone && escapeHtml(raw.phone);
+  const message = raw.message && escapeHtml(raw.message);
 
   // Basic validation
   if (!name || !email || !phone || !message) {
@@ -49,7 +58,7 @@ const contactUs = async (payload: ContactUsPayload) => {
     // Send email to admin
     await sendEmail(
       config.contact_email as string,
-      `New Contact Message from ${name}`,
+      `New Contact Message from ${raw.name.replace(/[\r\n]+/g, ' ').slice(0, 100)}`,
       html
     );
 

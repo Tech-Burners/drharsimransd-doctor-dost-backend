@@ -109,9 +109,16 @@ describe('Phase 4 auth', () => {
       expect(await User.countDocuments({ role: 'admin' })).toBe(0);
     });
 
-    it('requires a phone with country code for doctors', async () => {
+    it('lets a doctor register without a phone; a phone, if sent, needs the country code', async () => {
+      const noPhone = await request(app).post('/api/v1/auth/register').send({ email: 'np@example.com', password: PASSWORD, role: 'doctor' });
+      expect(noPhone.status).toBe(201);
+      const created = (await User.findOne({ email: 'np@example.com' }))!;
+      expect(created).toMatchObject({ role: 'doctor', phone: '', phoneVerified: false });
+      // A second phone-less doctor does not collide on the empty phone.
+      expect((await request(app).post('/api/v1/auth/register').send({ email: 'np2@example.com', password: PASSWORD, role: 'doctor' })).status).toBe(201);
+      expect(await User.countDocuments({ role: 'doctor', phone: '' })).toBe(2);
+
       const base = { email: 'd@example.com', password: PASSWORD, role: 'doctor' };
-      expect((await request(app).post('/api/v1/auth/register').send(base)).status).toBe(400);
       expect((await request(app).post('/api/v1/auth/register').send({ ...base, phone: '9876543210' })).status).toBe(400);
       const ok = await request(app).post('/api/v1/auth/register').send({ ...base, phone: DOC_PHONE });
       expect(ok.status).toBe(201);
@@ -465,11 +472,11 @@ describe('Phase 4 auth', () => {
     it("sends a 6 digit code to the authenticated doctor's own phone and never returns it", async () => {
       const doctor = await makeUser(USER_ROLE.DOCTOR);
       const { accessToken } = await signIn(doctor);
-      // a phone in the body must be ignored
+      // a userId in the body is ignored: the account is the token's
       const res = await request(app)
         .post('/api/v1/auth/phone/send-otp')
         .set(bearer(accessToken))
-        .send({ phone: '+910000000000', userId: 'someone-else' });
+        .send({ userId: 'someone-else' });
       expect(res.status).toBe(200);
       expect(sms.sent).toHaveLength(1);
       expect(sms.sent[0].to).toBe(doctor.phone);
@@ -688,6 +695,61 @@ describe('Phase 4 auth', () => {
       const res = await verify(accessToken, code);
       expect(res.status).toBe(400); // no code exists for the new number
       expect((await User.findById(doctor._id))?.phoneVerified).toBe(false);
+    });
+  });
+
+  // ------------------------------------------- phone added after registration (B1)
+  describe('phone added after registration', () => {
+    const sendWith = (token: string, body?: object) => {
+      const r = request(app).post('/api/v1/auth/phone/send-otp').set(bearer(token));
+      return body ? r.send(body) : r;
+    };
+
+    it('a phone-less doctor sets the number through send-otp, then verifies it', async () => {
+      const doctor = await makeUser(USER_ROLE.DOCTOR, { phone: '' });
+      const { accessToken } = await signIn(doctor);
+      expect((await sendWith(accessToken)).status).toBe(400); // nothing to send to yet
+
+      const res = await sendWith(accessToken, { phone: '+919811122233' });
+      expect(res.status).toBe(200);
+      expect(sms.sent[sms.sent.length - 1].to).toBe('+919811122233');
+      expect((await User.findById(doctor._id))).toMatchObject({ phone: '+919811122233', phoneVerified: false });
+
+      const ok = await request(app)
+        .post('/api/v1/auth/phone/verify')
+        .set(bearer(accessToken))
+        .send({ otp: sms.lastCodeTo('+919811122233') });
+      expect(ok.status).toBe(200);
+      expect((await User.findById(doctor._id))).toMatchObject({ phone: '+919811122233', phoneVerified: true });
+    });
+
+    it('an unverified doctor may correct the number; the code for the old one stops working', async () => {
+      const doctor = await makeUser(USER_ROLE.DOCTOR);
+      const { accessToken } = await signIn(doctor);
+      await sendWith(accessToken);
+      const oldCode = sms.lastCodeTo(doctor.phone)!;
+      expect((await sendWith(accessToken, { phone: '+919822233344' })).status).toBe(200);
+      const verifyOld = await request(app).post('/api/v1/auth/phone/verify').set(bearer(accessToken)).send({ otp: oldCode });
+      expect(verifyOld.status).toBe(400);
+      expect((await User.findById(doctor._id))?.phoneVerified).toBe(false);
+    });
+
+    it('rejects a badly formatted number (400) and a number another doctor holds (409)', async () => {
+      const holder = await makeUser(USER_ROLE.DOCTOR);
+      const doctor = await makeUser(USER_ROLE.DOCTOR, { phone: '' });
+      const { accessToken } = await signIn(doctor);
+      expect((await sendWith(accessToken, { phone: '9876543210' })).status).toBe(400);
+      const taken = await sendWith(accessToken, { phone: holder.phone });
+      expect(taken.status).toBe(409);
+      expect((await User.findById(doctor._id))?.phone).toBe('');
+      expect(sms.sent).toHaveLength(0);
+    });
+
+    it('never replaces a verified phone', async () => {
+      const doctor = await makeUser(USER_ROLE.DOCTOR, { phoneVerified: true });
+      const { accessToken } = await signIn(doctor);
+      expect((await sendWith(accessToken, { phone: '+919833344455' })).status).toBe(409);
+      expect((await User.findById(doctor._id))?.phone).toBe(doctor.phone);
     });
   });
 

@@ -15,6 +15,12 @@ import { SettingChangeLog } from '../settingChangeLog/settingChangeLog.model';
 import { SETTING_CHANGE_ENTITY_TYPE } from '../settingChangeLog/settingChangeLog.constants';
 import { WITHDRAWAL_DESTINATION_TYPE } from '../withdrawalRequest/withdrawalRequest.constants';
 import { retainerService } from './retainer.service';
+import { User } from '../user/user.model';
+import { Call } from '../call/call.model';
+import { CALL_STATUS } from '../call/call.constants';
+import { DoctorEarning } from '../doctorEarning/doctorEarning.model';
+import { DOCTOR_EARNING_STATUS } from '../doctorEarning/doctorEarning.constants';
+import { istDayRange } from '../../../shared/time';
 
 type Actor = { userId: string; role: string };
 
@@ -450,7 +456,100 @@ const updateReviewsVisibility = async (actor: Actor, doctorId: string, reviewsPu
   });
 };
 
+// Calls that connected and closed normally. Failed / missed / rejected calls are not counted.
+const COUNTED_CALL_STATUSES = [CALL_STATUS.COMPLETED, CALL_STATUS.ENDED_LOW_BALANCE];
+// An earning still owed or already paid. Forfeited and reversed rows earned nothing.
+const EARNED_STATUSES = [
+  DOCTOR_EARNING_STATUS.HELD,
+  DOCTOR_EARNING_STATUS.RELEASED,
+  DOCTOR_EARNING_STATUS.WITHDRAWN,
+];
+
+/**
+ * GET /doctor/me: everything the doctor app's home screen needs in one call. "Today" is
+ * the IST calendar day. Calls and minutes count calls that ended today; earnings are the
+ * net of today's earning rows that are held, released or withdrawn. A retainer doctor has
+ * no earning rows (decision 41), so earningsPaise is null for them, not 0.
+ */
+const getMe = async (actor: Actor, now: Date = new Date()) => {
+  const doctor = await doctorOf(actor);
+  const user = await User.findById(actor.userId)
+    .select('name email phone phoneVerified emailVerified profileImage gender dateOfBirth')
+    .lean();
+  if (!user) throw new AppError(httpStatus.NOT_FOUND, 'User not found');
+
+  const { start, end, day } = istDayRange(now);
+  const [callAgg] = await Call.aggregate<{ calls: number; billedMinutes: number; talkSeconds: number }>([
+    {
+      $match: {
+        doctorId: doctor._id,
+        status: { $in: COUNTED_CALL_STATUSES },
+        endedAt: { $gte: start, $lt: end },
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        calls: { $sum: 1 },
+        billedMinutes: { $sum: '$billedMinutes' },
+        talkSeconds: { $sum: '$durationSeconds' },
+      },
+    },
+  ]);
+
+  const isRetainer = doctor.payoutMode === DOCTOR_PAYOUT_MODE.RETAINER;
+  let earningsPaise: number | null = null;
+  if (!isRetainer) {
+    const [earnAgg] = await DoctorEarning.aggregate<{ net: number }>([
+      {
+        $match: {
+          doctorId: doctor._id,
+          status: { $in: EARNED_STATUSES },
+          createdAt: { $gte: start, $lt: end },
+        },
+      },
+      { $group: { _id: null, net: { $sum: '$netPaise' } } },
+    ]);
+    earningsPaise = earnAgg?.net ?? 0;
+  }
+
+  return {
+    id: String(doctor._id),
+    userId: String(user._id),
+    name: user.name ?? '',
+    email: user.email,
+    phone: user.phone || null,
+    phoneVerified: Boolean(user.phoneVerified),
+    emailVerified: Boolean(user.emailVerified),
+    profileImage: user.profileImage || null,
+    gender: user.gender ?? null,
+    dateOfBirth: user.dateOfBirth ?? null,
+    profile: toOwnProfileView(doctor),
+    rates: {
+      consultationRateDayPaise: doctor.consultationRateDayPaise,
+      consultationRateNightPaise: doctor.consultationRateNightPaise,
+      rateUpdatedAt: doctor.rateUpdatedAt,
+      // Retainer doctors' rates are set by the admin (decision 43).
+      editableByDoctor: !isRetainer,
+    },
+    payoutMode: doctor.payoutMode,
+    approvalStatus: doctor.approvalStatus,
+    isOnline: doctor.isOnline,
+    ratingAvg: doctor.ratingAvg,
+    ratingCount: doctor.ratingCount,
+    reviewsPublic: doctor.reviewsPublic,
+    today: {
+      date: day,
+      calls: callAgg?.calls ?? 0,
+      billedMinutes: callAgg?.billedMinutes ?? 0,
+      talkSeconds: callAgg?.talkSeconds ?? 0,
+      earningsPaise,
+    },
+  };
+};
+
 export const doctorService = {
+  getMe,
   updateRates,
   adminUpdateRates,
   updateProfile,

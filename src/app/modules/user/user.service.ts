@@ -17,6 +17,8 @@ import { NOTIFICATION_TYPE } from '../notification/notification.constants'
 import { TUser, TUserCreate,} from './user.interface'
 import { Doctor } from '../doctor/doctor.model'
 import { TDoctorSpecialty } from '../doctor/doctor.interface'
+import { DOCTOR_PAYOUT_MODE } from '../doctor/doctor.constants'
+import { RETAINER_RATES_LOCKED_MESSAGE } from '../doctor/doctor.service'
 
 
 export interface OTPVerifyAndCreateUserProps {
@@ -221,7 +223,15 @@ const updateUser = async (id: string, payload: Partial<TUser>) => {
     update.phoneVerified = false;
   }
 
-  const user = await User.findByIdAndUpdate(id, update, { new: true });
+  let user;
+  try {
+    user = await User.findByIdAndUpdate(id, update, { new: true });
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) {
+      throw new AppError(httpStatus.CONFLICT, 'This phone number is already in use by another account');
+    }
+    throw err;
+  }
 
   if (!user) {
     throw new AppError(httpStatus.BAD_REQUEST, 'User updating failed');
@@ -259,12 +269,12 @@ export interface TCompleteDoctorProfile {
   about: string;
   qualification: string;
   speciality: TDoctorSpecialty;
-  phone: string;
+  phone?: string;
   registrationNumber: string;
   medicalCouncil: string;
   yearOfExperience: number;
-  dayRate: number;
-  nightRate: number;
+  dayRate?: number;
+  nightRate?: number;
   profileImage?: string;
   signaturePath?: string;
   certificatePath?: string;
@@ -286,6 +296,25 @@ const completeDoctorProfile = async (
         throw new AppError(httpStatus.NOT_FOUND, 'User not found');
       }
 
+      // Rates are optional here. A retainer doctor's rates belong to the admin (decision 43):
+      // the same 403 as PUT /doctor/rates if this would change them.
+      const hasRates = payload.dayRate !== undefined || payload.nightRate !== undefined;
+      const existing = hasRates
+        ? await Doctor.findOne({ userId }).select('payoutMode consultationRateDayPaise consultationRateNightPaise').session(session).lean()
+        : null;
+      if (
+        existing?.payoutMode === DOCTOR_PAYOUT_MODE.RETAINER &&
+        ((payload.dayRate !== undefined && Number(payload.dayRate) !== existing.consultationRateDayPaise) ||
+          (payload.nightRate !== undefined && Number(payload.nightRate) !== existing.consultationRateNightPaise))
+      ) {
+        throw new AppError(httpStatus.FORBIDDEN, RETAINER_RATES_LOCKED_MESSAGE);
+      }
+      const rates = {
+        ...(payload.dayRate !== undefined && { consultationRateDayPaise: payload.dayRate }),
+        ...(payload.nightRate !== undefined && { consultationRateNightPaise: payload.nightRate }),
+        ...(hasRates && { rateUpdatedAt: new Date() }),
+      };
+
       const doctor = await Doctor.findOneAndUpdate(
         { userId },
         {
@@ -295,9 +324,7 @@ const completeDoctorProfile = async (
           registrationNumber: payload.registrationNumber,
           medicalCouncil: payload.medicalCouncil,
           experienceYears: payload.yearOfExperience,
-          consultationRateDayPaise: payload.dayRate,
-          consultationRateNightPaise: payload.nightRate,
-          rateUpdatedAt: new Date(),
+          ...rates,
           ...(payload.signaturePath && {
             signaturePath: payload.signaturePath,
           }),
@@ -308,14 +335,14 @@ const completeDoctorProfile = async (
         { new: true, upsert: true, setDefaultsOnInsert: true, session },
       );
 
-      const phone = payload.phone.trim();
+      const phone = payload.phone?.trim();
+      const phoneChanged = phone !== undefined && phone !== user.phone;
       const updatedUser = await User.findByIdAndUpdate(
         userId,
         {
           name: payload.name,
-          phone,
           // A different phone number is a different, unverified number.
-          ...(phone !== user.phone && { phoneVerified: false }),
+          ...(phoneChanged && { phone, phoneVerified: false }),
           ...(payload.profileImage && { profileImage: payload.profileImage }),
         },
         { new: true, session },
@@ -325,6 +352,11 @@ const completeDoctorProfile = async (
     });
 
     return result!;
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) {
+      throw new AppError(httpStatus.CONFLICT, 'This phone number is already in use by another account');
+    }
+    throw err;
   } finally {
     await session.endSession();
   }

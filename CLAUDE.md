@@ -141,7 +141,7 @@ Treat these as fixed. Do not re-litigate them in code.
 | # | Decision |
 |---|---|
 | 1 | All three roles sign in with email and password |
-| 2 | Doctors must additionally verify their phone number at registration. A doctor cannot be approved or go online until `User.phoneVerified` is true |
+| 2 | Doctors must additionally verify their phone number. A doctor cannot submit verification, be approved or go online until `User.phoneVerified` is true. The phone is optional at `/auth/register` and may be added later through `/auth/phone/send-otp { phone }` + `/auth/phone/verify` (app integration, 2026-12-15) |
 | 3 | Each doctor sets their own day and night rate from their own settings |
 | 4 | Day and night rate periods are both in use, platform-level windows |
 | 5 | A call starting at or after 20:00 bills at the night rate, fixed once at call start, never recalculated mid-call |

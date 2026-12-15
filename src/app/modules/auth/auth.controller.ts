@@ -4,6 +4,7 @@ import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { authService, RequestMeta } from './auth.service';
 import { phoneVerificationService } from './phoneVerification.service';
+import { authBodies } from './auth.validation';
 
 // Controllers only unwrap the request and delegate. The subject of every authenticated
 // call comes from req.user (the verified token), never from the body.
@@ -107,6 +108,7 @@ const sendPhoneOtp = catchAsync(async (req: Request, res: Response) => {
   const result = await phoneVerificationService.sendOtp(
     { userId: req.user.userId, role: req.user.role },
     req.ip || '',
+    authBodies.phoneSendBody.parse(req.body ?? {}).phone,
   );
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'OTP sent to your phone', data: result });
 });

@@ -15,7 +15,8 @@
     "worker": "ts-node-dev --respawn --transpile-only src/worker.ts",
     "start:worker": "node ./dist/worker.js",
     "seed": "ts-node --transpile-only src/seed.ts",
-    "test:integration": "jest --testPathPattern \"\\.int\\.test\""
+    "test:integration": "jest --testPathPattern \"\\.int\\.test\"",
+    "openapi:export": "ts-node --transpile-only src/scripts/exportOpenApi.ts"
   },
   "keywords": [],
   "author": "Rasel Chowdhury",

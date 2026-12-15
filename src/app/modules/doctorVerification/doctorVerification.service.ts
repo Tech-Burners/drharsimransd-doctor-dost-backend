@@ -6,7 +6,7 @@ import AppError from '../../error/AppError';
 import { runInTransaction } from '../../../shared/transaction';
 import { Doctor } from '../doctor/doctor.model';
 import { DOCTOR_APPROVAL_STATUS } from '../doctor/doctor.constants';
-import { assertDoctorMayBeApproved } from '../doctor/doctor.gate';
+import { assertDoctorMayBeApproved, assertDoctorPhoneVerified } from '../doctor/doctor.gate';
 import { OUTBOX_EVENT_TYPE } from '../outbox/outbox.model';
 import { outboxService } from '../outbox/outbox.service';
 import { DoctorVerification } from './doctorVerification.model';
@@ -39,11 +39,14 @@ const toOwnAttemptView = (row: {
 
 /**
  * Submit a new verification attempt. Uses Doctor.certificatePath (no new upload).
- * Does not change Doctor.approvalStatus. Phone verification is not required here.
+ * Does not change Doctor.approvalStatus. A verified phone is required (the app adds and
+ * verifies it after registration, through /auth/phone/send-otp + /auth/phone/verify).
  */
 const submit = async (actor: Actor) => {
   const doctor = await Doctor.findOne({ userId: actor.userId });
   if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor profile not found');
+
+  await assertDoctorPhoneVerified(actor);
 
   const certificatePath = (doctor.certificatePath ?? '').trim();
   if (!certificatePath) {

@@ -31,6 +31,29 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
+**App integration backend changes (B1–B4): DONE (committed).**
+- B1: phone optional at `/auth/register` for every role. `POST /auth/phone/send-otp` takes an
+  optional `{ phone }` (country code) that is set on the doctor's own account, unverified, before
+  the code is sent (409 if another doctor holds it, 409 if the phone is already verified: a verified
+  phone is never replaced here). `POST /doctor/verification` now needs a verified phone (403).
+  `complete-doctor-profile`: phone and rates optional; a retainer doctor changing admin-set rates
+  gets the same 403 as `PUT /doctor/rates`; phone collisions are 409 (also update-my-profile).
+- B2: `GET /doctor/me`: account, profile (pan never, account number masked), rates
+  (+ editableByDoctor), payoutMode, approvalStatus, phoneVerified, isOnline, rating, and today's
+  (IST day, `shared/time.istDayRange`) calls / billedMinutes / talkSeconds / earningsPaise (net of
+  held + released + withdrawn earnings created today; null for retainer).
+- B3: `call.view.ts` shapes `GET /calls` and `/calls/:id` per role. Patient: doctor name / avatar
+  / specialty, myRating, `chargedPaise` and the ledger refund; no gross / commission / net. Doctor:
+  patient name / avatar / age (`ageInYears`, IST) / gender, the split, and the rating received
+  (hidden or private ones excluded, first name or "Patient"). Admin: everything.
+- B4: `GET /config/public` (no auth): rate windows, minCallBalancePaise (minWalletPaise), top-up
+  min / max / step. With no PlatformSetting document it shows the schema defaults.
+- OpenAPI: `npm run openapi:export [-- path]` writes `openapi.json` (committed). Every response now
+  has a schema (generic envelope / error envelope by default, typed via `ok()` / `okPage()` for the
+  app routes). Registered: users/*, change-password (now validated), settings/*, contactUs.
+  Not documented on purpose: the retired legacy signup routes (decision 28).
+- Also: contact form fields HTML-escaped in the email.
+
 **Task 9.11 — Alerting: DONE (committed).**
 - `shared/alertMailer.ts`: `AlertMailer` that THROWS on failure (the legacy mailSender swallows
   errors). `smtp` (nodemailer, SMTP_* or legacy NODEMAILER_HOST_* env) or `log` (default outside

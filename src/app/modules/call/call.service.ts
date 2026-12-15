@@ -47,6 +47,7 @@ import { walletService } from '../wallet/wallet.service';
 import { WALLET_LEDGER_DIRECTION, WALLET_LEDGER_TYPE } from '../wallet/walletLedger.constants';
 import { ReconciliationFinding } from '../reconciliationFinding/reconciliationFinding.model';
 import { resolveBilling } from '../billing/resolveBilling';
+import { buildCallViews, CallRow } from './call.view';
 
 export const chargeKey = (callId: string) => `call:${callId}:charge`;
 
@@ -627,23 +628,31 @@ const scopeFor = async (actor: Actor): Promise<Record<string, unknown> | null> =
   return { patientId: actor.userId };
 };
 
-/** Call history. Carries isFreeShortCall so both apps can label a free call. */
+/**
+ * Call history, shaped per role (call.view.ts): the counterpart's name and avatar, the
+ * viewer's own rating, and for a patient only the charged amount (no commission, no net).
+ * Carries isFreeShortCall so both apps can label a free call.
+ */
 const list = async (actor: Actor, page: number, limit: number) => {
   const scope = await scopeFor(actor);
   if (!scope) return { rows: [], meta: { page, limit, total: 0, totalPage: 1 } };
   const [total, rows] = await Promise.all([
     Call.countDocuments(scope),
-    Call.find(scope).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).select(publicFields).lean(),
+    Call.find(scope).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).select(publicFields).lean<CallRow[]>(),
   ]);
-  return { rows, meta: { page, limit, total, totalPage: Math.max(1, Math.ceil(total / limit)) } };
+  return {
+    rows: await buildCallViews(actor, rows),
+    meta: { page, limit, total, totalPage: Math.max(1, Math.ceil(total / limit)) },
+  };
 };
 
 const getOne = async (actor: Actor, callId: string) => {
   if (!Types.ObjectId.isValid(callId)) throw new AppError(httpStatus.BAD_REQUEST, 'Invalid call id');
   const scope = await scopeFor(actor);
-  const call = scope ? await Call.findOne({ _id: callId, ...scope }).select(publicFields).lean() : null;
+  const call = scope ? await Call.findOne({ _id: callId, ...scope }).select(publicFields).lean<CallRow>() : null;
   if (!call) throw new AppError(httpStatus.NOT_FOUND, 'Call not found'); // other users' calls look absent
-  return call;
+  const [view] = await buildCallViews(actor, [call]);
+  return view;
 };
 
 export const callService = {
