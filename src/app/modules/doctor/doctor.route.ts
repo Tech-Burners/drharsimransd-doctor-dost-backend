@@ -270,7 +270,7 @@ registerRoute({
   path: '/doctor/availability',
   tags: ['doctor'],
   summary:
-    'Doctor only. Go online or offline via Redis presence. Online requires phone verification, admin-approved consultation rates, and a payout destination. Uses presenceService; does not invent a second presence mechanism',
+    'Doctor only. Go online or offline via Redis presence. Online requires phone verification, admin-approved consultation rates and the current recording consent; not a payout destination (asked for at withdrawal). Uses presenceService; does not invent a second presence mechanism',
   security: bearer,
   request: {
     body: {
@@ -282,9 +282,9 @@ registerRoute({
     200: { description: '{ isOnline } from Redis after the change' },
     400: { description: 'Validation error' },
     401: { description: 'Not authenticated' },
-    403: { description: 'Not a doctor, or phone not verified' },
+    403: { description: 'Not a doctor, phone not verified, suspended, or recording consent not accepted (meta.errorSources[0].path = "recordingConsent")' },
     404: { description: 'Doctor profile not found' },
-    422: { description: 'Rates not approved yet, or payout destination missing' },
+    422: { description: 'Rates not approved yet' },
   },
 });
 

@@ -2,7 +2,7 @@
 import request from 'supertest';
 import app from '../../../app';
 import { useTestDb } from '../../../test/helpers/db';
-import { Doubles, installDoubles, makeDoctor, makePatient, removeDoubles } from '../../../test/helpers/callFixtures';
+import { Doubles, installDoubles, makeDoctor, makePatient, makeSettings, removeDoubles } from '../../../test/helpers/callFixtures';
 import { Doctor } from './doctor.model';
 import { presenceService, presenceKey } from '../presence/presence.service';
 
@@ -105,23 +105,22 @@ describe('Phase 8: PUT /doctor/availability', () => {
     expect(await presenceService.isOnline(String(doctor._id))).toBe(false);
   });
 
-  it('rejects missing or incomplete payout destination without changing presence', async () => {
+  it('goes online without a payout destination (decision 53); withdrawing is what asks for one', async () => {
     const noPref = await makeDoctor({ online: false, day: 1500, night: 2500 });
-    expect((await putAvail(noPref.auth, { isOnline: true })).status).toBe(422);
-    expect(await presenceService.isOnline(String(noPref.doctor._id))).toBe(false);
-
-    const bankIncomplete = await makeDoctor({ online: false, day: 1500, night: 2500 });
-    await Doctor.updateOne(
-      { _id: bankIncomplete.doctor._id },
-      { $set: { preferredPayout: 'bank', bankAccountName: 'A', bankAccountNumber: null, bankIfsc: null } },
-    );
-    expect((await putAvail(bankIncomplete.auth, { isOnline: true })).status).toBe(422);
-    expect(await presenceService.isOnline(String(bankIncomplete.doctor._id))).toBe(false);
+    expect((await putAvail(noPref.auth, { isOnline: true })).status).toBe(200);
+    expect(await presenceService.isOnline(String(noPref.doctor._id))).toBe(true);
 
     const upiIncomplete = await makeDoctor({ online: false, day: 1500, night: 2500 });
     await Doctor.updateOne({ _id: upiIncomplete.doctor._id }, { $set: { preferredPayout: 'upi', upiId: null } });
-    expect((await putAvail(upiIncomplete.auth, { isOnline: true })).status).toBe(422);
-    expect((await Doctor.findById(upiIncomplete.doctor._id).lean())!.isOnline).toBe(false);
+    expect((await putAvail(upiIncomplete.auth, { isOnline: true })).status).toBe(200);
+
+    await makeSettings(); // withdrawals read the minimum from PlatformSetting
+    const wd = await request(app)
+      .post('/api/v1/doctor/withdrawals')
+      .set(noPref.auth)
+      .set('Idempotency-Key', 'wd-no-destination')
+      .send({ amountPaise: 10000 });
+    expect(wd.status).toBe(422);
   });
 
   it('uses actor.userId only — Doctor A online does not affect Doctor B', async () => {

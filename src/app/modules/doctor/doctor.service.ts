@@ -13,7 +13,6 @@ import { assertDoctorMayGoOnline } from './doctor.gate';
 import { presenceService } from '../presence/presence.service';
 import { SettingChangeLog } from '../settingChangeLog/settingChangeLog.model';
 import { SETTING_CHANGE_ENTITY_TYPE } from '../settingChangeLog/settingChangeLog.constants';
-import { WITHDRAWAL_DESTINATION_TYPE } from '../withdrawalRequest/withdrawalRequest.constants';
 import { retainerService } from './retainer.service';
 import { User } from '../user/user.model';
 import { Call } from '../call/call.model';
@@ -217,32 +216,10 @@ const updateProfile = async (actor: Actor, input: UpdateProfileInput) => {
   return toOwnProfileView(doctor);
 };
 
-/** Same rules withdrawal uses: preferredPayout bank|upi with the matching destination fields. */
-const assertPayoutDestinationReady = (doctor: InstanceType<typeof Doctor>) => {
-  if (doctor.preferredPayout === WITHDRAWAL_DESTINATION_TYPE.BANK) {
-    if (!doctor.bankAccountName || !doctor.bankAccountNumber || !doctor.bankIfsc) {
-      throw new AppError(
-        httpStatus.UNPROCESSABLE_ENTITY,
-        'Add your bank account name, number and IFSC to your profile first',
-      );
-    }
-    return;
-  }
-  if (doctor.preferredPayout === WITHDRAWAL_DESTINATION_TYPE.UPI) {
-    if (!doctor.upiId) {
-      throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Add your UPI id to your profile first');
-    }
-    return;
-  }
-  throw new AppError(
-    httpStatus.UNPROCESSABLE_ENTITY,
-    'Choose bank transfer or UPI and add the details to your profile first',
-  );
-};
-
 /**
  * Go online / offline via presenceService (Redis truth + Mongo cache). Online requires
- * phone gate, both rates, and a payout destination — checked before any presence write.
+ * phone gate, both rates and the recording consent, checked before any presence write. A payout
+ * destination is NOT needed to go online (decision 53): POST /doctor/withdrawals asks for it.
  */
 const setAvailability = async (actor: Actor, input: { isOnline: boolean }) => {
   const doctor = await doctorOf(actor);
@@ -260,7 +237,6 @@ const setAvailability = async (actor: Actor, input: { isOnline: boolean }) => {
     if (doctor.consultationRateDayPaise == null || doctor.consultationRateNightPaise == null) {
       throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, RATES_NOT_APPROVED_MESSAGE);
     }
-    assertPayoutDestinationReady(doctor);
 
     const onlineId = await presenceService.goOnline(actor.userId);
     if (!onlineId) {

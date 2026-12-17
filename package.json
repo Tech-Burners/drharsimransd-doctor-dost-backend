@@ -17,7 +17,9 @@
     "seed": "ts-node --transpile-only src/seed.ts",
     "test:integration": "jest --testPathPattern \"\\.int\\.test\"",
     "openapi:export": "ts-node --transpile-only src/scripts/exportOpenApi.ts",
-    "migrate:phone-index": "ts-node --transpile-only src/scripts/migratePhoneIndex.ts"
+    "migrate:phone-index": "ts-node --transpile-only src/scripts/migratePhoneIndex.ts",
+    "dev:approve-doctor": "ts-node --transpile-only src/scripts/devApproveDoctor.ts",
+    "dev:make-admin": "ts-node --transpile-only src/scripts/devMakeAdmin.ts"
   },
   "keywords": [],
   "author": "Rasel Chowdhury",

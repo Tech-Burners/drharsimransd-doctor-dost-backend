@@ -637,8 +637,8 @@ Doctor:
 - PUT /api/v1/doctor/availability, /rates, /profile
 - Rates apply to new calls only. Set rateUpdatedAt. Never touch a call in progress or a past
   record
-- Block going online until both rates are set, a payout destination exists, and
-  phoneVerified is true
+- Block going online until both rates are set and phoneVerified is true. (The payout
+  destination gate was dropped on 2026-12-17, CLAUDE.md decision 53: withdrawals ask for it.)
 - GET /api/v1/doctors — approved only, filter by specialty / online, sort by rating
 - GET /api/v1/doctors/:id — public profile
 

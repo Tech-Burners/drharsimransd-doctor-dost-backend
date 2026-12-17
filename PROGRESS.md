@@ -31,6 +31,11 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
+**Decision 53 and dev scripts (2026-12-17; committed).** Going online no longer needs a payout
+destination (`setAvailability`; withdrawals still 422 without one). `npm run dev:make-admin`,
+`npm run dev:approve-doctor` (`src/scripts/dev*.ts`, refuse when NODE_ENV=production, act through
+the admin services).
+
 **Decision 52 (2026-12-17; committed).** Earnings follow `Call.payoutModeSnapshot`: the retainer
 block in `withdrawalService.request` now applies only when nothing is withdrawable; `/doctor/me` today
 and the monthly view show null only for a retainer doctor's period with no earning row

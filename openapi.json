@@ -7753,7 +7753,7 @@
         "tags": [
           "doctor"
         ],
-        "summary": "Doctor only. Go online or offline via Redis presence. Online requires phone verification, admin-approved consultation rates, and a payout destination. Uses presenceService; does not invent a second presence mechanism",
+        "summary": "Doctor only. Go online or offline via Redis presence. Online requires phone verification, admin-approved consultation rates and the current recording consent; not a payout destination (asked for at withdrawal). Uses presenceService; does not invent a second presence mechanism",
         "security": [
           {
             "bearerAuth": []
@@ -7810,7 +7810,7 @@
             }
           },
           "403": {
-            "description": "Not a doctor, or phone not verified",
+            "description": "Not a doctor, phone not verified, suspended, or recording consent not accepted (meta.errorSources[0].path = \"recordingConsent\")",
             "content": {
               "application/json": {
                 "schema": {
@@ -7830,7 +7830,7 @@
             }
           },
           "422": {
-            "description": "Rates not approved yet, or payout destination missing",
+            "description": "Rates not approved yet",
             "content": {
               "application/json": {
                 "schema": {
