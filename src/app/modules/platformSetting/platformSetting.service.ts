@@ -10,7 +10,10 @@ import { SettingChangeLog } from '../settingChangeLog/settingChangeLog.model';
 import { SETTING_CHANGE_ENTITY_TYPE } from '../settingChangeLog/settingChangeLog.constants';
 import { PlatformSetting } from './platformSetting.model';
 import { TPlatformSetting } from './platformSetting.interface';
-import { RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT } from './platformSetting.constants';
+import {
+  RECORDING_CONSENT_VERSION_DEFAULT,
+  RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT,
+} from './platformSetting.constants';
 import {
   PLATFORM_SETTING_WRITABLE_FIELDS,
   PlatformSettingWritableField,
@@ -40,8 +43,10 @@ export type PlatformSettingView = {
   callPhotoMaxBytes: number;
   callPhotoMaxPerCall: number;
   callPhotoAllowPdf: boolean;
+  callPhotoPdfMaxBytes: number;
   callPhotoDoctorAccess: string;
   photoRetentionYears: number;
+  recordingConsentVersion: string;
   createdAt: Date | null;
   updatedAt: Date | null;
 };
@@ -68,8 +73,10 @@ const toView = (row: TPlatformSetting & { _id: Types.ObjectId }): PlatformSettin
   callPhotoMaxBytes: row.callPhotoMaxBytes,
   callPhotoMaxPerCall: row.callPhotoMaxPerCall,
   callPhotoAllowPdf: row.callPhotoAllowPdf,
+  callPhotoPdfMaxBytes: row.callPhotoPdfMaxBytes,
   callPhotoDoctorAccess: row.callPhotoDoctorAccess,
   photoRetentionYears: row.photoRetentionYears,
+  recordingConsentVersion: row.recordingConsentVersion ?? RECORDING_CONSENT_VERSION_DEFAULT,
   createdAt: row.createdAt ?? null,
   updatedAt: row.updatedAt ?? null,
 });

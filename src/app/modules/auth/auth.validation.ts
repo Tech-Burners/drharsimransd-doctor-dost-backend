@@ -50,8 +50,32 @@ const changePasswordBody = z.object({
 // Optional: the number to verify. Omitted, the code goes to the phone already on the account.
 const phoneSendBody = z.object({ phone: phone.optional() });
 
+// Social sign-in. role is needed only when the call creates the account (first sign-in);
+// it is ignored for an account that exists. Never admin.
+const socialRole = z.enum([USER_ROLE.PATIENT, USER_ROLE.DOCTOR]).optional();
+const providerToken = (label: string) =>
+  z.string({ required_error: `${label} is required!` }).trim().min(20).max(8192);
+const googleBody = z.object({
+  idToken: providerToken('idToken'),
+  role: socialRole,
+});
+const appleBody = z.object({
+  identityToken: providerToken('identityToken'),
+  authorizationCode: z.string({ required_error: 'authorizationCode is required!' }).trim().min(1).max(2048),
+  // Apple gives the name to the app on the first sign-in only, and never in the token.
+  fullName: z
+    .object({
+      givenName: z.string().trim().max(50).nullish(),
+      familyName: z.string().trim().max(50).nullish(),
+    })
+    .nullish(),
+  role: socialRole,
+});
+
 export const authBodies = {
   registerBody,
+  googleBody,
+  appleBody,
   loginBody,
   refreshBody,
   forgotBody,
@@ -65,6 +89,8 @@ export const authBodies = {
 export const authValidation = {
   registerSchema: z.object({ body: registerBody }),
   loginSchema: z.object({ body: loginBody }),
+  googleSchema: z.object({ body: googleBody }),
+  appleSchema: z.object({ body: appleBody }),
   refreshTokenSchema: z.object({ body: refreshBody }),
   logoutSchema: z.object({ body: refreshBody }),
   forgotPasswordSchema: z.object({ body: forgotBody }),

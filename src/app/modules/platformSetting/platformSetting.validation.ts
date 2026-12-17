@@ -4,6 +4,7 @@ import {
   CALL_PHOTO_HARD_MAX_BYTES,
   CALL_PHOTO_MAX_PER_CALL_CEILING,
   PAISE_PER_RUPEE,
+  RECORDING_CONSENT_VERSION_REGEX,
 } from './platformSetting.constants';
 
 const hhmm = z
@@ -69,8 +70,10 @@ const updateBody = z
     callPhotoMaxBytes: z.number().int().min(100 * 1024).max(CALL_PHOTO_HARD_MAX_BYTES).optional(),
     callPhotoMaxPerCall: z.number().int().min(1).max(CALL_PHOTO_MAX_PER_CALL_CEILING).optional(),
     callPhotoAllowPdf: z.boolean().optional(),
+    callPhotoPdfMaxBytes: z.number().int().min(100 * 1024).max(CALL_PHOTO_HARD_MAX_BYTES).optional(),
     callPhotoDoctorAccess: z.enum(Object.values(CALL_PHOTO_DOCTOR_ACCESS) as [string, ...string[]]).optional(),
     photoRetentionYears: z.number().int().min(1).max(10).optional(),
+    recordingConsentVersion: z.string().trim().regex(RECORDING_CONSENT_VERSION_REGEX).optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, {
@@ -119,8 +122,10 @@ export const PLATFORM_SETTING_WRITABLE_FIELDS = [
   'callPhotoMaxBytes',
   'callPhotoMaxPerCall',
   'callPhotoAllowPdf',
+  'callPhotoPdfMaxBytes',
   'callPhotoDoctorAccess',
   'photoRetentionYears',
+  'recordingConsentVersion',
 ] as const;
 
 export type PlatformSettingWritableField = (typeof PLATFORM_SETTING_WRITABLE_FIELDS)[number];

@@ -169,23 +169,38 @@ describe('Call photos', () => {
       expect(storage.objects.size).toBe(0);
     });
 
-    it('PDF only when the admin allows it: stored as is, no thumbnail', async () => {
+    it('PDF accepted by default (client 2026-12-17): stored as is, no thumbnail; the admin can turn it off', async () => {
       const { auth } = await makePatient();
-      const refused = await upload(auth, pdf(), 'report.pdf');
-      expect(refused.status).toBe(415);
-      expect(refused.body.message).toContain('JPEG, PNG, WebP or HEIC');
-
-      await setSettings({ callPhotoAllowPdf: true });
       const res = await upload(auth, pdf(), 'report.pdf');
       expect(res.status).toBe(201);
       expect(res.body.data).toMatchObject({ kind: 'pdf', contentType: 'application/pdf', thumbnailUrl: null, width: null });
       const doc = await CallPhoto.findById(res.body.data.photoId).lean();
       expect(doc!.objectKey).toMatch(/document\.pdf$/);
       expect(doc!.thumbnailKey).toBeNull();
+
+      await setSettings({ callPhotoAllowPdf: false });
+      const refused = await upload(auth, pdf(), 'report.pdf');
+      expect(refused.status).toBe(415);
+      expect(refused.body.message).toContain('JPEG, PNG, WebP or HEIC');
+    });
+
+    it('a PDF has its own size limit (default 5 MB), separate from images', async () => {
+      const { auth } = await makePatient();
+      const sixMb = Buffer.concat([pdf(), Buffer.alloc(6 * 1024 * 1024, 0x20)]);
+      const res = await upload(auth, sixMb, 'big.pdf');
+      expect(res.status).toBe(413);
+      expect(res.body.message).toContain('PDF is too large. The maximum is 5 MB');
+      // A 6 MB image is fine under the 10 MB image limit.
+      const img = await noisyPng(1450, 1450); // ~6.3 MB uncompressed PNG
+      expect(img.length).toBeGreaterThan(6 * 1024 * 1024);
+      expect((await upload(auth, img, 'big.png')).status).toBe(201);
+      // A PDF limit above the image limit still lets a large PDF through.
+      await setSettings({ callPhotoPdfMaxBytes: 12 * 1024 * 1024 });
+      expect((await upload(auth, Buffer.concat([pdf(), Buffer.alloc(11 * 1024 * 1024, 0x20)]), 'big.pdf')).status).toBe(201);
     });
 
     it('enforces the size limit from the settings (413)', async () => {
-      await setSettings({ callPhotoMaxBytes: 100 * 1024 });
+      await setSettings({ callPhotoMaxBytes: 100 * 1024, callPhotoPdfMaxBytes: 100 * 1024 });
       const { auth } = await makePatient();
       const big = await noisyPng(200, 200); // ~120 KB
       expect(big.length).toBeGreaterThan(100 * 1024);
@@ -553,11 +568,11 @@ describe('Call photos', () => {
       const res = await request(app)
         .put('/api/v1/admin/settings')
         .set(admin.auth)
-        .send({ callPhotoMaxPerCall: 5, callPhotoAllowPdf: true, callPhotoDoctorAccess: 'until_prescription', photoRetentionYears: 2, callPhotoMaxBytes: 5 * 1024 * 1024 });
+        .send({ callPhotoMaxPerCall: 5, callPhotoAllowPdf: false, callPhotoPdfMaxBytes: 2 * 1024 * 1024, callPhotoDoctorAccess: 'until_prescription', photoRetentionYears: 2, callPhotoMaxBytes: 5 * 1024 * 1024 });
       expect(res.status).toBe(200);
-      expect(res.body.data).toMatchObject({ callPhotoMaxPerCall: 5, callPhotoAllowPdf: true, callPhotoDoctorAccess: 'until_prescription', photoRetentionYears: 2 });
+      expect(res.body.data).toMatchObject({ callPhotoMaxPerCall: 5, callPhotoAllowPdf: false, callPhotoPdfMaxBytes: 2 * 1024 * 1024, callPhotoDoctorAccess: 'until_prescription', photoRetentionYears: 2 });
       expect((await SettingChangeLog.find().lean()).map((l) => l.field).sort()).toEqual(
-        ['callPhotoAllowPdf', 'callPhotoDoctorAccess', 'callPhotoMaxBytes', 'callPhotoMaxPerCall', 'photoRetentionYears'],
+        ['callPhotoAllowPdf', 'callPhotoDoctorAccess', 'callPhotoMaxBytes', 'callPhotoMaxPerCall', 'callPhotoPdfMaxBytes', 'photoRetentionYears'],
       );
       expect((await request(app).put('/api/v1/admin/settings').set(admin.auth).send({ callPhotoMaxBytes: 26 * 1024 * 1024 })).status).toBe(400);
       expect((await request(app).put('/api/v1/admin/settings').set(admin.auth).send({ callPhotoDoctorAccess: 'forever' })).status).toBe(400);
@@ -565,17 +580,19 @@ describe('Call photos', () => {
       const pub = await request(app).get('/api/v1/config/public');
       expect(pub.body.data.callPhotos).toEqual({
         maxBytes: 5 * 1024 * 1024,
+        maxPdfBytes: null,
         maxPerCall: 5,
-        acceptedTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'],
+        acceptedTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic'],
       });
     });
 
-    it('defaults: 10 MB, 10 per call, no PDF, call_history, 3 years', async () => {
+    it('defaults (client-confirmed 2026-12-17): 10 MB images, PDF on at 5 MB, 10 per call, call_history, 3 years', async () => {
       const s = await PlatformSetting.findOne().lean();
       expect(s).toMatchObject({
         callPhotoMaxBytes: 10 * 1024 * 1024,
         callPhotoMaxPerCall: 10,
-        callPhotoAllowPdf: false,
+        callPhotoAllowPdf: true,
+        callPhotoPdfMaxBytes: 5 * 1024 * 1024,
         callPhotoDoctorAccess: 'call_history',
         photoRetentionYears: 3,
       });

@@ -126,6 +126,20 @@ const pageMeta = (query: { page: number; limit: number }, total: number) => ({
 });
 
 /** Visible (not hidden) reviews of one doctor, newest first, with reviewer display applied. */
+/**
+ * Star counts { '1'..'5' } over the ratings that count (isPublic, not hidden): the same set as
+ * ratingAvg / ratingCount. Shown to patients only while Doctor.reviewsPublic (decision 33).
+ */
+export const starBreakdownOf = async (doctorId: Types.ObjectId) => {
+  const rows = await Rating.aggregate<{ _id: number; n: number }>([
+    { $match: { doctorId, isPublic: true, hiddenAt: null } },
+    { $group: { _id: '$stars', n: { $sum: 1 } } },
+  ]);
+  const out: Record<'1' | '2' | '3' | '4' | '5', number> = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
+  for (const r of rows) if (r._id >= 1 && r._id <= 5) out[String(r._id) as keyof typeof out] = r.n;
+  return out;
+};
+
 const visibleReviewsOf = async (doctorId: Types.ObjectId, query: { page: number; limit: number }) => {
   const filter = { doctorId, isPublic: true, hiddenAt: null };
   const [total, rows] = await Promise.all([
@@ -235,11 +249,15 @@ const listPublicForDoctor = async (
   if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
 
   if (doctor.reviewsPublic !== true) {
-    return { rows: [], meta: { ...pageMeta(query, 0), reviewsPublic: false } };
+    // Private reviews: no rows, no average, no breakdown (decision 33).
+    return { rows: [], meta: { ...pageMeta(query, 0), reviewsPublic: false, breakdown: null } };
   }
 
-  const { rows, total } = await visibleReviewsOf(doctor._id as Types.ObjectId, query);
-  return { rows, meta: { ...pageMeta(query, total), reviewsPublic: true } };
+  const [{ rows, total }, breakdown] = await Promise.all([
+    visibleReviewsOf(doctor._id as Types.ObjectId, query),
+    starBreakdownOf(doctor._id as Types.ObjectId),
+  ]);
+  return { rows, meta: { ...pageMeta(query, total), reviewsPublic: true, breakdown } };
 };
 
 /** The doctor's own reviews (always visible to them), with the same reviewer display rules. */
@@ -249,7 +267,10 @@ const listForDoctorSelf = async (actor: Actor, query: { page: number; limit: num
     .lean();
   if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor profile not found');
 
-  const { rows, total } = await visibleReviewsOf(doctor._id as Types.ObjectId, query);
+  const [{ rows, total }, breakdown] = await Promise.all([
+    visibleReviewsOf(doctor._id as Types.ObjectId, query),
+    starBreakdownOf(doctor._id as Types.ObjectId),
+  ]);
   return {
     rows,
     meta: {
@@ -257,6 +278,8 @@ const listForDoctorSelf = async (actor: Actor, query: { page: number; limit: num
       reviewsPublic: doctor.reviewsPublic === true,
       ratingAvg: doctor.ratingAvg,
       ratingCount: doctor.ratingCount,
+      // The doctor always sees their own breakdown, public or not.
+      breakdown,
     },
   };
 };

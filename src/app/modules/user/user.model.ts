@@ -68,6 +68,22 @@ const userSchema = new Schema<TUser>(
       type: Number,
       default: 0,
     },
+    // Google / Apple accounts linked by POST /auth/google and /auth/apple.
+    authProviders: {
+      type: [
+        new Schema(
+          {
+            provider: { type: String, enum: ['google', 'apple'], required: true },
+            subject: { type: String, required: true },
+            email: { type: String, default: null },
+            isPrivateRelay: { type: Boolean, default: false },
+            linkedAt: { type: Date, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     status: {
       type: String,
       enum: Object.values(USER_STATUS),
@@ -93,6 +109,16 @@ userSchema.index({ role: 1, status: 1, isDeleted: 1 });
 userSchema.index(
   { email: 1 },
   { unique: true, partialFilterExpression: { isDeleted: false } },
+);
+
+// One provider identity belongs to one live account.
+userSchema.index(
+  { 'authProviders.provider': 1, 'authProviders.subject': 1 },
+  {
+    name: 'auth_provider_subject',
+    unique: true,
+    partialFilterExpression: { isDeleted: false, 'authProviders.subject': { $exists: true } },
+  },
 );
 
 // A VERIFIED phone is unique among non-deleted doctors. An unverified one is only a claim,

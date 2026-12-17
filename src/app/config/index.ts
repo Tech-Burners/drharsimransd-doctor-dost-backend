@@ -84,6 +84,16 @@ const rate_limit = {
   ipMax: Math.max(1, Number(process.env.GLOBAL_RATE_LIMIT_IP_MAX || 600)),
 };
 
+// Sign in with Google / Apple. Each list holds every client ID (audience) a token may be
+// issued for: the Android, iOS and web clients for Google; the iOS bundle ID and the Services
+// ID for Apple. An empty list turns that provider off (503).
+const splitList = (v: string | undefined): string[] =>
+  (v || '').split(',').map((s) => s.trim()).filter(Boolean);
+const social = {
+  googleClientIds: splitList(process.env.GOOGLE_CLIENT_IDS),
+  appleClientIds: splitList(process.env.APPLE_CLIENT_IDS),
+};
+
 export default {
   // Server
   NODE_ENV: process.env.NODE_ENV,
@@ -93,6 +103,7 @@ export default {
   socket_port: Number(process.env.SOCKET_PORT || 9020),
   trust_proxy: parseTrustProxy(process.env.TRUST_PROXY, process.env.NODE_ENV === 'production'),
   rate_limit,
+  social,
   api_public_url: process.env.API_PUBLIC_URL,
   cors_origins: (process.env.CORS_ORIGINS || '')
     .split(',')

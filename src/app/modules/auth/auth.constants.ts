@@ -31,6 +31,10 @@ export const AUTH_LIMITS = {
   PHONE_SEND_WINDOW_S: HOUR,
   PHONE_VERIFY_USER_LIMIT: 10,
   PHONE_VERIFY_WINDOW_S: 15 * MINUTE,
+
+  // Google / Apple sign-in, per IP.
+  SOCIAL_IP_LIMIT: 30,
+  SOCIAL_WINDOW_S: 15 * MINUTE,
 } as const;
 
 export const PASSWORD_MIN = 8;

@@ -36,8 +36,10 @@ export interface TPlatformSetting {
   callPhotoMaxBytes: number;
   callPhotoMaxPerCall: number;
   callPhotoAllowPdf: boolean;
+  callPhotoPdfMaxBytes: number;
   callPhotoDoctorAccess: TCallPhotoDoctorAccess;
   photoRetentionYears: number;
+  recordingConsentVersion: string;
 
   createdAt?: Date;
   updatedAt?: Date;

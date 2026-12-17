@@ -49,6 +49,7 @@ import { ReconciliationFinding } from '../reconciliationFinding/reconciliationFi
 import { resolveBilling } from '../billing/resolveBilling';
 import { buildCallViews, CallRow } from './call.view';
 import { callPhotoService } from '../callPhoto/callPhoto.service';
+import { consentService } from '../consent/consent.service';
 
 export const chargeKey = (callId: string) => `call:${callId}:charge`;
 
@@ -115,6 +116,9 @@ const randomUid = () => randomInt(1, 2 ** 31 - 1);
 const start = async (actor: Actor, input: StartInput, opts: { now?: Date } = {}) => {
   if (!Types.ObjectId.isValid(input.doctorId)) throw new AppError(httpStatus.BAD_REQUEST, 'Invalid doctor id');
   const isUrgent = input.isUrgent === true;
+
+  // 0. Every call is recorded: the patient must have accepted the current consent (decision 47).
+  await consentService.assertCurrentRecordingConsent(actor.userId, 'call');
 
   // 1. Presence is a Redis key, not the Mongo cache, and not a database transaction concern.
   if (!(await presenceService.isOnline(input.doctorId))) {

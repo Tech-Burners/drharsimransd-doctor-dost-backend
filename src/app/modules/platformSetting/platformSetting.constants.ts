@@ -56,6 +56,12 @@ export const CALL_PHOTO_HARD_MAX_BYTES = 25 * 1024 * 1024;
 export const CALL_PHOTO_MAX_BYTES_DEFAULT = 10 * 1024 * 1024;
 export const CALL_PHOTO_MAX_PER_CALL_DEFAULT = 10;
 export const CALL_PHOTO_MAX_PER_CALL_CEILING = 50;
-export const CALL_PHOTO_ALLOW_PDF_DEFAULT = false;
+// Client 2026-12-17: PDFs allowed, at most 5 MB each (images keep callPhotoMaxBytes).
+export const CALL_PHOTO_ALLOW_PDF_DEFAULT = true;
+export const CALL_PHOTO_PDF_MAX_BYTES_DEFAULT = 5 * 1024 * 1024;
 export const CALL_PHOTO_DOCTOR_ACCESS_DEFAULT: TCallPhotoDoctorAccess = CALL_PHOTO_DOCTOR_ACCESS.CALL_HISTORY;
 export const PHOTO_RETENTION_YEARS_DEFAULT = 3;
+// The call recording consent version users must have accepted (decision 47). A placeholder
+// until the client publishes the wording; bump it to make everyone accept again.
+export const RECORDING_CONSENT_VERSION_DEFAULT = '1';
+export const RECORDING_CONSENT_VERSION_REGEX = /^[A-Za-z0-9._-]{1,32}$/;

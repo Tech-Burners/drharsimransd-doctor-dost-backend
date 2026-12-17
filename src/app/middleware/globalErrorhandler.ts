@@ -41,7 +41,7 @@ const globalErrorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   } else if (err instanceof AppError) {
     statusCode = err.statusCode;
     message = err.message;
-    errorSources = [{ path: '', message: err.message }];
+    errorSources = [{ path: err.path ?? '', message: err.message }];
   } else if (err instanceof MulterError) {
     apply(handelMulterError(err));
   } else if (err instanceof Error) {

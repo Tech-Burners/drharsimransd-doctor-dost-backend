@@ -31,6 +31,17 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
+**Client decisions 46–49 (2026-12-17; committed).** (46) Call photos: PDF on by default, 5 MB
+(`callPhotoPdfMaxBytes`), count / doctor access / retention confirmed; S3 lifecycle
+`infra/s3/lifecycle.json` (Standard-IA after 90 days for `recordings/`, `call-photos/`) and
+`docs/DEPLOYMENT.md`. (47) Recording consent: `consent` module, `UserConsent` append-only,
+`POST|GET /users/me/consents`, `PlatformSetting.recordingConsentVersion` (placeholder '1'), gates in
+call start, availability, presence connect / revival; fixtures grant consent by default
+(`makePatient(b, { consent: false })` to opt out). (48) Star breakdown in the ratings meta, null while
+reviews are private. (49) `POST /auth/google`, `/auth/apple`: `shared/socialAuth.ts` (JWKS, RS256),
+`auth/socialSignIn.service.ts`, `User.authProviders`. Follow-up: exchange the Apple
+authorizationCode and revoke Apple tokens on account deletion (needs the Apple team key).
+
 **Doctor suspension (2026-12-17, decision 45; committed).** `doctor/suspension.service.ts`:
 suspend / unsuspend in one transaction each (status, `Doctor.suspension` record, two
 SettingChangeLog rows `approvalStatus` + `suspension`, outbox notice `doctor.suspended_notice` /

@@ -18,6 +18,8 @@ import { walletService } from '../../app/modules/wallet/wallet.service';
 import { runInTransaction } from '../../shared/transaction';
 import { issueTokenPair } from '../../app/modules/auth/auth.tokens';
 import { WALLET_LEDGER_DIRECTION as DIR, WALLET_LEDGER_TYPE as TYPE } from '../../app/modules/wallet/walletLedger.constants';
+import { UserConsent } from '../../app/modules/consent/consent.model';
+import { RECORDING_CONSENT_VERSION_DEFAULT } from '../../app/modules/platformSetting/platformSetting.constants';
 
 export class FakeAgora implements AgoraClient {
   minted: Array<{ channelName: string; uid: number; ttlSeconds: number }> = [];
@@ -132,20 +134,26 @@ export const topup = (userId: unknown, amountPaise: number) =>
     walletService.append(s, { userId: userId as never, type: TYPE.TOPUP, direction: DIR.CREDIT, amountPaise, idempotencyKey: `fx-topup-${userId}-${amountPaise}-${Math.random()}` }),
   );
 
-export const makePatient = async (balancePaise = 100000) => {
+/** Records the current recording consent (default version) for a fixture user. */
+export const grantRecordingConsent = (userId: unknown, version = RECORDING_CONSENT_VERSION_DEFAULT) =>
+  UserConsent.create({ userId, type: 'recording', version, acceptedAt: new Date(), recordedAt: new Date() });
+
+export const makePatient = async (balancePaise = 100000, opts: { consent?: boolean } = {}) => {
   seq += 1;
   const user = await User.create({ name: `Patient${seq}`, email: `patient${seq}@example.com`, password: PASSWORD, role: 'patient', emailVerified: true });
+  if (opts.consent !== false) await grantRecordingConsent(user._id);
   if (balancePaise > 0) await topup(user._id, balancePaise);
   const { accessToken } = await issueTokenPair(user);
   return { user, auth: { Authorization: `Bearer ${accessToken}` } };
 };
 
-export const makeDoctor = async (opts: { online?: boolean; phoneVerified?: boolean; approved?: boolean; day?: number | null; night?: number | null; commissionPercent?: number | null; payoutMode?: string } = {}) => {
+export const makeDoctor = async (opts: { online?: boolean; phoneVerified?: boolean; approved?: boolean; day?: number | null; night?: number | null; commissionPercent?: number | null; payoutMode?: string; consent?: boolean } = {}) => {
   seq += 1;
   const user = await User.create({
     name: `Doctor${seq}`, email: `doctor${seq}@example.com`, password: PASSWORD, role: 'doctor', emailVerified: true,
     phone: `+9198${String(70000000 + seq)}`, phoneVerified: opts.phoneVerified ?? true,
   });
+  if (opts.consent !== false) await grantRecordingConsent(user._id);
   const doctor = await Doctor.create({
     userId: user._id,
     approvalStatus: opts.approved === false ? 'pending' : 'approved',

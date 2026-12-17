@@ -4,6 +4,7 @@ import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { authService, RequestMeta } from './auth.service';
 import { phoneVerificationService } from './phoneVerification.service';
+import { socialSignInService } from './socialSignIn.service';
 import { authBodies } from './auth.validation';
 
 // Controllers only unwrap the request and delegate. The subject of every authenticated
@@ -35,6 +36,37 @@ const login = catchAsync(async (req: Request, res: Response) => {
     message: 'Logged in successfully',
     data: result,
   });
+});
+
+const signedIn = (res: Response, result: { isNewUser: boolean }) =>
+  sendResponse(res, {
+    statusCode: result.isNewUser ? httpStatus.CREATED : httpStatus.OK,
+    success: true,
+    message: result.isNewUser ? 'Account created' : 'Logged in successfully',
+    data: result,
+  });
+
+const google = catchAsync(async (req: Request, res: Response) => {
+  const result = await socialSignInService.socialSignIn(
+    'google',
+    { token: req.body.idToken, role: req.body.role },
+    metaOf(req),
+  );
+  signedIn(res, result);
+});
+
+// authorizationCode is validated but not exchanged with Apple (that needs the team's
+// private key); the identity token alone proves the sign-in.
+const apple = catchAsync(async (req: Request, res: Response) => {
+  const fullName = req.body.fullName
+    ? { givenName: req.body.fullName.givenName ?? undefined, familyName: req.body.fullName.familyName ?? undefined }
+    : undefined;
+  const result = await socialSignInService.socialSignIn(
+    'apple',
+    { token: req.body.identityToken, role: req.body.role, fullName },
+    metaOf(req),
+  );
+  signedIn(res, result);
 });
 
 const refresh = catchAsync(async (req: Request, res: Response) => {
@@ -124,6 +156,8 @@ const verifyPhoneOtp = catchAsync(async (req: Request, res: Response) => {
 export const authController = {
   register,
   login,
+  google,
+  apple,
   refresh,
   logout,
   logoutAll,

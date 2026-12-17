@@ -36,11 +36,15 @@ export const PublicConfigSchema = z
     }),
     callPhotos: z
       .object({
-        maxBytes: z.number().int().openapi({ description: 'Largest accepted upload, in bytes' }),
+        maxBytes: z.number().int().openapi({ description: 'Largest accepted image upload, in bytes' }),
+        maxPdfBytes: z.number().int().nullable().openapi({ description: 'Largest accepted PDF, in bytes (default 5 MB). null when PDFs are not accepted' }),
         maxPerCall: z.number().int().openapi({ description: 'Most photos one call can carry' }),
         acceptedTypes: z.array(z.string()).openapi({ description: 'image/jpeg, image/png, image/webp, image/heic, plus application/pdf when the admin allows it' }),
       })
       .openapi({ description: 'Patient photo sharing for calls (POST /calls/photos/uploads)' }),
+    recordingConsent: z
+      .object({ version: z.string().openapi({ description: 'The call recording consent version to show and accept (POST /users/me/consents). A patient without it cannot start a call; a doctor cannot go online' }) })
+      .openapi({ description: 'Call recording consent (decision 47)' }),
   })
   .openapi('PublicConfig');
 

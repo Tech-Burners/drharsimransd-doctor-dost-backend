@@ -1,0 +1,16 @@
+{
+  "Rules": [
+    {
+      "ID": "call-photos-to-standard-ia-after-90-days",
+      "Status": "Enabled",
+      "Filter": { "And": { "Prefix": "call-photos/", "ObjectSizeGreaterThan": 131072 } },
+      "Transitions": [{ "Days": 90, "StorageClass": "STANDARD_IA" }]
+    },
+    {
+      "ID": "recordings-to-standard-ia-after-90-days",
+      "Status": "Enabled",
+      "Filter": { "And": { "Prefix": "recordings/", "ObjectSizeGreaterThan": 131072 } },
+      "Transitions": [{ "Days": 90, "StorageClass": "STANDARD_IA" }]
+    }
+  ]
+}

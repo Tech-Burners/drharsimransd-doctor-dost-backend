@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { userRoutes } from "../modules/user/user.route";
+import { consentRoutes } from "../modules/consent/consent.route";
 import { authRoutes } from "../modules/auth/auth.route";
 import { otpRoutes } from "../modules/otp/otp.route";
 import { settingsRoutes } from "../modules/setting/setting.route";
@@ -60,6 +61,11 @@ const moduleRoutes = [
   {
     path: '/notifications',
     route: notificationRoutes,
+  },
+  {
+    // Before /users so no user route can shadow it.
+    path: '/users/me/consents',
+    route: consentRoutes,
   },
   {
     path: '/users',

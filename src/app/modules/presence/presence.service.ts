@@ -16,6 +16,7 @@ import { Doctor } from '../doctor/doctor.model';
 import { User } from '../user/user.model';
 import { onlineSessionService, OnlineSessionSweepStats } from './onlineSession.service';
 import { ONLINE_SESSION_END_REASON } from './onlineSession.model';
+import { consentService } from '../consent/consent.service';
 
 export const presenceKey = (doctorId: string) => `presence:doctor:${doctorId}`;
 
@@ -59,7 +60,10 @@ const cacheIsOnline = (doctorId: string, online: boolean) =>
     { $set: { isOnline: online, ...(online ? { lastOnlineAt: new Date() } : {}) } },
   );
 
-/** May this user's doctor appear online? Phone verified, account active, not suspended. */
+/**
+ * May this user's doctor appear online? Phone verified, account active, not suspended, and
+ * the current recording consent accepted (decision 47).
+ */
 const mayBeOnline = async (userId: string): Promise<{ doctorId: string } | null> => {
   const [user, doctor] = await Promise.all([
     User.findById(userId).select('phoneVerified status role').lean(),
@@ -67,13 +71,18 @@ const mayBeOnline = async (userId: string): Promise<{ doctorId: string } | null>
   ]);
   if (!user || !doctor || user.role !== 'doctor' || user.status !== 'active' || !user.phoneVerified) return null;
   if (doctor.approvalStatus === 'suspended') return null;
+  if (!(await consentService.hasCurrentRecordingConsent(userId))) return null;
   return { doctorId: String(doctor._id) };
 };
 
-/** The revival check: the doctor must not have been suspended while the key was gone. */
+/**
+ * The revival check: while the key was gone the doctor must not have been suspended, and a
+ * newly published recording consent version must have been accepted.
+ */
 const mayRevive = async (doctorId: string): Promise<boolean> => {
-  const doctor = await Doctor.findById(doctorId).select('approvalStatus').lean();
-  return !!doctor && doctor.approvalStatus !== 'suspended';
+  const doctor = await Doctor.findById(doctorId).select('approvalStatus userId').lean();
+  if (!doctor || doctor.approvalStatus === 'suspended') return false;
+  return consentService.hasCurrentRecordingConsent(String(doctor.userId));
 };
 
 /** Socket connect: set the key and the cache. */

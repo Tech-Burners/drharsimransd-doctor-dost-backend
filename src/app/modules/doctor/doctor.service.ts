@@ -25,6 +25,7 @@ import { RateRequest } from '../rateRequest/rateRequest.model';
 import { RATE_REQUEST_STATUS } from '../rateRequest/rateRequest.constants';
 import { toRateRequestView } from '../rateRequest/rateRequest.view';
 import { DoctorVerification } from '../doctorVerification/doctorVerification.model';
+import { consentService } from '../consent/consent.service';
 
 export const RATES_NOT_APPROVED_MESSAGE =
   'Your consultation rates must be approved by the admin before you go online. Propose them with POST /doctor/rate-requests.';
@@ -251,6 +252,7 @@ const setAvailability = async (actor: Actor, input: { isOnline: boolean }) => {
       throw new AppError(httpStatus.FORBIDDEN, SUSPENDED_MESSAGE);
     }
     await assertDoctorMayGoOnline({ userId: actor.userId });
+    await consentService.assertCurrentRecordingConsent(actor.userId, 'online');
 
     // Doctor rates are written only by an admin (approval or direct set), so a complete
     // pair means the rates are approved.

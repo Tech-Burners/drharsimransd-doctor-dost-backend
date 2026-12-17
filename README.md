@@ -218,6 +218,9 @@ npm run start:prod      # API
 npm run start:worker    # worker, as its own process
 ```
 
+Deployment notes (processes, proxy, bucket layout, the S3 lifecycle rule moving recordings and
+call photos to Standard-IA after 90 days): [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 ---
 
 ## Environment Variables

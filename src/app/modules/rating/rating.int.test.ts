@@ -434,6 +434,31 @@ describe('Phase 8: Ratings HTTP', () => {
       expect((await publicList(doctor.doctor._id)).body.data).toEqual([]);
     });
 
+    it('star breakdown follows reviewsPublic: hidden from patients until public; the doctor always sees it', async () => {
+      const admin = await adminAuth();
+      const doctor = await makeDoctor({ online: false });
+      const stars = [5, 5, 4, 2, 1];
+      const calls = [];
+      for (const n of stars) {
+        const c = await completedCall({ doctor });
+        expect((await rate(c.patient.auth, c.call._id, { stars: n })).status).toBe(201);
+        calls.push(c);
+      }
+      // An admin-hidden rating is not counted (same set as ratingAvg / ratingCount).
+      await Rating.updateOne({ callId: calls[4].call._id }, { $set: { hiddenAt: new Date() } });
+
+      const privatePub = await publicList(doctor.doctor._id);
+      expect(privatePub.body.meta).toMatchObject({ reviewsPublic: false, breakdown: null });
+      expect((await selfList(doctor.auth)).body.meta.breakdown).toEqual({ '1': 0, '2': 1, '3': 0, '4': 1, '5': 2 });
+
+      await setVisibility(admin.auth, doctor.doctor._id, { reviewsPublic: true });
+      const pub = await publicList(doctor.doctor._id);
+      expect(pub.body.meta).toMatchObject({ reviewsPublic: true, breakdown: { '1': 0, '2': 1, '3': 0, '4': 1, '5': 2 } });
+
+      await setVisibility(admin.auth, doctor.doctor._id, { reviewsPublic: false });
+      expect((await publicList(doctor.doctor._id)).body.meta.breakdown).toBeNull();
+    });
+
     it('visibility: only admin, strict body, 404 for unknown doctor', async () => {
       const admin = await adminAuth();
       const doctor = await makeDoctor({ online: false });

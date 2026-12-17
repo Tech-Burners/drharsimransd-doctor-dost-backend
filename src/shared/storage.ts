@@ -9,6 +9,14 @@ import config from '../app/config';
 import AppError from '../app/error/AppError';
 import { logger } from './logger';
 
+/**
+ * Key prefixes. infra/s3/lifecycle.json moves objects under these to Standard-IA after 90 days
+ * (client 2026-12-17); a test keeps the two in step. Recording storage, when built, MUST write
+ * under RECORDING_KEY_PREFIX or the lifecycle rule will not apply to it.
+ */
+export const CALL_PHOTO_KEY_PREFIX = 'call-photos/';
+export const RECORDING_KEY_PREFIX = 'recordings/';
+
 export interface ObjectStorage {
   putObject(key: string, body: Buffer, contentType: string): Promise<void>;
   /** A time-limited download link for a private object. */

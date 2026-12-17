@@ -1640,7 +1640,12 @@
             "properties": {
               "maxBytes": {
                 "type": "integer",
-                "description": "Largest accepted upload, in bytes"
+                "description": "Largest accepted image upload, in bytes"
+              },
+              "maxPdfBytes": {
+                "type": "integer",
+                "nullable": true,
+                "description": "Largest accepted PDF, in bytes (default 5 MB). null when PDFs are not accepted"
               },
               "maxPerCall": {
                 "type": "integer",
@@ -1656,10 +1661,24 @@
             },
             "required": [
               "maxBytes",
+              "maxPdfBytes",
               "maxPerCall",
               "acceptedTypes"
             ],
             "description": "Patient photo sharing for calls (POST /calls/photos/uploads)"
+          },
+          "recordingConsent": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string",
+                "description": "The call recording consent version to show and accept (POST /users/me/consents). A patient without it cannot start a call; a doctor cannot go online"
+              }
+            },
+            "required": [
+              "version"
+            ],
+            "description": "Call recording consent (decision 47)"
           }
         },
         "required": [
@@ -1668,7 +1687,8 @@
           "rateWindows",
           "minCallBalancePaise",
           "wallet",
-          "callPhotos"
+          "callPhotos",
+          "recordingConsent"
         ]
       }
     },
@@ -2415,6 +2435,327 @@
         }
       }
     },
+    "/users/me/consents": {
+      "post": {
+        "tags": [
+          "consents"
+        ],
+        "summary": "Patient or doctor. Record that the user accepted the call recording consent. version must be the current one; every acceptance is kept as history. Required before POST /calls (patient) and before going online (doctor)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "recording"
+                    ]
+                  },
+                  "version": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,32}$"
+                  },
+                  "acceptedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "acceptedAt"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "consent": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "recording"
+                              ]
+                            },
+                            "version": {
+                              "type": "string"
+                            },
+                            "acceptedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "recordedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "type",
+                            "version",
+                            "acceptedAt",
+                            "recordedAt"
+                          ]
+                        },
+                        "recording": {
+                          "type": "object",
+                          "properties": {
+                            "currentVersion": {
+                              "type": "string",
+                              "description": "The version a user must have accepted (PlatformSetting.recordingConsentVersion, also in GET /config/public)"
+                            },
+                            "acceptedVersion": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "acceptedAt": {
+                              "type": "string",
+                              "nullable": true,
+                              "format": "date-time"
+                            },
+                            "isCurrent": {
+                              "type": "boolean",
+                              "description": "false: POST /calls (patient) and going online (doctor) answer 403 with meta.errorSources[0].path = \"recordingConsent\""
+                            }
+                          },
+                          "required": [
+                            "currentVersion",
+                            "acceptedVersion",
+                            "acceptedAt",
+                            "isCurrent"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "consent",
+                        "recording"
+                      ]
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error, or acceptedAt in the future",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a patient or doctor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "version is not the current one (meta.errorSources[0].path = \"version\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "consents"
+        ],
+        "summary": "Patient or doctor. Current recording consent status and the history, newest first (up to 200)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Consents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "recording": {
+                          "type": "object",
+                          "properties": {
+                            "currentVersion": {
+                              "type": "string",
+                              "description": "The version a user must have accepted (PlatformSetting.recordingConsentVersion, also in GET /config/public)"
+                            },
+                            "acceptedVersion": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "acceptedAt": {
+                              "type": "string",
+                              "nullable": true,
+                              "format": "date-time"
+                            },
+                            "isCurrent": {
+                              "type": "boolean",
+                              "description": "false: POST /calls (patient) and going online (doctor) answer 403 with meta.errorSources[0].path = \"recordingConsent\""
+                            }
+                          },
+                          "required": [
+                            "currentVersion",
+                            "acceptedVersion",
+                            "acceptedAt",
+                            "isCurrent"
+                          ]
+                        },
+                        "history": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "recording"
+                                ]
+                              },
+                              "version": {
+                                "type": "string"
+                              },
+                              "acceptedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "recordedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "type",
+                              "version",
+                              "acceptedAt",
+                              "recordedAt"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "recording",
+                        "history"
+                      ]
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a patient or doctor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/register": {
       "post": {
         "tags": [
@@ -2589,6 +2930,282 @@
           },
           "503": {
             "description": "Rate limiter (Redis) unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/google": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign in with Google. idToken is the Google ID token from the app; verified on the server against Google's keys and our client IDs (GOOGLE_CLIENT_IDS). Signs in a linked account, links an account with the same verified email, or creates one (role required, patient or doctor). Same tokens as /auth/login",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "idToken": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 8192
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "patient",
+                      "doctor"
+                    ]
+                  }
+                },
+                "required": [
+                  "idToken"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in to an existing account (linked now if it matched by verified email). data: { user, accessToken, refreshToken, isNewUser: false }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "First sign-in: account created with emailVerified true (no email OTP). data: { user, accessToken, refreshToken, isNewUser: true }. A new doctor still verifies a phone (POST /auth/phone/send-otp) and submits verification before going online",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired provider token (signature, issuer, audience or expiry)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin account (email + password only), or account blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account with this email is already linked to a different identity of this provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No account yet and role missing (meta.errorSources[0].path = \"role\": ask patient or doctor and retry with the same token if still valid), or the provider gave no verified email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider not configured (client IDs missing in env), its keys unreachable, or the rate limiter unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/apple": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign in with Apple. identityToken is verified on the server against Apple's keys and our client IDs (APPLE_CLIENT_IDS). Send fullName on the first sign-in: Apple gives it to the app only then. A private relay email (privaterelay.appleid.com) is accepted as the account email. authorizationCode is required but not exchanged with Apple in this release. Same tokens as /auth/login",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "identityToken": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 8192
+                  },
+                  "authorizationCode": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "fullName": {
+                    "type": "object",
+                    "nullable": true,
+                    "properties": {
+                      "givenName": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 50
+                      },
+                      "familyName": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 50
+                      }
+                    }
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "patient",
+                      "doctor"
+                    ]
+                  }
+                },
+                "required": [
+                  "identityToken",
+                  "authorizationCode"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in to an existing account (linked now if it matched by verified email). data: { user, accessToken, refreshToken, isNewUser: false }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "First sign-in: account created with emailVerified true (no email OTP). data: { user, accessToken, refreshToken, isNewUser: true }. A new doctor still verifies a phone (POST /auth/phone/send-otp) and submits verification before going online",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired provider token (signature, issuer, audience or expiry)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin account (email + password only), or account blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account with this email is already linked to a different identity of this provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No account yet and role missing (meta.errorSources[0].path = \"role\": ask patient or doctor and retry with the same token if still valid), or the provider gave no verified email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider not configured (client IDs missing in env), its keys unreachable, or the rate limiter unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -8284,6 +8901,11 @@
                   "callPhotoAllowPdf": {
                     "type": "boolean"
                   },
+                  "callPhotoPdfMaxBytes": {
+                    "type": "integer",
+                    "minimum": 102400,
+                    "maximum": 26214400
+                  },
                   "callPhotoDoctorAccess": {
                     "type": "string",
                     "enum": [
@@ -8296,6 +8918,10 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 10
+                  },
+                  "recordingConsentVersion": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,32}$"
                   }
                 },
                 "additionalProperties": false
@@ -8940,7 +9566,7 @@
         "tags": [
           "ratings"
         ],
-        "summary": "Public. Paginated non-hidden reviews for an approved doctor, ONLY when an admin has made that doctor's reviews public; otherwise an empty page with meta.reviewsPublic=false. Reviewer shown by first name or \"Patient\"",
+        "summary": "Public. Paginated non-hidden reviews for an approved doctor, ONLY when an admin has made that doctor's reviews public; otherwise an empty page with meta.reviewsPublic=false and meta.breakdown=null. When public, meta.breakdown is the star count { \"1\"..\"5\" } over the counted ratings (the same set as the average). Reviewer shown by first name or \"Patient\"",
         "parameters": [
           {
             "schema": {
@@ -8975,7 +9601,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Public ratings with pagination in meta",
+            "description": "Public ratings; meta: pagination, reviewsPublic, breakdown ({ \"1\": n, ..., \"5\": n } or null while reviews are private)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9012,7 +9638,7 @@
         "tags": [
           "ratings"
         ],
-        "summary": "Doctor only. Own non-hidden reviews, newest first, paginated. Always visible to the doctor whatever reviewsPublic is. meta carries reviewsPublic, ratingAvg and ratingCount",
+        "summary": "Doctor only. Own non-hidden reviews, newest first, paginated. Always visible to the doctor whatever reviewsPublic is. meta carries reviewsPublic, ratingAvg, ratingCount and breakdown (star counts \"1\"..\"5\"; always shown to the doctor)",
         "security": [
           {
             "bearerAuth": []

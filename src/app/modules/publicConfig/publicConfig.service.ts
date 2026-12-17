@@ -33,8 +33,13 @@ const get = async () => {
     // Patient photo sharing for calls. The server re-checks every limit on upload and attach.
     callPhotos: {
       maxBytes: s.callPhotoMaxBytes,
+      maxPdfBytes: s.callPhotoAllowPdf ? s.callPhotoPdfMaxBytes : null,
       maxPerCall: s.callPhotoMaxPerCall,
       acceptedTypes: [...CALL_PHOTO_IMAGE_TYPES, ...(s.callPhotoAllowPdf ? ['application/pdf'] : [])],
+    },
+    // The call recording consent version to show and accept (POST /users/me/consents).
+    recordingConsent: {
+      version: s.recordingConsentVersion,
     },
   };
 };

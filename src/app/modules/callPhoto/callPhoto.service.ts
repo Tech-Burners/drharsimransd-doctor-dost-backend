@@ -62,6 +62,7 @@ const photoSettings = async () => {
     maxBytes: s.callPhotoMaxBytes,
     maxPerCall: s.callPhotoMaxPerCall,
     allowPdf: s.callPhotoAllowPdf,
+    pdfMaxBytes: s.callPhotoPdfMaxBytes,
     doctorAccess: s.callPhotoDoctorAccess,
     retentionYears: s.photoRetentionYears,
   };
@@ -113,8 +114,10 @@ const upload = async (actor: Actor, file: UploadedFile | undefined) => {
     throw new AppError(httpStatus.BAD_REQUEST, 'Attach the photo as the "photo" form field');
   }
   const settings = await photoSettings();
-  if (file.size > settings.maxBytes) {
-    throw new AppError(httpStatus.REQUEST_ENTITY_TOO_LARGE, `The file is too large. The maximum is ${mib(settings.maxBytes)}`);
+  // Before the type is known: the larger of the two limits. Each type's own limit follows.
+  const ceiling = settings.allowPdf ? Math.max(settings.maxBytes, settings.pdfMaxBytes) : settings.maxBytes;
+  if (file.size > ceiling) {
+    throw new AppError(httpStatus.REQUEST_ENTITY_TOO_LARGE, `The file is too large. The maximum is ${mib(ceiling)}`);
   }
 
   await enforce(
@@ -143,11 +146,17 @@ const upload = async (actor: Actor, file: UploadedFile | undefined) => {
   let meta: { kind: string; contentType: string; width: number | null; height: number | null; sizeBytes: number; thumbnailKey: string | null; objectKey: string };
 
   if (type === CALL_PHOTO_PDF_TYPE) {
+    if (file.size > settings.pdfMaxBytes) {
+      throw new AppError(httpStatus.REQUEST_ENTITY_TOO_LARGE, `The PDF is too large. The maximum is ${mib(settings.pdfMaxBytes)}`);
+    }
     // Stored as received: no thumbnail. PDF document metadata is not rewritten.
     const objectKey = `${prefix}/document.pdf`;
     objects = [{ key: objectKey, body: file.buffer, contentType: CALL_PHOTO_PDF_TYPE }];
     meta = { kind: CALL_PHOTO_KIND.PDF, contentType: CALL_PHOTO_PDF_TYPE, width: null, height: null, sizeBytes: file.buffer.length, thumbnailKey: null, objectKey };
   } else {
+    if (file.size > settings.maxBytes) {
+      throw new AppError(httpStatus.REQUEST_ENTITY_TOO_LARGE, `The image is too large. The maximum is ${mib(settings.maxBytes)}`);
+    }
     let processed;
     try {
       processed = await processImage(file.buffer, type);
