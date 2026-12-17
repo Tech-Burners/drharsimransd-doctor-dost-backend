@@ -196,4 +196,27 @@ describe('Phase 9: notification list and read', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.call).toBe(true);
   });
+  it('meta.unreadCount and GET /unread-count: the caller\'s unread total, whatever the page', async () => {
+    const a = await makePatient(0);
+    const b = await makePatient(0);
+    for (let i = 0; i < 3; i += 1) await seed(a.user._id);
+    await seed(a.user._id, { readAt: new Date() });
+    await seed(b.user._id);
+
+    const page = await list(a.auth, { page: 2, limit: 1 });
+    expect(page.status).toBe(200);
+    expect(page.body.meta).toMatchObject({ total: 4, unreadCount: 3, page: 2, limit: 1 });
+
+    const count = (auth?: Record<string, string>) => {
+      const req = request(app).get('/api/v1/notifications/unread-count');
+      return auth ? req.set(auth) : req;
+    };
+    expect((await count()).status).toBe(401);
+    expect((await count(a.auth)).body.data).toEqual({ unreadCount: 3 });
+    expect((await count(b.auth)).body.data).toEqual({ unreadCount: 1 });
+
+    await markAll(a.auth);
+    expect((await count(a.auth)).body.data).toEqual({ unreadCount: 0 });
+    expect((await list(a.auth)).body.meta.unreadCount).toBe(0);
+  });
 });

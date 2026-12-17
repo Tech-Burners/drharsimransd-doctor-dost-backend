@@ -3947,7 +3947,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Any signed-in role. Check the old password and set a new one",
+        "summary": "Any signed-in role (patient, doctor, admin). Check the old password and set a new one. Every session is revoked (all access and refresh tokens, this one included) and a NEW token pair is returned for this device: the client must replace its stored tokens, every other device is signed out",
         "security": [
           {
             "bearerAuth": []
@@ -3980,7 +3980,7 @@
         },
         "responses": {
           "200": {
-            "description": "Password changed. data is the user (no password)",
+            "description": "Password changed. data = { user (no password), accessToken, refreshToken }, the login shape. The previous access and refresh tokens no longer work",
             "content": {
               "application/json": {
                 "schema": {
@@ -4021,6 +4021,16 @@
           },
           "404": {
             "description": "User not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The password was changed concurrently by another request",
             "content": {
               "application/json": {
                 "schema": {
@@ -10461,7 +10471,7 @@
         "tags": [
           "notifications"
         ],
-        "summary": "Authenticated. Paginated inbox for the caller only, newest first. Uses userId+createdAt index. data.outboxEventId is omitted from the response",
+        "summary": "Authenticated. Paginated inbox for the caller only, newest first. Uses userId+createdAt index. data.outboxEventId is omitted from the response. meta.unreadCount is the caller's total unread, independent of the page",
         "security": [
           {
             "bearerAuth": []
@@ -10492,7 +10502,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Notification rows with pagination meta",
+            "description": "Notification rows. meta = { page, limit, total, totalPage, unreadCount }",
             "content": {
               "application/json": {
                 "schema": {
@@ -10507,6 +10517,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notifications/unread-count": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Authenticated. The caller's unread notification total, for a badge. Cheap enough to poll",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ unreadCount }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
                 }
               }
             }

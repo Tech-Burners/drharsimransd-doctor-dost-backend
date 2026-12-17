@@ -71,6 +71,13 @@ withdrawals untouched (they never read approvalStatus). Admin doctor list carrie
 /doctor/me `suspension { suspendedAt, reason }`. CLAUDE.md: table 2 row, decision 45, suspended vs
 blocked table.
 
+**Change password signs out other sessions; unread count (2026-12-17; not committed).**
+`PATCH /auth/change-password` (any role): password + `tokenVersion` bump in one conditional write (409 if a
+concurrent change won), every refresh token revoked, a new pair issued for the calling device. Response is
+now the login shape `{ user, accessToken, refreshToken }` (was the user): clients must store the new pair.
+`GET /notifications` meta carries `unreadCount` (independent of the page); new `GET /notifications/unread-count`
+-> `{ unreadCount }`. `npm run dev:reset-limits -- [email|phone]` clears the Redis limit / cooldown keys.
+
 **GET /doctor/me: verification + suspended (2026-12-17; committed).** `verification` is the latest
 attempt (by attemptNo): status none|pending|approved|rejected, attemptNo, submittedAt, decidedAt
 (reviewedAt, null while pending), rejectionReason / rejectionNote / resubmissionAllowed (only when

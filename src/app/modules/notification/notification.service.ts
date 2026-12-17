@@ -49,7 +49,8 @@ export type SendNotificationInput = {
 /** Strip internal delivery keys (outboxEventId) from the client-facing data bag. */
 const publicData = (data: Record<string, unknown> | undefined): Record<string, unknown> => {
   if (!data || typeof data !== 'object') return {};
-  const { outboxEventId: _omit, ...rest } = data;
+  const rest = { ...data };
+  delete rest.outboxEventId;
   return rest;
 };
 
@@ -155,13 +156,20 @@ const send = async (
   return { created: true, notificationId: String(doc._id) };
 };
 
+/** The caller's unread total (userId + readAt index). Not affected by paging. */
+const countUnread = (actor: NotificationActor): Promise<number> =>
+  Notification.countDocuments({ userId: actor.userId, readAt: null });
+
+const unreadCount = async (actor: NotificationActor) => ({ unreadCount: await countUnread(actor) });
+
 const listForActor = async (
   actor: NotificationActor,
   query: { page: number; limit: number },
 ) => {
   const filter = { userId: actor.userId };
-  const [total, rows] = await Promise.all([
+  const [total, unreadCount, rows] = await Promise.all([
     Notification.countDocuments(filter),
+    countUnread(actor),
     Notification.find(filter)
       .sort({ createdAt: -1, _id: -1 })
       .skip((query.page - 1) * query.limit)
@@ -177,6 +185,7 @@ const listForActor = async (
       limit: query.limit,
       total,
       totalPage: Math.max(1, Math.ceil(total / query.limit)),
+      unreadCount,
     },
   };
 };
@@ -227,6 +236,7 @@ export const notificationService = {
   pushToUserDevices,
   pruneUnregisteredTokens,
   listForActor,
+  unreadCount,
   markRead,
   markAllRead,
 };

@@ -23,6 +23,11 @@ const list = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const unreadCount = catchAsync(async (req: Request, res: Response) => {
+  const data = await notificationService.unreadCount(actorOf(req));
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Unread notification count', data });
+});
+
 const markRead = catchAsync(async (req: Request, res: Response) => {
   const data = await notificationService.markRead(actorOf(req), req.params.id);
   sendResponse(res, {
@@ -43,4 +48,4 @@ const markAllRead = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-export const notificationController = { list, markRead, markAllRead };
+export const notificationController = { list, unreadCount, markRead, markAllRead };

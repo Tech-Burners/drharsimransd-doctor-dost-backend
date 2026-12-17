@@ -6,7 +6,7 @@ import { notificationBodies, notificationValidation } from './notification.valid
 import { notificationController } from './notification.controller';
 
 // Mounted at /notifications alongside notificationSettingRoutes (/settings).
-// Order: list → read-all → :id/read so "read-all" is never captured as an id.
+// Order: list → unread-count → read-all → :id/read so no literal segment is captured as an id.
 export const notificationRoutes = Router();
 
 notificationRoutes.get(
@@ -15,6 +15,8 @@ notificationRoutes.get(
   validateRequest(notificationValidation.listSchema),
   notificationController.list,
 );
+
+notificationRoutes.get('/unread-count', authenticate, notificationController.unreadCount);
 
 notificationRoutes.patch(
   '/read-all',
@@ -37,12 +39,24 @@ registerRoute({
   path: '/notifications',
   tags: ['notifications'],
   summary:
-    'Authenticated. Paginated inbox for the caller only, newest first. Uses userId+createdAt index. data.outboxEventId is omitted from the response',
+    'Authenticated. Paginated inbox for the caller only, newest first. Uses userId+createdAt index. data.outboxEventId is omitted from the response. meta.unreadCount is the caller\'s total unread, independent of the page',
   security: bearer,
   request: { query: notificationBodies.listQuery },
   responses: {
-    200: { description: 'Notification rows with pagination meta' },
+    200: { description: 'Notification rows. meta = { page, limit, total, totalPage, unreadCount }' },
     400: { description: 'Invalid query' },
+    401: { description: 'Not authenticated' },
+  },
+});
+
+registerRoute({
+  method: 'get',
+  path: '/notifications/unread-count',
+  tags: ['notifications'],
+  summary: 'Authenticated. The caller\'s unread notification total, for a badge. Cheap enough to poll',
+  security: bearer,
+  responses: {
+    200: { description: '{ unreadCount }' },
     401: { description: 'Not authenticated' },
   },
 });
