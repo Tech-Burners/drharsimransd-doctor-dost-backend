@@ -123,15 +123,18 @@ const verifyEmail = catchAsync(async (req: Request, res: Response) => {
 });
 
 const changePassword = catchAsync(async (req: Request, res: Response) => {
-  const { userId } = req.user;
   const { newPassword, oldPassword } = req.body;
 
-  const result = await authService.changePassword({ userId, newPassword, oldPassword });
+  const result = await authService.changePassword(
+    { userId: req.user.userId as string },
+    { newPassword, oldPassword },
+    metaOf(req),
+  );
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Password changed successfully',
+    message: 'Password changed. Every other session has been signed out',
     data: result,
   });
 });

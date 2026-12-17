@@ -206,16 +206,18 @@ const verifyEmail = async (payload: { email: string; otp: string }, meta: Reques
 
 // -------------------------------------------------------------- change password
 
-// Change password (existing behaviour, unchanged)
-const changePassword = async ({
-  userId,
-  newPassword,
-  oldPassword,
-}: {
-  userId: string;
-  newPassword: string;
-  oldPassword: string;
-}) => {
+/**
+ * Change the caller's own password and sign out every other session. The password and a
+ * tokenVersion bump land in one write (every access token issued before dies at once), every
+ * refresh token is revoked, and a fresh pair is issued for the device that made the request,
+ * so only that one stays signed in. Same shape as login: { user, accessToken, refreshToken }.
+ */
+const changePassword = async (
+  actor: { userId: string },
+  { newPassword, oldPassword }: { newPassword: string; oldPassword: string },
+  meta: TokenMeta = {},
+) => {
+  const userId = actor.userId;
   const user = await User.IsUserExistById(userId);
 
   if (!user) {
@@ -228,7 +230,18 @@ const changePassword = async ({
 
   const hashedPassword = await bcrypt.hash(newPassword, Number(config.bcrypt_salt_rounds));
 
-  return User.findByIdAndUpdate(userId, { password: hashedPassword }, { new: true });
+  // Conditional on the hash just checked: two concurrent changes cannot both pass the old
+  // password check and both win.
+  const changed = await User.findOneAndUpdate(
+    { _id: userId, password: user.password },
+    { $set: { password: hashedPassword }, $inc: { tokenVersion: 1 } },
+    { new: true },
+  );
+  if (!changed) throw new AppError(httpStatus.CONFLICT, 'The password was changed meanwhile. Sign in again.');
+
+  await revokeAllRefreshTokens(userId);
+  const tokens = await issueTokenPair(changed, meta);
+  return { user: changed, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
 };
 
 export const authService = {
