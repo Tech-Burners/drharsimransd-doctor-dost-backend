@@ -9,6 +9,7 @@ import { walletRoutes } from "../modules/wallet/wallet.route";
 import { refundRoutes } from "../modules/refund/refund.route";
 import { recoveryRoutes } from "../modules/doctorEarning/recovery.route";
 import { callRoutes } from "../modules/call/call.route";
+import { callPhotoRoutes } from "../modules/callPhoto/callPhoto.route";
 import { prescriptionCallRoutes, prescriptionRoutes } from "../modules/prescription/prescription.route";
 import { adminWithdrawalRoutes, doctorFinanceRoutes } from "../modules/withdrawalRequest/withdrawal.route";
 import {
@@ -96,6 +97,10 @@ const moduleRoutes = [
   {
     path: "/calls",
     route: callRoutes
+  },
+  {
+    path: "/calls",
+    route: callPhotoRoutes
   },
   {
     path: "/calls",

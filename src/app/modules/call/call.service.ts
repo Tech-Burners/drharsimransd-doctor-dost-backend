@@ -48,6 +48,7 @@ import { WALLET_LEDGER_DIRECTION, WALLET_LEDGER_TYPE } from '../wallet/walletLed
 import { ReconciliationFinding } from '../reconciliationFinding/reconciliationFinding.model';
 import { resolveBilling } from '../billing/resolveBilling';
 import { buildCallViews, CallRow } from './call.view';
+import { callPhotoService } from '../callPhoto/callPhoto.service';
 
 export const chargeKey = (callId: string) => `call:${callId}:charge`;
 
@@ -104,6 +105,8 @@ const armCallTimers = (call: { _id: unknown; patientId: unknown; doctorUserId: s
 export interface StartInput {
   doctorId: string;
   isUrgent?: boolean;
+  /** Uploaded photos to show the doctor on the incoming call (client 2026-12-17). */
+  photoIds?: string[];
 }
 
 const randomUid = () => randomInt(1, 2 ** 31 - 1);
@@ -117,6 +120,10 @@ const start = async (actor: Actor, input: StartInput, opts: { now?: Date } = {})
   if (!(await presenceService.isOnline(input.doctorId))) {
     throw new AppError(httpStatus.CONFLICT, 'This doctor is offline');
   }
+
+  // 1b. Photos to share at start: the patient's own, unattached, within the per-call limit.
+  //     Checked before the cooldown so a bad photo id does not cost the patient a call attempt.
+  const photoIds = await callPhotoService.prepareForCallStart(actor.userId, input.photoIds);
 
   // 2. Attempt cooldown per patient (a patient must not be able to ring 40 doctors in two minutes).
   const slot = await cooldown(`call:cooldown:patient:${actor.userId}`, config.call_cooldown_seconds);
@@ -190,6 +197,7 @@ const start = async (actor: Actor, input: StartInput, opts: { now?: Date } = {})
             agoraChannelName: channelName,
             agoraUidPatient: String(agoraUidPatient),
             agoraUidDoctor: String(agoraUidDoctor),
+            photoCount: photoIds.length,
           },
         ],
         { session },
@@ -226,9 +234,12 @@ const start = async (actor: Actor, input: StartInput, opts: { now?: Date } = {})
     throw err;
   }
 
-  // 8. Tell the doctor: high priority push + socket event. Best effort, both.
+  // 8. Attach the photos (conditional, outside the session), then tell the doctor: high
+  //    priority push + socket event with the photo count and thumbnails. Best effort, all.
+  await callPhotoService.attachAtCallStart(call._id, actor.userId, photoIds);
   const patient = await User.findById(actor.userId).select('name').lean();
-  const incoming = { callId: String(call._id), channelName, patientName: patient?.name ?? '', isUrgent };
+  const photos = photoIds.length ? await callPhotoService.incomingSummary(call._id) : { photoCount: 0, photos: [] };
+  const incoming = { callId: String(call._id), channelName, patientName: patient?.name ?? '', isUrgent, ...photos };
   void notifyIncoming(doctorUserId, incoming);
 
   // 9. 30 s ringing timeout. If this cannot be queued the sweep moves the call to missed.
@@ -246,10 +257,20 @@ const start = async (actor: Actor, input: StartInput, opts: { now?: Date } = {})
     ratePaisePerMin: call.ratePaisePerMin,
     maxAffordableSeconds: call.maxAffordableSeconds,
     ringTimeoutSeconds: RING_TIMEOUT_SECONDS,
+    photoCount: photos.photoCount,
   };
 };
 
-const notifyIncoming = async (doctorUserId: string, payload: { callId: string; channelName: string; patientName: string; isUrgent: boolean }) => {
+type IncomingPayload = {
+  callId: string;
+  channelName: string;
+  patientName: string;
+  isUrgent: boolean;
+  photoCount: number;
+  photos: Array<{ id: string; kind: string; thumbnailUrl: string | null }>;
+};
+
+const notifyIncoming = async (doctorUserId: string, payload: IncomingPayload) => {
   emitToUser(doctorUserId, 'call:incoming', payload);
   // High-priority data wake-up: bypasses NotificationSetting (BUILD_PLAN). Still prunes
   // definitively unregistered tokens via pushToUserDevices.
@@ -259,6 +280,7 @@ const notifyIncoming = async (doctorUserId: string, payload: { callId: string; c
     channelName: payload.channelName,
     patientName: payload.patientName,
     isUrgent: String(payload.isUrgent),
+    photoCount: String(payload.photoCount),
   });
 };
 
@@ -617,7 +639,7 @@ const closeNoEndEvent = async (callId: string): Promise<boolean> => {
 // ---------------------------------------------------------------------- reads
 
 const publicFields =
-  'patientId doctorId status endReason timeSlot isUrgent ratePaisePerMin maxAffordableSeconds startedAt answeredAt endedAt durationSeconds billedMinutes isFreeShortCall grossPaise commissionPaise netPaise prescriptionStatus prescriptionDeadlineAt createdAt';
+  'patientId doctorId status endReason timeSlot isUrgent ratePaisePerMin maxAffordableSeconds startedAt answeredAt endedAt durationSeconds billedMinutes isFreeShortCall grossPaise commissionPaise netPaise prescriptionStatus prescriptionDeadlineAt photoCount createdAt';
 
 const scopeFor = async (actor: Actor): Promise<Record<string, unknown> | null> => {
   if (actor.role === 'admin') return {};

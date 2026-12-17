@@ -72,8 +72,8 @@ export interface TCall {
   prescriptionDeadlineAt: Date | null;
   prescriptionSubmittedAt: Date | null;
 
-  // Patient attachments
-  photosByPatient: string[];
+  // Patient photos shared with this call (the photos are CallPhoto documents)
+  photoCount: number;
 
   // Recording
   recordingPath: string | null;

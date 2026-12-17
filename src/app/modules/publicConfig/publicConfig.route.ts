@@ -34,6 +34,13 @@ export const PublicConfigSchema = z
       maxTopupPaise: paise,
       topupStepPaise: paise.openapi({ description: '100: top-ups are whole rupees' }),
     }),
+    callPhotos: z
+      .object({
+        maxBytes: z.number().int().openapi({ description: 'Largest accepted upload, in bytes' }),
+        maxPerCall: z.number().int().openapi({ description: 'Most photos one call can carry' }),
+        acceptedTypes: z.array(z.string()).openapi({ description: 'image/jpeg, image/png, image/webp, image/heic, plus application/pdf when the admin allows it' }),
+      })
+      .openapi({ description: 'Patient photo sharing for calls (POST /calls/photos/uploads)' }),
   })
   .openapi('PublicConfig');
 
@@ -41,7 +48,7 @@ registerRoute({
   method: 'get',
   path: '/config/public',
   tags: ['config'],
-  summary: 'No authentication. Day/night rate windows, minimum call balance and wallet top-up limits, from PlatformSetting',
+  summary: 'No authentication. Day/night rate windows, minimum call balance, wallet top-up limits and call photo limits, from PlatformSetting',
   responses: {
     200: ok('Public configuration', PublicConfigSchema),
   },

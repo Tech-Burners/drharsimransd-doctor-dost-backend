@@ -176,10 +176,12 @@ const callSchema = new Schema<TCall>(
       default: null,
     },
 
-    // Patient attachments
-    photosByPatient: {
-      type: [String],
-      default: [],
+    // Patient photos shared with this call (CallPhoto.callId). A counter so the per-call limit
+    // is one conditional $inc; the photos themselves live in CallPhoto.
+    photoCount: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
 
     // Recording

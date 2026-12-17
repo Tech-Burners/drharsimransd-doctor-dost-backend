@@ -17,6 +17,14 @@ import {
   RETAINER_CALL_MINUTES_THRESHOLD_DEFAULT,
   RETAINER_ONLINE_HOURS_THRESHOLD_DEFAULT,
   RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT,
+  CALL_PHOTO_ALLOW_PDF_DEFAULT,
+  CALL_PHOTO_DOCTOR_ACCESS,
+  CALL_PHOTO_DOCTOR_ACCESS_DEFAULT,
+  CALL_PHOTO_HARD_MAX_BYTES,
+  CALL_PHOTO_MAX_BYTES_DEFAULT,
+  CALL_PHOTO_MAX_PER_CALL_CEILING,
+  CALL_PHOTO_MAX_PER_CALL_DEFAULT,
+  PHOTO_RETENTION_YEARS_DEFAULT,
 } from './platformSetting.constants';
 
 const platformSettingSchema = new Schema<TPlatformSetting>(
@@ -176,6 +184,42 @@ const platformSettingSchema = new Schema<TPlatformSetting>(
       min: 1,
       default: RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT,
       validate: { validator: Number.isSafeInteger, message: 'Must be a whole number of days' },
+    },
+    // Call photos (client 2026-12-17). Defaults pending client confirmation; admin-editable.
+    callPhotoMaxBytes: {
+      type: Number,
+      required: true,
+      min: 100 * 1024,
+      max: CALL_PHOTO_HARD_MAX_BYTES,
+      default: CALL_PHOTO_MAX_BYTES_DEFAULT,
+      validate: { validator: Number.isSafeInteger, message: 'Must be a whole number of bytes' },
+    },
+    callPhotoMaxPerCall: {
+      type: Number,
+      required: true,
+      min: 1,
+      max: CALL_PHOTO_MAX_PER_CALL_CEILING,
+      default: CALL_PHOTO_MAX_PER_CALL_DEFAULT,
+      validate: { validator: Number.isSafeInteger, message: 'Must be a whole number' },
+    },
+    callPhotoAllowPdf: {
+      type: Boolean,
+      required: true,
+      default: CALL_PHOTO_ALLOW_PDF_DEFAULT,
+    },
+    callPhotoDoctorAccess: {
+      type: String,
+      enum: Object.values(CALL_PHOTO_DOCTOR_ACCESS),
+      required: true,
+      default: CALL_PHOTO_DOCTOR_ACCESS_DEFAULT,
+    },
+    photoRetentionYears: {
+      type: Number,
+      required: true,
+      min: 1,
+      max: 10,
+      default: PHOTO_RETENTION_YEARS_DEFAULT,
+      validate: { validator: Number.isSafeInteger, message: 'Must be a whole number of years' },
     },
   },
   {

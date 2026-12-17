@@ -19,6 +19,7 @@ import { startPrescriptionWorkers } from './app/modules/prescription/prescriptio
 import { startPresenceWorkers } from './app/modules/presence/presence.worker';
 import { startReconciliationWorkers } from './app/modules/reconciliation/reconciliation.worker';
 import { startRetainerWorkers } from './app/modules/doctor/retainer.worker';
+import { startMediaRetentionWorkers } from './app/modules/callPhoto/callPhoto.worker';
 
 initSentry('worker');
 
@@ -32,6 +33,7 @@ const startWorkers = async (): Promise<Worker[]> => [
   ...(await startPresenceWorkers()),
   ...(await startReconciliationWorkers()),
   ...(await startRetainerWorkers()),
+  ...(await startMediaRetentionWorkers()),
 ];
 
 const shutdown = async (signal: string, code = 0) => {

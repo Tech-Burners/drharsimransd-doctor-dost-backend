@@ -31,6 +31,37 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
+**Call photos (client 2026-12-17, decision 44; committed).** The client's main feature.
+- New `callPhoto` module. `CallPhoto` (no soft delete; hard-deleted by retention / cleanup /
+  erasure): patientId, callId (null until attached), kind image|pdf, stored contentType, sourceType,
+  objectKey, thumbnailKey, size, width/height, attachedAt, attachedDuring before_call|during_call.
+  `CallPhotoAccessLog` (append-only, hooks refuse update/delete): admin reads with reason + note.
+- Upload `POST /calls/photos/uploads` (patient, multer memory, ceiling 25 MB): type from magic
+  bytes; images decoded and re-encoded as JPEG by sharp (EXIF/GPS/XMP dropped, orientation baked
+  in, max 2560 px) + 320 px thumbnail; HEIC decoded by heic-convert (sharp prebuilt has no HEVC);
+  PDF stored as is, no thumbnail, only if `callPhotoAllowPdf`. Rate limit 30 / 10 min per patient,
+  at most 20 unattached uploads per patient. Keys `call-photos/<patientId>/<photoId>/...`.
+- Attach: `POST /calls` `photoIds` (checked before the cooldown; attached after the call-start
+  commit; `call:incoming` + FCM carry photoCount, the socket also thumbnails). `POST
+  /calls/:id/photos` while ringing/active, repeatable; retry of an attached id is a no-op.
+  `Call.photoCount` (replaces the unused `photosByPatient`) is reserved by a conditional `$inc`
+  under `callPhotoMaxPerCall`, then photos move with a conditional update on `callId: null`; a
+  lost race gives slots back. No transaction added. Doctor gets `call:photo-added` (signed URLs).
+- Doctor request `POST /calls/:id/photo-request { note? }`: active only, cooldown 30 s, 10 per
+  call (Redis), socket `call:photo-requested` to the patient.
+- `GET /calls/:id/photos`: signed URLs (300 s, capped by S3_SIGNED_URL_TTL_SECONDS). Patient
+  always; doctor during the call then per `callPhotoDoctorAccess` (`callPhoto.access.ts`);
+  admin needs `reason` (+ `note` for other), log written before URLs. Call views carry
+  `photoCount`; the doctor view `photosAccessible`.
+- Settings (admin-editable, audited, in `/config/public` as `callPhotos`): callPhotoMaxBytes 10 MB,
+  callPhotoMaxPerCall 10, callPhotoAllowPdf false, callPhotoDoctorAccess until_prescription,
+  photoRetentionYears 3. **Defaults pending client confirmation** (CLAUDE.md "Still open").
+- Worker `media-retention` (hourly): unattached > 24 h, attached > photoRetentionYears. There was
+  no recordings retention job yet; recordings should join this one. `erasePatientPhotos` is ready
+  for the DPDP erasure flow, which is not built yet.
+- Not verified: a real iPhone HEIC (no sample; decoder path and broken-HEIC 415 are tested), and a
+  real S3 bucket (InMemoryStorage in tests, as for prescriptions).
+
 **Admin-controlled rates (client decision 2026-12-15, replaces decision 3; committed).**
 - New `rateRequest` module. `RateRequest` (no soft delete, delete blocked): requested day/night,
   the doctor's previous rates, status `pending | approved | rejected | superseded`, approved

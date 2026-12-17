@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { photoIdsSchema } from '../callPhoto/callPhoto.validation';
 
 const objectId = z.string().regex(/^[a-f0-9]{24}$/, { message: 'Invalid id' });
 
@@ -7,6 +8,9 @@ const objectId = z.string().regex(/^[a-f0-9]{24}$/, { message: 'Invalid id' });
 const startBody = z.object({
   doctorId: objectId,
   isUrgent: z.boolean({ invalid_type_error: 'isUrgent must be true or false' }).optional(),
+  // Photos uploaded beforehand (POST /calls/photos/uploads), shown to the doctor on the
+  // incoming call. Optional: photos can also be shared during the call.
+  photoIds: photoIdsSchema.optional(),
 });
 
 const idParams = z.object({ id: objectId });

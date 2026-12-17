@@ -37,6 +37,11 @@ export type PlatformSettingView = {
   retainerCallMinutesThreshold: number;
   retainerOnlineHoursThreshold: number;
   retainerInactivityAlertDays: number;
+  callPhotoMaxBytes: number;
+  callPhotoMaxPerCall: number;
+  callPhotoAllowPdf: boolean;
+  callPhotoDoctorAccess: string;
+  photoRetentionYears: number;
   createdAt: Date | null;
   updatedAt: Date | null;
 };
@@ -60,6 +65,11 @@ const toView = (row: TPlatformSetting & { _id: Types.ObjectId }): PlatformSettin
   retainerCallMinutesThreshold: row.retainerCallMinutesThreshold,
   retainerOnlineHoursThreshold: row.retainerOnlineHoursThreshold,
   retainerInactivityAlertDays: row.retainerInactivityAlertDays ?? RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT,
+  callPhotoMaxBytes: row.callPhotoMaxBytes,
+  callPhotoMaxPerCall: row.callPhotoMaxPerCall,
+  callPhotoAllowPdf: row.callPhotoAllowPdf,
+  callPhotoDoctorAccess: row.callPhotoDoctorAccess,
+  photoRetentionYears: row.photoRetentionYears,
   createdAt: row.createdAt ?? null,
   updatedAt: row.updatedAt ?? null,
 });

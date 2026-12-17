@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { PAISE_PER_RUPEE } from './platformSetting.constants';
+import {
+  CALL_PHOTO_DOCTOR_ACCESS,
+  CALL_PHOTO_HARD_MAX_BYTES,
+  CALL_PHOTO_MAX_PER_CALL_CEILING,
+  PAISE_PER_RUPEE,
+} from './platformSetting.constants';
 
 const hhmm = z
   .string()
@@ -40,6 +45,7 @@ const wholeRupeePaise = z
  * Admin-writable PlatformSetting fields.
  * Client (2026-11-16): commission, min wallet, day/night windows, and urgent rates are editable.
  * Client (2026-12-15): recoveryPeriodDays (90 by default) and the retainer thresholds are editable.
+ * Client (2026-12-17): the call photo settings are editable (defaults pending confirmation).
  * Still blocked: roundingMode (decision 6 fixes round-up), recordingRetentionYears (retention
  * policy is fixed at 3 years by the client; not an admin knob).
  */
@@ -60,6 +66,11 @@ const updateBody = z
     retainerCallMinutesThreshold: positiveInt.optional(),
     retainerOnlineHoursThreshold: positiveInt.optional(),
     retainerInactivityAlertDays: positiveInt.optional(),
+    callPhotoMaxBytes: z.number().int().min(100 * 1024).max(CALL_PHOTO_HARD_MAX_BYTES).optional(),
+    callPhotoMaxPerCall: z.number().int().min(1).max(CALL_PHOTO_MAX_PER_CALL_CEILING).optional(),
+    callPhotoAllowPdf: z.boolean().optional(),
+    callPhotoDoctorAccess: z.enum(Object.values(CALL_PHOTO_DOCTOR_ACCESS) as [string, ...string[]]).optional(),
+    photoRetentionYears: z.number().int().min(1).max(10).optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, {
@@ -105,6 +116,11 @@ export const PLATFORM_SETTING_WRITABLE_FIELDS = [
   'retainerCallMinutesThreshold',
   'retainerOnlineHoursThreshold',
   'retainerInactivityAlertDays',
+  'callPhotoMaxBytes',
+  'callPhotoMaxPerCall',
+  'callPhotoAllowPdf',
+  'callPhotoDoctorAccess',
+  'photoRetentionYears',
 ] as const;
 
 export type PlatformSettingWritableField = (typeof PLATFORM_SETTING_WRITABLE_FIELDS)[number];

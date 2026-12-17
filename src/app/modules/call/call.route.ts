@@ -30,15 +30,15 @@ registerRoute({
   path: '/calls',
   tags: ['calls'],
   summary:
-    'Patient only. Start a call to a doctor. Requires Idempotency-Key. The patient is the token subject; the rate (fixed once, here), the balance and the affordable duration are computed on the server. Urgent calls are priced from PlatformSetting only',
+    'Patient only. Start a call to a doctor. Requires Idempotency-Key. The patient is the token subject; the rate (fixed once, here), the balance and the affordable duration are computed on the server. Urgent calls are priced from PlatformSetting only. Optional photoIds (from POST /calls/photos/uploads) are shared with the doctor, whose socket event call:incoming then carries photoCount and photos[] (id, kind, thumbnailUrl)',
   security: bearer,
   request: { headers: idempotency, body: { required: true, content: { 'application/json': { schema: callBodies.startBody } } } },
   responses: {
-    201: { description: '{ callId, channelName, agoraAppId, agoraUid, agoraToken, ratePaisePerMin, maxAffordableSeconds, ... }' },
+    201: { description: '{ callId, channelName, agoraAppId, agoraUid, agoraToken, ratePaisePerMin, maxAffordableSeconds, photoCount, ... }' },
     402: { description: 'Wallet balance too low (no call is created)' },
-    404: { description: 'Doctor not found or not approved' },
-    409: { description: 'Doctor offline or busy, or you already have a call in progress' },
-    422: { description: 'Doctor has no rate, or urgent calls are not available (rate missing / zero / invalid)' },
+    404: { description: 'Doctor not found or not approved, or a photo not found (expired, or not yours)' },
+    409: { description: 'Doctor offline or busy, you already have a call in progress, or a photo is already on another call' },
+    422: { description: 'Doctor has no rate, urgent calls are not available (rate missing / zero / invalid), or too many photos' },
     429: { description: 'Call cooldown: wait before placing another call' },
   },
 });
@@ -59,6 +59,7 @@ const callBase = {
   billedMinutes: z.number().int(),
   isFreeShortCall: z.boolean(),
   prescriptionStatus: z.string(),
+  photoCount: z.number().int().openapi({ description: 'Patient photos shared with this call (GET /calls/{id}/photos)' }),
   createdAt: z.string().datetime(),
 };
 const refund = z.object({ refundedPaise: paise, refundedAt: ts }).nullable().openapi({ description: 'Full refund from the ledger, if any (decision 23)' });
@@ -88,6 +89,7 @@ export const CallDoctorViewSchema = z
     commissionPaise: paise,
     netPaise: paise,
     prescriptionDeadlineAt: ts,
+    photosAccessible: z.boolean().openapi({ description: 'Whether GET /calls/{id}/photos is open to the doctor now (PlatformSetting.callPhotoDoctorAccess)' }),
     patient: patientParty,
     rating: z
       .object({

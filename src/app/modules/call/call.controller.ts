@@ -8,7 +8,7 @@ import { callService } from './call.service';
 const actorOf = (req: Request) => ({ userId: req.user.userId as string, role: req.user.role as string });
 
 const start = catchAsync(async (req: Request, res: Response) => {
-  const data = await callService.start(actorOf(req), { doctorId: req.body.doctorId, isUrgent: req.body.isUrgent });
+  const data = await callService.start(actorOf(req), { doctorId: req.body.doctorId, isUrgent: req.body.isUrgent, photoIds: req.body.photoIds });
   sendResponse(res, { statusCode: httpStatus.CREATED, success: true, message: 'Calling the doctor', data });
 });
 

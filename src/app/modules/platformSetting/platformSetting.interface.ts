@@ -1,6 +1,6 @@
 import { Model } from 'mongoose';
 
-import { TRoundingMode } from './platformSetting.constants';
+import { TCallPhotoDoctorAccess, TRoundingMode } from './platformSetting.constants';
 
 export interface TPlatformSetting {
   commissionPct: number;
@@ -31,6 +31,13 @@ export interface TPlatformSetting {
   retainerOnlineHoursThreshold: number;
   // Retainer doctor offline this many days -> admins notified once per inactivity stretch.
   retainerInactivityAlertDays: number;
+
+  // Call photos (client 2026-12-17), admin-editable defaults.
+  callPhotoMaxBytes: number;
+  callPhotoMaxPerCall: number;
+  callPhotoAllowPdf: boolean;
+  callPhotoDoctorAccess: TCallPhotoDoctorAccess;
+  photoRetentionYears: number;
 
   createdAt?: Date;
   updatedAt?: Date;

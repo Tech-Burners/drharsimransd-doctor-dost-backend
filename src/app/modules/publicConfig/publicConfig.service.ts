@@ -4,6 +4,7 @@
 import { PlatformSetting } from '../platformSetting/platformSetting.model';
 import { PAISE_PER_RUPEE } from '../platformSetting/platformSetting.constants';
 import { IST_TIMEZONE } from '../../../shared/time';
+import { CALL_PHOTO_IMAGE_TYPES } from '../callPhoto/callPhoto.constants';
 
 /**
  * Hydrated (not lean) so schema defaults apply to fields an older document lacks. With no
@@ -28,6 +29,12 @@ const get = async () => {
       maxTopupPaise: s.maxTopupPaise,
       // Top-ups are whole rupees (decision 22).
       topupStepPaise: PAISE_PER_RUPEE,
+    },
+    // Patient photo sharing for calls. The server re-checks every limit on upload and attach.
+    callPhotos: {
+      maxBytes: s.callPhotoMaxBytes,
+      maxPerCall: s.callPhotoMaxPerCall,
+      acceptedTypes: [...CALL_PHOTO_IMAGE_TYPES, ...(s.callPhotoAllowPdf ? ['application/pdf'] : [])],
     },
   };
 };

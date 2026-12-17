@@ -15,6 +15,8 @@ import { RATING_PATIENT_DISPLAY } from '../rating/rating.constants';
 import { WalletLedger } from '../wallet/walletLedger.model';
 import { refundKey } from '../refund/refund.service';
 import { ageInYears } from '../../../shared/time';
+import { PlatformSetting } from '../platformSetting/platformSetting.model';
+import { doctorCanSeePhotos } from '../callPhoto/callPhoto.access';
 
 export type CallViewer = { userId: string; role?: string };
 
@@ -39,6 +41,7 @@ export interface CallRow {
   netPaise: number;
   prescriptionStatus: string;
   prescriptionDeadlineAt: Date | null;
+  photoCount?: number;
   createdAt: Date;
 }
 
@@ -70,6 +73,7 @@ const base = (c: CallRow) => ({
   billedMinutes: c.billedMinutes,
   isFreeShortCall: c.isFreeShortCall === true,
   prescriptionStatus: c.prescriptionStatus,
+  photoCount: c.photoCount ?? 0,
   createdAt: c.createdAt,
 });
 
@@ -106,6 +110,9 @@ export const buildCallViews = async (viewer: CallViewer, rows: CallRow[], now: D
     : await WalletLedger.find({ idempotencyKey: { $in: rows.map((c) => refundKey(String(c._id))) } })
         .select('idempotencyKey amountPaise createdAt')
         .lean();
+
+  // The doctor's access to a call's photos after the call is a platform setting.
+  const photoAccessMode = isDoctor ? ((await PlatformSetting.findOne()) ?? new PlatformSetting()).callPhotoDoctorAccess : null;
 
   const userMap = byId(users);
   const doctorMap = byId(doctors);
@@ -155,6 +162,7 @@ export const buildCallViews = async (viewer: CallViewer, rows: CallRow[], now: D
         commissionPaise: c.commissionPaise,
         netPaise: c.netPaise,
         prescriptionDeadlineAt: c.prescriptionDeadlineAt ?? null,
+        photosAccessible: (c.photoCount ?? 0) > 0 && doctorCanSeePhotos(c, photoAccessMode!, now),
         patient: patientParty(patient, c.patientId, now),
         rating: visible
           ? {

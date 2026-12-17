@@ -210,6 +210,7 @@ describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () 
         rateWindows: { dayStartTime: '07:00', nightStartTime: '21:00' },
         minCallBalancePaise: 20000,
         wallet: { minTopupPaise: 15000, maxTopupPaise: 2000000, topupStepPaise: 100 },
+        callPhotos: { maxBytes: 10485760, maxPerCall: 10, acceptedTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic'] },
       });
     });
 

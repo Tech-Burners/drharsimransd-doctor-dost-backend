@@ -35,3 +35,26 @@ export const RETAINER_ONLINE_HOURS_THRESHOLD_DEFAULT = 720;
 // period (POST /admin/doctors/:id/retainer-periods/settle). A retainer doctor with no online
 // session for this many days is reported to the admins once per inactivity stretch.
 export const RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT = 7;
+
+// Call photos (client 2026-12-17, the client's main feature). Built with configurable
+// defaults; the client still has to confirm PDF, the maximum count, the doctor's access after
+// the call and the retention period. All admin-editable.
+export const CALL_PHOTO_DOCTOR_ACCESS = {
+  // Only while the call is ringing or in progress.
+  DURING_CALL: 'during_call',
+  // During the call, and afterwards from the call history while the prescription is still
+  // due (a paid call, prescription pending, deadline not passed).
+  UNTIL_PRESCRIPTION: 'until_prescription',
+  // During the call, and afterwards from the call history for as long as the photos are kept.
+  CALL_HISTORY: 'call_history',
+} as const;
+export type TCallPhotoDoctorAccess = (typeof CALL_PHOTO_DOCTOR_ACCESS)[keyof typeof CALL_PHOTO_DOCTOR_ACCESS];
+
+/** Multer's ceiling. The admin setting can lower the limit, never raise it past this. */
+export const CALL_PHOTO_HARD_MAX_BYTES = 25 * 1024 * 1024;
+export const CALL_PHOTO_MAX_BYTES_DEFAULT = 10 * 1024 * 1024;
+export const CALL_PHOTO_MAX_PER_CALL_DEFAULT = 10;
+export const CALL_PHOTO_MAX_PER_CALL_CEILING = 50;
+export const CALL_PHOTO_ALLOW_PDF_DEFAULT = false;
+export const CALL_PHOTO_DOCTOR_ACCESS_DEFAULT: TCallPhotoDoctorAccess = CALL_PHOTO_DOCTOR_ACCESS.UNTIL_PRESCRIPTION;
+export const PHOTO_RETENTION_YEARS_DEFAULT = 3;
