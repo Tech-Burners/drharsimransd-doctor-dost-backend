@@ -65,7 +65,7 @@ registerRoute({
   path: '/doctor/withdrawals',
   tags: ['earnings'],
   summary:
-    'Doctor only. Requires Idempotency-Key. Recomputes the balance on the server, then in ONE session inserts the request and claims the oldest funding earnings (filter withdrawalRequestId: null is the lock). A retainer doctor gets a message, not an error',
+    'Doctor only. Requires Idempotency-Key. Recomputes the balance on the server, then in ONE session inserts the request and claims the oldest funding earnings (filter withdrawalRequestId: null is the lock). A doctor now on retainer can withdraw what commission-mode calls earned (earnings follow the call\'s payout mode snapshot; retainer-mode calls earn nothing here); with none of it, a message (200, created false, reason retainer), not an error',
   security: bearer,
   request: {
     headers: z.object({ 'Idempotency-Key': z.string().min(1).max(255) }),

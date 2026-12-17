@@ -221,15 +221,23 @@ describe('Phase 7: earnings and withdrawals', () => {
       expect(await WithdrawalRequest.countDocuments({})).toBe(0);
     });
 
-    it('a RETAINER doctor gets a message (HTTP 200), not an error, and nothing is created', async () => {
-      const { doctor, auth } = await payoutDoctor({ payoutMode: 'retainer' });
-      await earn(doctor._id, 50000);
+    it('a RETAINER doctor with no commission-mode earnings gets a message (HTTP 200), not an error, and nothing is created', async () => {
+      const { auth } = await payoutDoctor({ payoutMode: 'retainer' });
       const res = await withdraw(auth, { amountPaise: 10000 });
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data).toMatchObject({ created: false, reason: 'retainer' });
       expect(res.body.message).toMatch(/retainer/i);
       expect(await WithdrawalRequest.countDocuments({})).toBe(0);
+    });
+
+    it('a RETAINER doctor can withdraw earnings from commission-mode calls (decision 52)', async () => {
+      const { doctor, auth } = await payoutDoctor({ payoutMode: 'retainer' });
+      await earn(doctor._id, 50000); // an earning row exists only for a commission-mode call
+      const res = await withdraw(auth, { amountPaise: 10000 });
+      expect(res.status).toBe(201);
+      expect(res.body.data.created).toBe(true);
+      expect(await WithdrawalRequest.countDocuments({ doctorId: doctor._id })).toBe(1);
     });
 
     it('only doctors; and the Idempotency-Key is required', async () => {

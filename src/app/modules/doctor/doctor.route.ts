@@ -211,7 +211,7 @@ export const DoctorMeSchema = z
       talkSeconds: z.number().int(),
       earningsPaise: paise
         .nullable()
-        .openapi({ description: 'Net of today\'s held, released or withdrawn earnings. null for a retainer doctor' }),
+        .openapi({ description: 'Net of today\'s held, released or withdrawn earnings. null only while the doctor is on retainer AND no commission-mode call earned in the period (earnings follow each call\'s payout mode snapshot)' }),
     }),
   })
   .openapi('DoctorMe');
@@ -293,7 +293,7 @@ registerRoute({
   path: '/doctor/earnings/monthly',
   tags: ['earnings'],
   summary:
-    'Doctor only. The last months (default 12, 1..24) IST calendar months, oldest first, current month included so far: calls that ended in the month (completed or ended for low balance, free short calls included), their billed minutes and talk time, and net earnings (held, released or withdrawn rows created in the month). netEarningsPaise is null for every month while the doctor is on retainer',
+    'Doctor only. The last months (default 12, 1..24) IST calendar months, oldest first, current month included so far: calls that ended in the month (completed or ended for low balance, free short calls included), their billed minutes and talk time, and net earnings (held, released or withdrawn rows created in the month). Earnings follow each call\'s payout mode snapshot: commission-mode calls keep counting after a switch to retainer. netEarningsPaise is null only for a month with no commission-mode earning while the doctor is on retainer',
   security: [{ bearerAuth: [] }],
   request: { query: doctorBodies.monthlyEarningsQuery },
   responses: {
@@ -308,7 +308,7 @@ registerRoute({
             calls: z.number().int(),
             billedMinutes: z.number().int(),
             talkSeconds: z.number().int(),
-            netEarningsPaise: z.number().int().nullable().openapi({ description: 'Integer paise. null for a retainer doctor' }),
+            netEarningsPaise: z.number().int().nullable().openapi({ description: 'Integer paise. null only while the doctor is on retainer AND no commission-mode call earned in the period (earnings follow each call\'s payout mode snapshot)' }),
           }),
         ),
       }),

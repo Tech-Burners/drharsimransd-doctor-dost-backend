@@ -1537,7 +1537,7 @@
               "earningsPaise": {
                 "type": "integer",
                 "nullable": true,
-                "description": "Net of today's held, released or withdrawn earnings. null for a retainer doctor"
+                "description": "Net of today's held, released or withdrawn earnings. null only while the doctor is on retainer AND no commission-mode call earned in the period (earnings follow each call's payout mode snapshot)"
               }
             },
             "required": [
@@ -6427,7 +6427,7 @@
         "tags": [
           "earnings"
         ],
-        "summary": "Doctor only. Requires Idempotency-Key. Recomputes the balance on the server, then in ONE session inserts the request and claims the oldest funding earnings (filter withdrawalRequestId: null is the lock). A retainer doctor gets a message, not an error",
+        "summary": "Doctor only. Requires Idempotency-Key. Recomputes the balance on the server, then in ONE session inserts the request and claims the oldest funding earnings (filter withdrawalRequestId: null is the lock). A doctor now on retainer can withdraw what commission-mode calls earned (earnings follow the call's payout mode snapshot; retainer-mode calls earn nothing here); with none of it, a message (200, created false, reason retainer), not an error",
         "security": [
           {
             "bearerAuth": []
@@ -7847,7 +7847,7 @@
         "tags": [
           "earnings"
         ],
-        "summary": "Doctor only. The last months (default 12, 1..24) IST calendar months, oldest first, current month included so far: calls that ended in the month (completed or ended for low balance, free short calls included), their billed minutes and talk time, and net earnings (held, released or withdrawn rows created in the month). netEarningsPaise is null for every month while the doctor is on retainer",
+        "summary": "Doctor only. The last months (default 12, 1..24) IST calendar months, oldest first, current month included so far: calls that ended in the month (completed or ended for low balance, free short calls included), their billed minutes and talk time, and net earnings (held, released or withdrawn rows created in the month). Earnings follow each call's payout mode snapshot: commission-mode calls keep counting after a switch to retainer. netEarningsPaise is null only for a month with no commission-mode earning while the doctor is on retainer",
         "security": [
           {
             "bearerAuth": []
@@ -7921,7 +7921,7 @@
                               "netEarningsPaise": {
                                 "type": "integer",
                                 "nullable": true,
-                                "description": "Integer paise. null for a retainer doctor"
+                                "description": "Integer paise. null only while the doctor is on retainer AND no commission-mode call earned in the period (earnings follow each call's payout mode snapshot)"
                               }
                             },
                             "required": [

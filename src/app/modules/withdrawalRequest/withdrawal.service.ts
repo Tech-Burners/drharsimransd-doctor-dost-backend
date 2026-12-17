@@ -132,13 +132,20 @@ const request = async (actor: Actor, input: WithdrawalRequestInput) =>
     const doctor = await Doctor.findOne({ userId: actor.userId }).session(session);
     if (!doctor) throw new AppError(httpStatus.FORBIDDEN, 'Only a doctor can withdraw');
 
-    // A retainer doctor is paid another way. A message, not an error.
+    // Earnings follow the call's payout mode snapshot, not the doctor's current mode. A call made
+    // in retainer mode creates no earning row (call.service finalize), so every DoctorEarning row
+    // came from a commission-mode call and stays the doctor's to withdraw after a switch to
+    // retainer: a switch never strands settled money. A retainer doctor with none of it
+    // (the normal case) gets a message, not an error.
     if (doctor.payoutMode === 'retainer') {
-      return {
-        created: false as const,
-        reason: 'retainer',
-        message: 'You are on a retainer, so your earnings are not withdrawn here.',
-      };
+      const available = await recoveryService.getWithdrawable(doctor._id, session);
+      if (available.withdrawablePaise === 0) {
+        return {
+          created: false as const,
+          reason: 'retainer',
+          message: 'You are on a retainer and have no earnings from commission calls to withdraw.',
+        };
+      }
     }
 
     const settings = await PlatformSetting.findOne().session(session);

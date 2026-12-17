@@ -488,10 +488,25 @@ const EARNED_STATUSES = [
 ];
 
 /**
+ * Earnings follow each call's payout mode snapshot (decision 52): a commission-mode call has an
+ * earning row, a retainer-mode call has none. So a period's earnings are the net of its rows
+ * (held, released or withdrawn), whatever the doctor's mode is now. null only when the doctor is
+ * on retainer now AND the period has no earning row at all (no commission-mode call earned in
+ * it); a commission doctor with nothing earned sees 0.
+ */
+const periodEarnings = (isRetainer: boolean, agg: { net: number; rows: number } | undefined): number | null =>
+  isRetainer && !(agg && agg.rows > 0) ? null : agg?.net ?? 0;
+
+/** Sums the net of earned rows and counts every row (any status) of the period. */
+const EARNINGS_GROUP_FIELDS = {
+  net: { $sum: { $cond: [{ $in: ['$status', EARNED_STATUSES] }, '$netPaise', 0] } },
+  rows: { $sum: 1 },
+};
+
+/**
  * GET /doctor/me: everything the doctor app's home screen needs in one call. "Today" is
- * the IST calendar day. Calls and minutes count calls that ended today; earnings are the
- * net of today's earning rows that are held, released or withdrawn. A retainer doctor has
- * no earning rows (decision 41), so earningsPaise is null for them, not 0.
+ * the IST calendar day. Calls and minutes count calls that ended today; earnings follow
+ * periodEarnings above, from the earning rows created today.
  */
 const getMe = async (actor: Actor, now: Date = new Date()) => {
   const doctor = await doctorOf(actor);
@@ -526,20 +541,11 @@ const getMe = async (actor: Actor, now: Date = new Date()) => {
     .sort({ attemptNo: -1, submittedAt: -1 })
     .select('status attemptNo submittedAt reviewedAt rejectionReason rejectionNote resubmissionAllowed')
     .lean();
-  let earningsPaise: number | null = null;
-  if (!isRetainer) {
-    const [earnAgg] = await DoctorEarning.aggregate<{ net: number }>([
-      {
-        $match: {
-          doctorId: doctor._id,
-          status: { $in: EARNED_STATUSES },
-          createdAt: { $gte: start, $lt: end },
-        },
-      },
-      { $group: { _id: null, net: { $sum: '$netPaise' } } },
-    ]);
-    earningsPaise = earnAgg?.net ?? 0;
-  }
+  const [earnAgg] = await DoctorEarning.aggregate<{ net: number; rows: number }>([
+    { $match: { doctorId: doctor._id, createdAt: { $gte: start, $lt: end } } },
+    { $group: { _id: null, ...EARNINGS_GROUP_FIELDS } },
+  ]);
+  const earningsPaise = periodEarnings(isRetainer, earnAgg);
 
   return {
     id: String(doctor._id),
@@ -608,8 +614,9 @@ const getMe = async (actor: Actor, now: Date = new Date()) => {
  * first, the current month included (so far). Same rules as the /doctor/me "today" block:
  * calls and minutes count calls that ended in the month (completed or ended for low balance,
  * free short calls included); net earnings are the month's earning rows that are held,
- * released or withdrawn (forfeited and reversed rows earned nothing). A retainer doctor has no
- * earning rows (decision 41), so netEarningsPaise is null for every month, never 0.
+ * released or withdrawn (forfeited and reversed rows earned nothing). Earnings follow the call's
+ * payout mode snapshot (periodEarnings): on retainer, a month shows null only when it has no
+ * earning from a commission-mode call.
  */
 const getMonthlyEarnings = async (actor: Actor, months: number, now: Date = new Date()) => {
   const doctor = await doctorOf(actor);
@@ -634,15 +641,13 @@ const getMonthlyEarnings = async (actor: Actor, months: number, now: Date = new 
         },
       },
     ]),
-    isRetainer
-      ? Promise.resolve([] as Array<{ _id: Date; net: number }>)
-      : DoctorEarning.aggregate<{ _id: Date; net: number }>([
-          { $match: { doctorId: doctor._id, status: { $in: EARNED_STATUSES }, createdAt: { $gte: from, $lt: to } } },
-          { $bucket: { groupBy: '$createdAt', boundaries, output: { net: { $sum: '$netPaise' } } } },
-        ]),
+    DoctorEarning.aggregate<{ _id: Date; net: number; rows: number }>([
+      { $match: { doctorId: doctor._id, createdAt: { $gte: from, $lt: to } } },
+      { $bucket: { groupBy: '$createdAt', boundaries, output: EARNINGS_GROUP_FIELDS } },
+    ]),
   ]);
   const callsAt = new Map(callBuckets.map((b) => [new Date(b._id).getTime(), b]));
-  const earnAt = new Map(earnBuckets.map((b) => [new Date(b._id).getTime(), b.net]));
+  const earnAt = new Map(earnBuckets.map((b) => [new Date(b._id).getTime(), b]));
 
   return {
     payoutMode: doctor.payoutMode,
@@ -654,7 +659,7 @@ const getMonthlyEarnings = async (actor: Actor, months: number, now: Date = new 
         calls: c?.calls ?? 0,
         billedMinutes: c?.billedMinutes ?? 0,
         talkSeconds: c?.talkSeconds ?? 0,
-        netEarningsPaise: isRetainer ? null : earnAt.get(r.start.getTime()) ?? 0,
+        netEarningsPaise: periodEarnings(isRetainer, earnAt.get(r.start.getTime())),
       };
     }),
   };
