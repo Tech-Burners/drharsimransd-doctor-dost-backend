@@ -19,7 +19,8 @@
     "openapi:export": "ts-node --transpile-only src/scripts/exportOpenApi.ts",
     "migrate:phone-index": "ts-node --transpile-only src/scripts/migratePhoneIndex.ts",
     "dev:approve-doctor": "ts-node --transpile-only src/scripts/devApproveDoctor.ts",
-    "dev:make-admin": "ts-node --transpile-only src/scripts/devMakeAdmin.ts"
+    "dev:make-admin": "ts-node --transpile-only src/scripts/devMakeAdmin.ts",
+    "dev:reset-limits": "ts-node --transpile-only src/scripts/devResetLimits.ts"
   },
   "keywords": [],
   "author": "Rasel Chowdhury",
