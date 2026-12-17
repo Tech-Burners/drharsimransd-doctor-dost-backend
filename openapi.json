@@ -1419,6 +1419,72 @@
               "suspended"
             ]
           },
+          "verification": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "pending",
+                  "approved",
+                  "rejected"
+                ],
+                "description": "Of the latest attempt. none: nothing submitted yet. A doctor approved without any attempt on file reads as approved"
+              },
+              "attemptNo": {
+                "type": "integer",
+                "nullable": true
+              },
+              "submittedAt": {
+                "type": "string",
+                "nullable": true,
+                "format": "date-time"
+              },
+              "decidedAt": {
+                "type": "string",
+                "nullable": true,
+                "format": "date-time",
+                "description": "When an admin approved or rejected the latest attempt"
+              },
+              "rejectionReason": {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  "illegible_document",
+                  "details_mismatch",
+                  "invalid_registration",
+                  "expired_registration",
+                  "other"
+                ],
+                "description": "Only when status is rejected"
+              },
+              "rejectionNote": {
+                "type": "string",
+                "nullable": true,
+                "description": "The admin's note, only when rejected"
+              },
+              "resubmissionAllowed": {
+                "type": "boolean",
+                "nullable": true,
+                "description": "Only when rejected: whether the doctor may reapply"
+              }
+            },
+            "required": [
+              "status",
+              "attemptNo",
+              "submittedAt",
+              "decidedAt",
+              "rejectionReason",
+              "rejectionNote",
+              "resubmissionAllowed"
+            ],
+            "description": "Verification status (decision 17: attempts are a history; this is the latest)"
+          },
+          "suspended": {
+            "type": "boolean",
+            "description": "true when approvalStatus is suspended"
+          },
           "isOnline": {
             "type": "boolean"
           },
@@ -1478,6 +1544,8 @@
           "rates",
           "payoutMode",
           "approvalStatus",
+          "verification",
+          "suspended",
           "isOnline",
           "ratingAvg",
           "ratingCount",

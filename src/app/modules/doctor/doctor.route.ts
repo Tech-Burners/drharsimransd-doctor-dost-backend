@@ -153,6 +153,23 @@ export const DoctorMeSchema = z
     }).openapi({ description: 'Current approved rates (null until an admin approves them) and any pending request' }),
     payoutMode: z.enum(['commission', 'retainer']),
     approvalStatus: z.enum(['pending', 'approved', 'rejected', 'suspended']),
+    verification: z
+      .object({
+        status: z.enum(['none', 'pending', 'approved', 'rejected']).openapi({
+          description: 'Of the latest attempt. none: nothing submitted yet. A doctor approved without any attempt on file reads as approved',
+        }),
+        attemptNo: z.number().int().nullable(),
+        submittedAt: z.string().datetime().nullable(),
+        decidedAt: z.string().datetime().nullable().openapi({ description: 'When an admin approved or rejected the latest attempt' }),
+        rejectionReason: z
+          .enum(['illegible_document', 'details_mismatch', 'invalid_registration', 'expired_registration', 'other'])
+          .nullable()
+          .openapi({ description: 'Only when status is rejected' }),
+        rejectionNote: z.string().nullable().openapi({ description: 'The admin\'s note, only when rejected' }),
+        resubmissionAllowed: z.boolean().nullable().openapi({ description: 'Only when rejected: whether the doctor may reapply' }),
+      })
+      .openapi({ description: 'Verification status (decision 17: attempts are a history; this is the latest)' }),
+    suspended: z.boolean().openapi({ description: 'true when approvalStatus is suspended' }),
     isOnline: z.boolean(),
     ratingAvg: z.number(),
     ratingCount: z.number().int(),

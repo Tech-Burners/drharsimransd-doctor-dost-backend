@@ -31,6 +31,12 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
+**GET /doctor/me: verification + suspended (2026-12-17; committed).** `verification` is the latest
+attempt (by attemptNo): status none|pending|approved|rejected, attemptNo, submittedAt, decidedAt
+(reviewedAt, null while pending), rejectionReason / rejectionNote / resubmissionAllowed (only when
+rejected). No attempt: `none`, or `approved` for a doctor approved without one. `suspended` =
+approvalStatus 'suspended'; nothing sets that status yet and no suspension date or reason exists.
+
 **Global rate limit rebuilt (2026-12-17; committed).** The express-rate-limit root limiter
 (100 per IP per 15 min, in process memory, so not shared between instances and fatal behind carrier
 NAT) is replaced by `middleware/globalRateLimit.ts` on the shared Redis store (`shared/rateLimit`

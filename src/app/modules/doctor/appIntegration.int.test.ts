@@ -23,6 +23,8 @@ import { Rating } from '../rating/rating.model';
 import { refundService } from '../refund/refund.service';
 import { buildOpenApiDocument } from '../../../shared/openapi';
 import { istDayRange } from '../../../shared/time';
+import { DoctorVerification } from '../doctorVerification/doctorVerification.model';
+import { issueTokenPair } from '../auth/auth.tokens';
 
 describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () => {
   useTestDb();
@@ -115,6 +117,72 @@ describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () 
       const doc = await makeDoctor({ online: false, phoneVerified: false, approved: false });
       const res = await request(app).get('/api/v1/doctor/me').set(doc.auth);
       expect(res.body.data).toMatchObject({ phoneVerified: false, approvalStatus: 'pending' });
+    });
+
+    describe('verification and suspension', () => {
+      const me = async (auth: Record<string, string>) => (await request(app).get('/api/v1/doctor/me').set(auth)).body.data;
+      const adminAuth = async () => {
+        const u = await User.create({ name: 'Admin', email: `me-admin-${Math.random()}@example.com`, password: 'Str0ng-Passw0rd', role: 'admin' });
+        return { Authorization: `Bearer ${(await issueTokenPair(u)).accessToken}` };
+      };
+      const submit = (doctorId: unknown, attemptNo: number, submittedAt: Date) =>
+        DoctorVerification.create({ doctorId, certificatePath: `uploads/cert-${attemptNo}.pdf`, attemptNo, status: 'pending', submittedAt });
+      const decide = async (id: unknown, body: object) =>
+        expect((await request(app).post(`/api/v1/admin/verifications/${id}/decide`).set(await adminAuth()).send(body)).status).toBe(200);
+
+      it('nothing submitted yet: status none, every other field null; not suspended', async () => {
+        const doc = await makeDoctor({ online: false, approved: false });
+        const data = await me(doc.auth);
+        expect(data.verification).toEqual({
+          status: 'none', attemptNo: null, submittedAt: null, decidedAt: null,
+          rejectionReason: null, rejectionNote: null, resubmissionAllowed: null,
+        });
+        expect(data.suspended).toBe(false);
+      });
+
+      it('pending, then rejected with reason and note, then a new attempt pending again, then approved', async () => {
+        const doc = await makeDoctor({ online: false, approved: false });
+        const t1 = new Date('2026-12-10T05:00:00Z');
+        const first = await submit(doc.doctor._id, 1, t1);
+        expect((await me(doc.auth)).verification).toEqual({
+          status: 'pending', attemptNo: 1, submittedAt: t1.toISOString(), decidedAt: null,
+          rejectionReason: null, rejectionNote: null, resubmissionAllowed: null,
+        });
+
+        await decide(first._id, { decision: 'reject', rejectionReason: 'illegible_document', rejectionNote: 'Scan unreadable', resubmissionAllowed: true });
+        const rejected = await me(doc.auth);
+        expect(rejected.approvalStatus).toBe('rejected');
+        expect(rejected.verification).toMatchObject({
+          status: 'rejected', attemptNo: 1, submittedAt: t1.toISOString(),
+          rejectionReason: 'illegible_document', rejectionNote: 'Scan unreadable', resubmissionAllowed: true,
+        });
+        expect(Date.parse(rejected.verification.decidedAt)).not.toBeNaN();
+
+        // The doctor reapplies (decision 17): the latest attempt is what /doctor/me shows.
+        const t2 = new Date('2026-12-12T05:00:00Z');
+        const second = await submit(doc.doctor._id, 2, t2);
+        expect((await me(doc.auth)).verification).toMatchObject({
+          status: 'pending', attemptNo: 2, submittedAt: t2.toISOString(), decidedAt: null, rejectionReason: null, rejectionNote: null,
+        });
+
+        await decide(second._id, { decision: 'approve' });
+        const approved = await me(doc.auth);
+        expect(approved.approvalStatus).toBe('approved');
+        expect(approved.verification).toMatchObject({ status: 'approved', attemptNo: 2, rejectionReason: null, resubmissionAllowed: null });
+        expect(approved.verification.decidedAt).not.toBeNull();
+      });
+
+      it('a doctor approved without any attempt on file reads as approved', async () => {
+        const doc = await makeDoctor({ online: false });
+        expect((await me(doc.auth)).verification).toMatchObject({ status: 'approved', attemptNo: null, submittedAt: null });
+      });
+
+      it('a suspended doctor shows suspended: true', async () => {
+        const doc = await makeDoctor({ online: false });
+        await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { approvalStatus: 'suspended' } });
+        const data = await me(doc.auth);
+        expect(data).toMatchObject({ approvalStatus: 'suspended', suspended: true });
+      });
     });
   });
 

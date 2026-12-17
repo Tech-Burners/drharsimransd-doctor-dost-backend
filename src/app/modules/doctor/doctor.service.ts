@@ -24,6 +24,7 @@ import { istDayRange } from '../../../shared/time';
 import { RateRequest } from '../rateRequest/rateRequest.model';
 import { RATE_REQUEST_STATUS } from '../rateRequest/rateRequest.constants';
 import { toRateRequestView } from '../rateRequest/rateRequest.view';
+import { DoctorVerification } from '../doctorVerification/doctorVerification.model';
 
 export const RATES_NOT_APPROVED_MESSAGE =
   'Your consultation rates must be approved by the admin before you go online. Propose them with POST /doctor/rate-requests.';
@@ -493,6 +494,11 @@ const getMe = async (actor: Actor, now: Date = new Date()) => {
 
   const isRetainer = doctor.payoutMode === DOCTOR_PAYOUT_MODE.RETAINER;
   const pending = await RateRequest.findOne({ doctorId: doctor._id, status: RATE_REQUEST_STATUS.PENDING }).lean();
+  // The latest verification attempt (attempts are a history: a rejected doctor may reapply).
+  const attempt = await DoctorVerification.findOne({ doctorId: doctor._id })
+    .sort({ attemptNo: -1, submittedAt: -1 })
+    .select('status attemptNo submittedAt reviewedAt rejectionReason rejectionNote resubmissionAllowed')
+    .lean();
   let earningsPaise: number | null = null;
   if (!isRetainer) {
     const [earnAgg] = await DoctorEarning.aggregate<{ net: number }>([
@@ -530,6 +536,29 @@ const getMe = async (actor: Actor, now: Date = new Date()) => {
     },
     payoutMode: doctor.payoutMode,
     approvalStatus: doctor.approvalStatus,
+    verification: attempt
+      ? {
+          status: attempt.status,
+          attemptNo: attempt.attemptNo,
+          submittedAt: attempt.submittedAt ?? null,
+          decidedAt: attempt.status === 'pending' ? null : attempt.reviewedAt ?? null,
+          rejectionReason: attempt.status === 'rejected' ? attempt.rejectionReason ?? null : null,
+          rejectionNote: attempt.status === 'rejected' ? attempt.rejectionNote ?? null : null,
+          resubmissionAllowed: attempt.status === 'rejected' ? attempt.resubmissionAllowed !== false : null,
+        }
+      : {
+          // No attempt on file. A doctor approved without one (set up before verification
+          // attempts existed) reads as approved, so the app does not ask them to verify.
+          status: doctor.approvalStatus === DOCTOR_APPROVAL_STATUS.APPROVED ? 'approved' : 'none',
+          attemptNo: null,
+          submittedAt: null,
+          decidedAt: null,
+          rejectionReason: null,
+          rejectionNote: null,
+          resubmissionAllowed: null,
+        },
+    // Doctor.approvalStatus 'suspended'. No suspension date or reason is recorded anywhere yet.
+    suspended: doctor.approvalStatus === DOCTOR_APPROVAL_STATUS.SUSPENDED,
     isOnline: doctor.isOnline,
     ratingAvg: doctor.ratingAvg,
     ratingCount: doctor.ratingCount,
