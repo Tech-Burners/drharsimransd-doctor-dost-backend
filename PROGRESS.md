@@ -31,6 +31,18 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
+**Doctor suspension (2026-12-17, decision 45; committed).** `doctor/suspension.service.ts`:
+suspend / unsuspend in one transaction each (status, `Doctor.suspension` record, two
+SettingChangeLog rows `approvalStatus` + `suspension`, outbox notice `doctor.suspended_notice` /
+`doctor.unsuspended_notice`, dedupe per episode). After commit: `presenceService.goOffline` (a Redis
+failure is logged, `wentOffline: false`) and socket `doctor:suspended` / `doctor:unsuspended`.
+Gates added: `setAvailability` 403, presence `mayBeOnline` (socket connect) and `renew` revival path
+(checks before re-setting an expired/cleared key), call `accept` 403, verification decide 409. Patient
+list, public profile and call start already required `approved`. Prescriptions, earnings and
+withdrawals untouched (they never read approvalStatus). Admin doctor list carries `suspension`.
+/doctor/me `suspension { suspendedAt, reason }`. CLAUDE.md: table 2 row, decision 45, suspended vs
+blocked table.
+
 **GET /doctor/me: verification + suspended (2026-12-17; committed).** `verification` is the latest
 attempt (by attemptNo): status none|pending|approved|rejected, attemptNo, submittedAt, decidedAt
 (reviewedAt, null while pending), rejectionReason / rejectionNote / resubmissionAllowed (only when

@@ -112,6 +112,8 @@ const listDoctors = async (q: DoctorsQuery) => {
       phoneVerified: '$user.phoneVerified',
       userStatus: '$user.status',
       approvalStatus: 1,
+      // While suspended: { suspendedAt, reason, suspendedBy, previousApprovalStatus }; else null.
+      suspension: { $ifNull: ['$suspension', null] },
       specialty: 1,
       payoutMode: 1,
       isOnline: 1,

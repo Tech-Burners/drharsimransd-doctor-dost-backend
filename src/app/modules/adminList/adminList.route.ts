@@ -30,7 +30,7 @@ registerRoute({
   method: 'get',
   path: '/admin/doctors',
   tags: ['admin'],
-  summary: `Admin only. Doctors with their account fields. Filters: q (name, email or phone, case-insensitive), approvalStatus, payoutMode, specialty, isOnline, phoneVerified, userStatus. Never returns bank details or PAN. ${common}`,
+  summary: `Admin only. Doctors with their account fields. Each row carries suspension (when, why, by whom) while the doctor is suspended. Filters: q (name, email or phone, case-insensitive), approvalStatus (suspended lists the suspended doctors), payoutMode, specialty, isOnline, phoneVerified, userStatus. Never returns bank details or PAN. ${common}`,
   security: bearer,
   request: { query: adminListBodies.doctorsQuery },
   responses,

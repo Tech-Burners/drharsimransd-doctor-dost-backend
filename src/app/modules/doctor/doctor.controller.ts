@@ -4,6 +4,7 @@ import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { doctorService } from './doctor.service';
 import { retainerService } from './retainer.service';
+import { suspensionService } from './suspension.service';
 
 const actorOf = (req: Request) => ({
   userId: req.user.userId as string,
@@ -130,7 +131,19 @@ const getRetainerUsage = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Usage retrieved successfully', data });
 });
 
+const suspend = catchAsync(async (req: Request, res: Response) => {
+  const data = await suspensionService.suspend(actorOf(req), req.params.id, req.body.reason);
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Doctor suspended', data });
+});
+
+const unsuspend = catchAsync(async (req: Request, res: Response) => {
+  const data = await suspensionService.unsuspend(actorOf(req), req.params.id, req.body.note);
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Doctor suspension lifted', data });
+});
+
 export const doctorController = {
+  suspend,
+  unsuspend,
   getMe,
   updateRates,
   updateProfile,

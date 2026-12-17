@@ -1485,6 +1485,26 @@
             "type": "boolean",
             "description": "true when approvalStatus is suspended"
           },
+          "suspension": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "suspendedAt": {
+                "type": "string",
+                "nullable": true,
+                "format": "date-time"
+              },
+              "reason": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "suspendedAt",
+              "reason"
+            ],
+            "description": "While suspended: when and why (POST /admin/doctors/{id}/suspend). null otherwise. A suspended doctor can sign in, see history and earnings, submit pending prescriptions and withdraw, but cannot go online"
+          },
           "isOnline": {
             "type": "boolean"
           },
@@ -1546,6 +1566,7 @@
           "approvalStatus",
           "verification",
           "suspended",
+          "suspension",
           "isOnline",
           "ratingAvg",
           "ratingCount",
@@ -7214,6 +7235,297 @@
         }
       }
     },
+    "/admin/doctors/{id}/suspend": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only. Suspend a doctor: approvalStatus becomes suspended, with the date, reason and admin recorded, the change audited in SettingChangeLog and the doctor notified in-app (and by the socket event doctor:suspended). Taken offline at once; hidden from patients; no new calls; an active call finishes. The doctor can still sign in, see history, prescriptions and earnings, submit pending prescriptions and withdraw. Not the same as blocking the user (PATCH user status), which stops sign-in altogether",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Suspended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "approvalStatus": {
+                          "type": "string",
+                          "enum": [
+                            "suspended"
+                          ]
+                        },
+                        "previousApprovalStatus": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "approved",
+                            "rejected"
+                          ]
+                        },
+                        "suspension": {
+                          "type": "object",
+                          "properties": {
+                            "suspendedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "suspendedBy": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "suspendedAt",
+                            "reason",
+                            "suspendedBy"
+                          ]
+                        },
+                        "wentOffline": {
+                          "type": "boolean",
+                          "description": "false if presence could not be cleared now (it then expires within the presence TTL)"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "approvalStatus",
+                        "previousApprovalStatus",
+                        "suspension",
+                        "wentOffline"
+                      ]
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Doctor not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already suspended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/doctors/{id}/unsuspend": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only. Lift a suspension: the approval status from before the suspension is restored (normally approved), audited in SettingChangeLog with the optional note, and the doctor notified in-app (socket event doctor:unsuspended). The doctor is not put online; they go online themselves",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Suspension lifted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "approvalStatus": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "approved",
+                            "rejected"
+                          ]
+                        },
+                        "unsuspendedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "note": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "wasSuspended": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "reason": {
+                              "type": "string"
+                            },
+                            "suspendedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "suspendedAt"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "approvalStatus",
+                        "unsuspendedAt",
+                        "note",
+                        "wasSuspended"
+                      ]
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Doctor not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not suspended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/doctors/{id}/reviews-visibility": {
       "put": {
         "tags": [
@@ -9343,7 +9655,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Admin only. Doctors with their account fields. Filters: q (name, email or phone, case-insensitive), approvalStatus, payoutMode, specialty, isOnline, phoneVerified, userStatus. Never returns bank details or PAN. Paginated (page, limit <= 100), filtered by creation time (from, to: ISO dates, inclusive) and sorted by creation time (sort=newest|oldest, default newest). Pagination in meta",
+        "summary": "Admin only. Doctors with their account fields. Each row carries suspension (when, why, by whom) while the doctor is suspended. Filters: q (name, email or phone, case-insensitive), approvalStatus (suspended lists the suspended doctors), payoutMode, specialty, isOnline, phoneVerified, userStatus. Never returns bank details or PAN. Paginated (page, limit <= 100), filtered by creation time (from, to: ISO dates, inclusive) and sorted by creation time (sort=newest|oldest, default newest). Pagination in meta",
         "security": [
           {
             "bearerAuth": []

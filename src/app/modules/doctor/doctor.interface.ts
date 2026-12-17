@@ -55,6 +55,13 @@ export interface TDoctor {
   rateUpdatedAt: Date | null;
 
   approvalStatus: TDoctorApprovalStatus;
+  /** While suspended (approvalStatus 'suspended'); null otherwise. */
+  suspension: {
+    suspendedAt: Date;
+    reason: string;
+    suspendedBy: Types.ObjectId;
+    previousApprovalStatus: TDoctorApprovalStatus;
+  } | null;
   isOnline: boolean;
   lastOnlineAt: Date | null;
 

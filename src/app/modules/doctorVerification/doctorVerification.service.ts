@@ -252,6 +252,11 @@ const decide = async (actor: Actor, verificationId: string, input: VerificationD
     const doctor = await Doctor.findById(pending.doctorId).session(session);
     if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
 
+    // A decision would overwrite the suspension (approvalStatus). Lift it first.
+    if (doctor.approvalStatus === DOCTOR_APPROVAL_STATUS.SUSPENDED) {
+      throw new AppError(httpStatus.CONFLICT, 'This doctor is suspended. Lift the suspension before deciding a verification.');
+    }
+
     if (input.decision === 'approve') {
       // Phone gate — must pass before any state change. Does not use the session (read-only).
       await assertDoctorMayBeApproved(String(doctor._id));

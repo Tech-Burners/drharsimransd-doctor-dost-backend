@@ -287,7 +287,7 @@ const notifyIncoming = async (doctorUserId: string, payload: IncomingPayload) =>
 // ------------------------------------------------------- doctor's responses
 
 const doctorOf = async (actor: Actor) => {
-  const doctor = await Doctor.findOne({ userId: actor.userId }).select('_id userId').lean();
+  const doctor = await Doctor.findOne({ userId: actor.userId }).select('_id userId approvalStatus').lean();
   if (!doctor) throw new AppError(httpStatus.FORBIDDEN, 'Only a doctor can respond to a call');
   return doctor;
 };
@@ -297,6 +297,10 @@ const accept = async (actor: Actor, callId: string) => {
   if (!Types.ObjectId.isValid(callId)) throw new AppError(httpStatus.BAD_REQUEST, 'Invalid call id');
   setCallId(callId);
   const doctor = await doctorOf(actor);
+  // A call still ringing when the doctor was suspended is not taken; it times out as missed.
+  if (doctor.approvalStatus === DOCTOR_APPROVAL_STATUS.SUSPENDED) {
+    throw new AppError(httpStatus.FORBIDDEN, 'Your account is suspended. You cannot take new calls.');
+  }
   const now = new Date();
   const call = await Call.findOneAndUpdate(
     { _id: callId, doctorId: doctor._id, status: CALL_STATUS.RINGING },

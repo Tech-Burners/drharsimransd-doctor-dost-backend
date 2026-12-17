@@ -135,6 +135,12 @@ const settlePeriodBody = z
   })
   .strict();
 
+// Admin only. Suspension: a reason is required (shown to the doctor); unsuspend takes a note.
+const suspendBody = z
+  .object({ reason: z.string({ required_error: 'reason is required' }).trim().min(3).max(1000) })
+  .strict();
+const unsuspendBody = z.object({ note: z.string().trim().max(1000).optional() }).strict();
+
 const pageQuery = z
   .object({
     page: z.coerce.number().int().min(1).default(1),
@@ -153,6 +159,8 @@ export const doctorBodies = {
   usageListQuery,
   settlePeriodBody,
   pageQuery,
+  suspendBody,
+  unsuspendBody,
 };
 
 export const doctorValidation = {
@@ -167,4 +175,6 @@ export const doctorValidation = {
   adminRatesSchema: z.object({ params: idParams, body: ratesBody }),
   settlePeriodSchema: z.object({ params: idParams, body: settlePeriodBody }),
   periodListSchema: z.object({ params: idParams, query: pageQuery }),
+  suspendSchema: z.object({ params: idParams, body: suspendBody }),
+  unsuspendSchema: z.object({ params: idParams, body: unsuspendBody }),
 };

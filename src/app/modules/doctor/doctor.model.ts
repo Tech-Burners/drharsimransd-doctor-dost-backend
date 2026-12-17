@@ -86,6 +86,23 @@ const doctorSchema = new Schema<TDoctor>(
       default: DOCTOR_APPROVAL_STATUS.PENDING,
     },
 
+    // Set while approvalStatus is 'suspended' (admin, doctor/suspension.service.ts), null
+    // otherwise. previousApprovalStatus is what an unsuspend restores. The history of every
+    // suspend / unsuspend is in SettingChangeLog. Not the same as User.status 'blocked'
+    // (blocked cannot sign in at all; suspended can sign in but cannot take calls).
+    suspension: {
+      type: new Schema(
+        {
+          suspendedAt: { type: Date, required: true },
+          reason: { type: String, required: true },
+          suspendedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+          previousApprovalStatus: { type: String, enum: Object.values(DOCTOR_APPROVAL_STATUS), required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+
     // CACHE of Redis presence, refreshed by the presence sweep. Kept as a Mongo field
     // so the patient doctor list can filter and sort on it. Never the source of truth;
     // nothing writes it on every heartbeat. See Phase 6 and Phase 8.

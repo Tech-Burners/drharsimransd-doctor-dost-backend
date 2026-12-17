@@ -135,6 +135,7 @@ change, its audit record and its notification together:
 | Rate request approve | The request status and approved values, the doctor's rates, the `SettingChangeLog` rows (`changedBy` = admin), and the doctor's `OutboxEvent` notice |
 | Rate request reject | The request status and reason, and the doctor's `OutboxEvent` notice |
 | Retainer period settle | As in the money table (it is also the eighth transaction) |
+| Doctor suspend / unsuspend | `Doctor.approvalStatus` (`suspended`, or back to the status before), the `Doctor.suspension` record (date, reason, admin, previous status; null after a lift), the `SettingChangeLog` rows, and the doctor's `OutboxEvent` notice. Clearing the doctor's Redis presence happens after commit |
 | Doctor reviews visibility toggle | `Doctor.reviewsPublic` and the `SettingChangeLog` row |
 | Platform settings edit | The `PlatformSetting` fields and their `SettingChangeLog` rows |
 | Rating hide | The rating's hidden marker (`hiddenBy`, `hiddenReason`, `hiddenAt`, the audit record), and the doctor's `ratingAvg` / `ratingCount` when the rating was counted |
@@ -209,8 +210,23 @@ Treat these as fixed. Do not re-litigate them in code.
 | 42 | **Retainer answers (client, 2026-12-15).** (1) A retainer call charges the patient normally and the **platform keeps 100%** (no earning row). (2) **Counters keep adding up**, across mode switches; **no automatic reset**, on inactivity or otherwise. The admin closes a period by **settling** it: `POST /admin/doctors/:id/retainer-periods/settle { amountPaidPaise, paidAt, note }` records the off-app payment, snapshots the period's call and online time into an append-only `RetainerPeriod`, and starts a new period at zero (threshold notice re-armed). It is atomic (the eighth transaction), audited and needs an `Idempotency-Key`. History: `GET /admin/doctors/:id/retainer-periods`. **Inactivity alert:** a retainer doctor with no online session for `PlatformSetting.retainerInactivityAlertDays` (default 7) notifies the admins once per inactivity stretch (`retainerUsage.inactivityNotifiedAt`, re-armed when the doctor next comes online). The usage endpoints show the current period, the lifetime totals and `lastOnlineAt`. (3) Call minutes are **actual talk time, free short calls included**. (4) A refund after `recoveryPeriodDays` is absorbed by the platform; an admin can claw it back manually (decision 32) |
 | 43 | ~~The admin sets a retainer doctor's per-minute rates; commission doctors set their own~~ **Superseded by the new decision 3** (2026-12-15): the admin controls every doctor's rates, whatever the payout mode; the retainer-only 403 and the commission 409 are gone. A switch of payout mode leaves the rates as they are |
 | 44 | **Patient photo sharing for calls** (client 2026-12-17, the client's main feature). Sharing **during** the call is essential and the doctor can ask for photos. Patient uploads (`POST /calls/photos/uploads`, multipart `photo`: JPEG / PNG / WebP / HEIC, type read from the bytes; PDF only if `PlatformSetting.callPhotoAllowPdf`; size `callPhotoMaxBytes`, ceiling 25 MB), then attaches at start (`POST /calls` `photoIds`, shown on `call:incoming` as count + thumbnails) or while ringing / active (`POST /calls/:id/photos`, repeatable, the call's patient only, up to `callPhotoMaxPerCall`; doctor gets `call:photo-added`). Doctor asks with `POST /calls/:id/photo-request { note? }` (active only; once per 30 s, 10 per call) -> `call:photo-requested` to the patient. Private bucket, never public; every image re-encoded as JPEG (EXIF / GPS stripped, orientation applied, max 2560 px) with a 320 px thumbnail. `GET /calls/:id/photos`: short-lived (300 s) signed URLs for the patient, the doctor (during the call, then per `callPhotoDoctorAccess`: **default `call_history`, the doctor keeps access from the call history for as long as the photos are kept** (client 2026-12-17); alternatives `until_prescription`, `during_call`) and an admin with a reason, audit-logged in append-only `CallPhotoAccessLog` before any URL is returned. Unattached uploads deleted after 24 h; attached photos after `photoRetentionYears` (media retention job); `callPhotoService.erasePatientPhotos` for DPDP erasure. No transaction: the limit is a conditional counter (`Call.photoCount`). **PDF, maximum count and retention defaults pending client confirmation** (below) |
+| 45 | **Doctor suspension** (client 2026-12-17). `POST /admin/doctors/:id/suspend { reason }` / `/unsuspend { note? }`: an admin decision operation (table 2), audited, doctor notified in-app. A suspended doctor can sign in and see history, prescriptions and earnings, submits pending prescriptions, and withdraws (the admin can still reject a request), but cannot go online (HTTP toggle, socket connect and heartbeat revival all refuse), is hidden from the patient doctor list and `GET /doctors/:id`, gets no new calls and cannot accept one still ringing. Taken offline at once; an active call finishes and is billed normally. Unsuspend restores the status from before (normally `approved`); a verification cannot be decided while suspended. `/doctor/me` shows `suspension { suspendedAt, reason }`. See "Suspended vs blocked" below |
 
 ---
+
+### Suspended vs blocked
+
+Two different switches. Do not use one for the other.
+
+| | Doctor **suspended** (`Doctor.approvalStatus = 'suspended'`) | User **blocked** (`User.status = 'blocked'`) |
+|---|---|---|
+| Who | Doctors only | Any role |
+| Set by | `POST /admin/doctors/:id/suspend` / `unsuspend` | The admin user status endpoint |
+| Sign in, read own data | Yes: history, prescriptions, earnings, `/doctor/me` | No: every authenticated request answers 403 |
+| Pending prescriptions, withdrawals | Still work | Impossible (cannot sign in) |
+| Go online, new calls, patient listing | No | No |
+| Record | Date, reason, admin, previous status; audited; doctor notified | Status only |
+| Meant for | A doctor under review who must finish open work | An account that must stop entirely |
 
 ## Still open after the 2026-12-15 decisions
 

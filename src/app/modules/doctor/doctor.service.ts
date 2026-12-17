@@ -33,6 +33,9 @@ type Actor = { userId: string; role: string };
 
 type PopulatedUser = { name?: string; profileImage?: string } | null;
 
+export const SUSPENDED_MESSAGE =
+  'Your account is suspended. You cannot go online or receive calls until an admin lifts the suspension.';
+
 const doctorOf = async (actor: Actor) => {
   const doctor = await Doctor.findOne({ userId: actor.userId });
   if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor profile not found');
@@ -244,6 +247,9 @@ const setAvailability = async (actor: Actor, input: { isOnline: boolean }) => {
   const doctorId = String(doctor._id);
 
   if (input.isOnline) {
+    if (doctor.approvalStatus === DOCTOR_APPROVAL_STATUS.SUSPENDED) {
+      throw new AppError(httpStatus.FORBIDDEN, SUSPENDED_MESSAGE);
+    }
     await assertDoctorMayGoOnline({ userId: actor.userId });
 
     // Doctor rates are written only by an admin (approval or direct set), so a complete
@@ -557,8 +563,11 @@ const getMe = async (actor: Actor, now: Date = new Date()) => {
           rejectionNote: null,
           resubmissionAllowed: null,
         },
-    // Doctor.approvalStatus 'suspended'. No suspension date or reason is recorded anywhere yet.
     suspended: doctor.approvalStatus === DOCTOR_APPROVAL_STATUS.SUSPENDED,
+    suspension:
+      doctor.approvalStatus === DOCTOR_APPROVAL_STATUS.SUSPENDED
+        ? { suspendedAt: doctor.suspension?.suspendedAt ?? null, reason: doctor.suspension?.reason ?? null }
+        : null,
     isOnline: doctor.isOnline,
     ratingAvg: doctor.ratingAvg,
     ratingCount: doctor.ratingCount,

@@ -184,6 +184,30 @@ export const outboxHandlers: OutboxHandlers = {
     });
   },
 
+  [OUTBOX_EVENT_TYPE.DOCTOR_SUSPENDED_NOTICE]: async (event) => {
+    const p = event.payload as { userId: string; doctorId: string; reason: string; suspendedAt: string };
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.SYSTEM,
+      title: 'Account suspended',
+      body: `Your doctor account has been suspended: ${p.reason}. You cannot go online or receive calls until it is lifted. You can still sign in, see your history and earnings, and submit pending prescriptions.`,
+      data: { kind: 'doctor_suspended', ...p },
+      outboxEventId: String(event._id),
+    });
+  },
+
+  [OUTBOX_EVENT_TYPE.DOCTOR_UNSUSPENDED_NOTICE]: async (event) => {
+    const p = event.payload as { userId: string; doctorId: string; note: string | null; unsuspendedAt: string };
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.SYSTEM,
+      title: 'Suspension lifted',
+      body: `Your doctor account is active again. You can go online and receive calls.${p.note ? ` Note from the admin: ${p.note}` : ''}`,
+      data: { kind: 'doctor_unsuspended', ...p },
+      outboxEventId: String(event._id),
+    });
+  },
+
   [OUTBOX_EVENT_TYPE.REFUND_PATIENT_NOTICE]: async (event) => {
     const p = event.payload as {
       userId: string; callId: string; amountPaise: number; status: string; reference: string; refundEntryId: string;

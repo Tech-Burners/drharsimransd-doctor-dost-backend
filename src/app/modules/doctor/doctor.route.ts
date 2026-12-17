@@ -75,6 +75,22 @@ adminDoctorRoutes.put(
   doctorController.updateReviewsVisibility,
 );
 
+adminDoctorRoutes.post(
+  '/:id/suspend',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.suspendSchema),
+  doctorController.suspend,
+);
+
+adminDoctorRoutes.post(
+  '/:id/unsuspend',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.unsuspendSchema),
+  doctorController.unsuspend,
+);
+
 doctorPublicRoutes.get(
   '/',
   validateRequest(doctorValidation.listSchema),
@@ -170,6 +186,10 @@ export const DoctorMeSchema = z
       })
       .openapi({ description: 'Verification status (decision 17: attempts are a history; this is the latest)' }),
     suspended: z.boolean().openapi({ description: 'true when approvalStatus is suspended' }),
+    suspension: z
+      .object({ suspendedAt: z.string().datetime().nullable(), reason: z.string().nullable() })
+      .nullable()
+      .openapi({ description: 'While suspended: when and why (POST /admin/doctors/{id}/suspend). null otherwise. A suspended doctor can sign in, see history and earnings, submit pending prescriptions and withdraw, but cannot go online' }),
     isOnline: z.boolean(),
     ratingAvg: z.number(),
     ratingCount: z.number().int(),
@@ -302,6 +322,54 @@ registerRoute({
     401: { description: 'Not authenticated' },
     403: { description: 'Not an admin' },
     404: { description: 'Doctor missing or soft-deleted' },
+  },
+});
+
+registerRoute({
+  method: 'post',
+  path: '/admin/doctors/{id}/suspend',
+  tags: ['admin'],
+  summary:
+    'Admin only. Suspend a doctor: approvalStatus becomes suspended, with the date, reason and admin recorded, the change audited in SettingChangeLog and the doctor notified in-app (and by the socket event doctor:suspended). Taken offline at once; hidden from patients; no new calls; an active call finishes. The doctor can still sign in, see history, prescriptions and earnings, submit pending prescriptions and withdraw. Not the same as blocking the user (PATCH user status), which stops sign-in altogether',
+  security: bearer,
+  request: { params: doctorBodies.idParams, body: { required: true, content: { 'application/json': { schema: doctorBodies.suspendBody } } } },
+  responses: {
+    200: ok(
+      'Suspended',
+      z.object({
+        id: z.string(),
+        approvalStatus: z.literal('suspended'),
+        previousApprovalStatus: z.enum(['pending', 'approved', 'rejected']),
+        suspension: z.object({ suspendedAt: z.string().datetime(), reason: z.string(), suspendedBy: z.string() }),
+        wentOffline: z.boolean().openapi({ description: 'false if presence could not be cleared now (it then expires within the presence TTL)' }),
+      }),
+    ),
+    404: { description: 'Doctor not found' },
+    409: { description: 'Already suspended' },
+  },
+});
+
+registerRoute({
+  method: 'post',
+  path: '/admin/doctors/{id}/unsuspend',
+  tags: ['admin'],
+  summary:
+    'Admin only. Lift a suspension: the approval status from before the suspension is restored (normally approved), audited in SettingChangeLog with the optional note, and the doctor notified in-app (socket event doctor:unsuspended). The doctor is not put online; they go online themselves',
+  security: bearer,
+  request: { params: doctorBodies.idParams, body: { required: false, content: { 'application/json': { schema: doctorBodies.unsuspendBody } } } },
+  responses: {
+    200: ok(
+      'Suspension lifted',
+      z.object({
+        id: z.string(),
+        approvalStatus: z.enum(['pending', 'approved', 'rejected']),
+        unsuspendedAt: z.string().datetime(),
+        note: z.string().nullable(),
+        wasSuspended: z.object({ reason: z.string(), suspendedAt: z.string().datetime() }).nullable(),
+      }),
+    ),
+    404: { description: 'Doctor not found' },
+    409: { description: 'Not suspended' },
   },
 });
 

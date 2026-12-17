@@ -31,8 +31,14 @@ const heartbeat = (doctorId: string): Promise<unknown> =>
  */
 const renew = async (doctorId: string): Promise<{ revived: boolean }> => {
   const ttl = await withStore((s) => s.ttl(presenceKey(doctorId)));
+  if (ttl > 0) {
+    await heartbeat(doctorId);
+    return { revived: false };
+  }
+  // The key is gone: expired, or cleared by a suspension. Check before setting it again (one
+  // Mongo read on this state change only; a live key still costs no Mongo).
+  if (!(await mayRevive(doctorId))) return { revived: false };
   await heartbeat(doctorId);
-  if (ttl > 0) return { revived: false };
   await onlineSessionService.open(doctorId);
   await cacheIsOnline(doctorId, true);
   return { revived: true };
@@ -53,14 +59,21 @@ const cacheIsOnline = (doctorId: string, online: boolean) =>
     { $set: { isOnline: online, ...(online ? { lastOnlineAt: new Date() } : {}) } },
   );
 
-/** May this user's doctor appear online? Same gate as everywhere: phone verified. */
+/** May this user's doctor appear online? Phone verified, account active, not suspended. */
 const mayBeOnline = async (userId: string): Promise<{ doctorId: string } | null> => {
   const [user, doctor] = await Promise.all([
     User.findById(userId).select('phoneVerified status role').lean(),
-    Doctor.findOne({ userId }).select('_id').lean(),
+    Doctor.findOne({ userId }).select('_id approvalStatus').lean(),
   ]);
   if (!user || !doctor || user.role !== 'doctor' || user.status !== 'active' || !user.phoneVerified) return null;
+  if (doctor.approvalStatus === 'suspended') return null;
   return { doctorId: String(doctor._id) };
+};
+
+/** The revival check: the doctor must not have been suspended while the key was gone. */
+const mayRevive = async (doctorId: string): Promise<boolean> => {
+  const doctor = await Doctor.findById(doctorId).select('approvalStatus').lean();
+  return !!doctor && doctor.approvalStatus !== 'suspended';
 };
 
 /** Socket connect: set the key and the cache. */

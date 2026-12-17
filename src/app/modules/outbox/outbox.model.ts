@@ -18,6 +18,8 @@ export const OUTBOX_EVENT_TYPE = {
   ALERT_DIGEST_ADMIN_NOTICE: 'alert.digest_admin_notice',
   RATE_REQUEST_SUBMITTED_ADMIN_NOTICE: 'rate_request.submitted_admin_notice',
   RATE_REQUEST_DECIDED_DOCTOR_NOTICE: 'rate_request.decided_doctor_notice',
+  DOCTOR_SUSPENDED_NOTICE: 'doctor.suspended_notice',
+  DOCTOR_UNSUSPENDED_NOTICE: 'doctor.unsuspended_notice',
 } as const;
 
 export const OUTBOX_STATUS = {
