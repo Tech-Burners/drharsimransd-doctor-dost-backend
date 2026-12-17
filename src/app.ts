@@ -14,7 +14,7 @@ import notFound from './app/middleware/notfound';
 import globalErrorHandler from './app/middleware/globalErrorhandler';
 import { requestId } from './app/middleware/requestId';
 import serverHomePage from './app/helpers/serverHomePage';
-import { limiter } from './app/utils/limiter';
+import { globalRateLimit } from './app/middleware/globalRateLimit';
 import { docsRoutes } from './app/routes/docs.route';
 import { rawBodyParser, webhookRouter } from './app/routes/webhook.route';
 import config from './app/config';
@@ -22,8 +22,9 @@ import { logger } from './shared/logger';
 
 const app: Application = express();
 
-// Behind a load balancer in deployment; makes req.ip the client address.
-app.set('trust proxy', 1);
+// X-Forwarded-For is believed only as far as the configured proxy hops (TRUST_PROXY; 1 in
+// production behind the load balancer, off elsewhere), so req.ip cannot be spoofed by a client.
+app.set('trust proxy', config.trust_proxy);
 
 /* ---------- Request id and security headers ---------- */
 // Request id first, so every later log line carries it.
@@ -74,7 +75,9 @@ app.use(express.json());
 app.use(requestId);
 app.use(cookieParser());
 
-app.use(limiter.rootlimiter);
+// Global limit, shared Redis store: per user when signed in, per IP otherwise. Webhooks (mounted
+// above, and exempt by path anyway), health checks and the socket path are not counted.
+app.use(globalRateLimit);
 
 /* ---------- Routes ---------- */
 app.use('/api/v1', router);

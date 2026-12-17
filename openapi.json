@@ -4935,7 +4935,7 @@
         "tags": [
           "call photos"
         ],
-        "summary": "The photos of a call with short-lived signed URLs (thumbnail and full). The call's patient; the call's doctor while it rings or runs and afterwards per PlatformSetting.callPhotoDoctorAccess (default until_prescription: while a paid call's prescription is still due); an admin with a reason, audit-logged in CallPhotoAccessLog before any URL is returned",
+        "summary": "The photos of a call with short-lived signed URLs (thumbnail and full). The call's patient; the call's doctor while it rings or runs and afterwards per PlatformSetting.callPhotoDoctorAccess (default call_history: from the call history for as long as the photos are kept; until_prescription: only while a paid call's prescription is still due; during_call: only during the call); an admin with a reason, audit-logged in CallPhotoAccessLog before any URL is returned",
         "security": [
           {
             "bearerAuth": []

@@ -16,7 +16,6 @@ import { CallPhoto, CallPhotoAccessLog } from './callPhoto.model';
 import { callPhotoService } from './callPhoto.service';
 import { sniffType } from './callPhoto.image';
 import { doctorCanSeePhotos } from './callPhoto.access';
-import { limiter } from '../../utils/limiter';
 
 type Auth = Record<string, string>;
 
@@ -26,8 +25,6 @@ describe('Call photos', () => {
   let storage: InMemoryStorage;
   beforeEach(async () => {
     d = installDoubles();
-    // The app-wide per-IP limiter (100 per 15 min, in memory) would otherwise cut this suite off.
-    for (const ip of ['::ffff:127.0.0.1', '127.0.0.1', '::1']) await limiter.rootlimiter.resetKey(ip);
     storage = new InMemoryStorage();
     setStorage(storage);
     await makeSettings();
@@ -402,10 +399,21 @@ describe('Call photos', () => {
         expect(res.body.data.photos[0].thumbnailUrl).toMatch(/thumb\.jpg/);
       }
       const doctorView = await getPhotos(c.doctor.auth, c.callId);
-      expect(doctorView.body.data.doctorAccess).toEqual({ mode: 'until_prescription', allowed: true });
+      expect(doctorView.body.data.doctorAccess).toEqual({ mode: 'call_history', allowed: true });
     });
 
-    it('default until_prescription: the doctor keeps access while the prescription is due, then loses it', async () => {
+    it('default call_history: the doctor keeps access in the call history after the call, also after the prescription', async () => {
+      const c = await withPhotos();
+      await endCall(c.callId, { prescriptionStatus: 'submitted' });
+      expect((await getPhotos(c.doctor.auth, c.callId)).status).toBe(200);
+      expect((await request(app).get(`/api/v1/calls/${c.callId}`).set(c.doctor.auth)).body.data.photosAccessible).toBe(true);
+      // A missed or free call too: the doctor saw the photos on the incoming call.
+      await Call.updateOne({ _id: c.callId }, { $set: { status: 'missed', prescriptionStatus: 'not_required' } });
+      expect((await getPhotos(c.doctor.auth, c.callId)).status).toBe(200);
+    });
+
+    it('until_prescription: the doctor keeps access while the prescription is due, then loses it', async () => {
+      await setSettings({ callPhotoDoctorAccess: 'until_prescription' });
       const c = await withPhotos();
       await endCall(c.callId);
       expect((await getPhotos(c.doctor.auth, c.callId)).status).toBe(200);
@@ -421,11 +429,9 @@ describe('Call photos', () => {
       expect((await request(app).get(`/api/v1/calls/${c.callId}`).set(c.patient.auth)).body.data.photoCount).toBe(2);
     });
 
-    it('the other modes: call_history keeps access, during_call ends it at the end of the call', async () => {
+    it('during_call ends the doctor\'s access at the end of the call', async () => {
       const c = await withPhotos();
       await endCall(c.callId, { prescriptionStatus: 'submitted' });
-      await setSettings({ callPhotoDoctorAccess: 'call_history' });
-      expect((await getPhotos(c.doctor.auth, c.callId)).status).toBe(200);
       await setSettings({ callPhotoDoctorAccess: 'during_call' });
       await Call.updateOne({ _id: c.callId }, { $set: { prescriptionStatus: 'pending' } });
       expect((await getPhotos(c.doctor.auth, c.callId)).status).toBe(403);
@@ -547,9 +553,9 @@ describe('Call photos', () => {
       const res = await request(app)
         .put('/api/v1/admin/settings')
         .set(admin.auth)
-        .send({ callPhotoMaxPerCall: 5, callPhotoAllowPdf: true, callPhotoDoctorAccess: 'call_history', photoRetentionYears: 2, callPhotoMaxBytes: 5 * 1024 * 1024 });
+        .send({ callPhotoMaxPerCall: 5, callPhotoAllowPdf: true, callPhotoDoctorAccess: 'until_prescription', photoRetentionYears: 2, callPhotoMaxBytes: 5 * 1024 * 1024 });
       expect(res.status).toBe(200);
-      expect(res.body.data).toMatchObject({ callPhotoMaxPerCall: 5, callPhotoAllowPdf: true, callPhotoDoctorAccess: 'call_history', photoRetentionYears: 2 });
+      expect(res.body.data).toMatchObject({ callPhotoMaxPerCall: 5, callPhotoAllowPdf: true, callPhotoDoctorAccess: 'until_prescription', photoRetentionYears: 2 });
       expect((await SettingChangeLog.find().lean()).map((l) => l.field).sort()).toEqual(
         ['callPhotoAllowPdf', 'callPhotoDoctorAccess', 'callPhotoMaxBytes', 'callPhotoMaxPerCall', 'photoRetentionYears'],
       );
@@ -564,13 +570,13 @@ describe('Call photos', () => {
       });
     });
 
-    it('defaults: 10 MB, 10 per call, no PDF, until_prescription, 3 years', async () => {
+    it('defaults: 10 MB, 10 per call, no PDF, call_history, 3 years', async () => {
       const s = await PlatformSetting.findOne().lean();
       expect(s).toMatchObject({
         callPhotoMaxBytes: 10 * 1024 * 1024,
         callPhotoMaxPerCall: 10,
         callPhotoAllowPdf: false,
-        callPhotoDoctorAccess: 'until_prescription',
+        callPhotoDoctorAccess: 'call_history',
         photoRetentionYears: 3,
       });
     });

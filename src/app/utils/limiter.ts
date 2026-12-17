@@ -3,22 +3,8 @@ import sendResponse from './sendResponse';
 import httpStatus from 'http-status';
 
 
-// 👮 Rate Limiter Middleware (apply to all requests)
-const rootlimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // limit each IP to 10000 requests per 15 min
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: (req, res) => {
-    // ✅ কাস্টম রেসপন্স using sendResponse
-    return sendResponse(res, {
-      statusCode: httpStatus.TOO_MANY_REQUESTS, // 429
-      success: false,
-      message: 'Too many requests from this device. Please try again later',
-      data: null,
-    });
-  },
-});
+// The global API limit is middleware/globalRateLimit.ts (shared Redis, per user / per IP).
+// These per-endpoint limiters are unchanged.
 
 // 👮 Login Rate Limiter Middleware
 const loginLimiter = rateLimit({
@@ -72,7 +58,6 @@ const resendOtpLimiter = rateLimit({
 });
 
 export const limiter = {
-  rootlimiter,
   loginLimiter,
   createUserLimiter,
   resendOtpLimiter

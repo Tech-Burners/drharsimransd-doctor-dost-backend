@@ -31,6 +31,17 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
+**Global rate limit rebuilt (2026-12-17; committed).** The express-rate-limit root limiter
+(100 per IP per 15 min, in process memory, so not shared between instances and fatal behind carrier
+NAT) is replaced by `middleware/globalRateLimit.ts` on the shared Redis store (`shared/rateLimit`
+`hit`): per user id when the request carries a validly signed access token (signature only, no DB
+read; 300 / 15 min), per `req.ip` otherwise (600 / 15 min). Exempt: `/api/v1/webhooks/*`,
+`/api/v1/health`, `/socket.io`. Fails open (logged). `RateLimit-Limit` / `-Remaining` headers,
+`Retry-After` on 429. `trust proxy` now from `TRUST_PROXY` (was hard-coded 1). The per-endpoint
+express-rate-limit limiters (legacy create user, resend OTP) are untouched and still in memory.
+Env to add to env.example: `TRUST_PROXY`, `GLOBAL_RATE_LIMIT_USER_MAX`, `GLOBAL_RATE_LIMIT_IP_MAX`,
+`GLOBAL_RATE_LIMIT_WINDOW_SECONDS`.
+
 **Call photos (client 2026-12-17, decision 44; committed).** The client's main feature.
 - New `callPhoto` module. `CallPhoto` (no soft delete; hard-deleted by retention / cleanup /
   erasure): patientId, callId (null until attached), kind image|pdf, stored contentType, sourceType,
@@ -54,8 +65,9 @@ from `PlatformSetting` on new work; call rate/window snapshotted at call start.
   admin needs `reason` (+ `note` for other), log written before URLs. Call views carry
   `photoCount`; the doctor view `photosAccessible`.
 - Settings (admin-editable, audited, in `/config/public` as `callPhotos`): callPhotoMaxBytes 10 MB,
-  callPhotoMaxPerCall 10, callPhotoAllowPdf false, callPhotoDoctorAccess until_prescription,
-  photoRetentionYears 3. **Defaults pending client confirmation** (CLAUDE.md "Still open").
+  callPhotoMaxPerCall 10, callPhotoAllowPdf false, callPhotoDoctorAccess call_history (set 2026-12-17; was until_prescription),
+  photoRetentionYears 3. PDF, max count and retention still pending client confirmation
+  (CLAUDE.md "Still open"); doctor access decided: call_history.
 - Worker `media-retention` (hourly): unattached > 24 h, attached > photoRetentionYears. There was
   no recordings retention job yet; recordings should join this one. `erasePatientPhotos` is ready
   for the DPDP erasure flow, which is not built yet.

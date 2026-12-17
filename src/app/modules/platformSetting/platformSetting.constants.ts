@@ -38,7 +38,8 @@ export const RETAINER_INACTIVITY_ALERT_DAYS_DEFAULT = 7;
 
 // Call photos (client 2026-12-17, the client's main feature). Built with configurable
 // defaults; the client still has to confirm PDF, the maximum count, the doctor's access after
-// the call and the retention period. All admin-editable.
+// the call and the retention period. All admin-editable. Doctor access default: call_history
+// (2026-12-17: the doctor keeps access from the call history while the photos are kept).
 export const CALL_PHOTO_DOCTOR_ACCESS = {
   // Only while the call is ringing or in progress.
   DURING_CALL: 'during_call',
@@ -56,5 +57,5 @@ export const CALL_PHOTO_MAX_BYTES_DEFAULT = 10 * 1024 * 1024;
 export const CALL_PHOTO_MAX_PER_CALL_DEFAULT = 10;
 export const CALL_PHOTO_MAX_PER_CALL_CEILING = 50;
 export const CALL_PHOTO_ALLOW_PDF_DEFAULT = false;
-export const CALL_PHOTO_DOCTOR_ACCESS_DEFAULT: TCallPhotoDoctorAccess = CALL_PHOTO_DOCTOR_ACCESS.UNTIL_PRESCRIPTION;
+export const CALL_PHOTO_DOCTOR_ACCESS_DEFAULT: TCallPhotoDoctorAccess = CALL_PHOTO_DOCTOR_ACCESS.CALL_HISTORY;
 export const PHOTO_RETENTION_YEARS_DEFAULT = 3;

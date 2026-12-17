@@ -15,6 +15,22 @@ const readToken = (req: Request): string | undefined => {
 };
 
 /**
+ * The user id of a correctly signed, unexpired ACCESS token, or null. Signature only, no
+ * database read: for keying the global rate limit, never for authorization (blocking,
+ * logout-all and role changes are applied by authenticate()).
+ */
+export const accessTokenSubject = (req: Request): string | null => {
+  const token = readToken(req);
+  if (!token) return null;
+  try {
+    const decoded = jwt.verify(token, config.jwt_access_secret as string) as JwtPayload;
+    return decoded.typ === 'access' && typeof decoded.sub === 'string' ? decoded.sub : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
  * Verify an access token: signature, expiry and type, then tokenVersion and account status
  * against the user (so logout-all, password reset and blocking apply before the 15 minute
  * expiry). Used by the HTTP middleware AND the socket handshake, so both enforce the same rules.

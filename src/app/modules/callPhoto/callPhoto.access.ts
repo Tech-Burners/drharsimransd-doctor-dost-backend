@@ -1,7 +1,8 @@
 // Who may see a call's photos. Pure, so the call views and the photo service share it.
 //   patient  the call's patient, always (while the photos are kept)
 //   doctor   the call's doctor while the call rings or runs; afterwards per
-//            PlatformSetting.callPhotoDoctorAccess (pending client confirmation)
+//            PlatformSetting.callPhotoDoctorAccess (default call_history: from the call
+//            history for as long as the photos are kept)
 //   admin    always, audit-logged with a reason (CallPhotoAccessLog)
 import { CALL_STATUS, PRESCRIPTION_STATUS } from '../call/call.constants';
 import { CALL_PHOTO_DOCTOR_ACCESS, TCallPhotoDoctorAccess } from '../platformSetting/platformSetting.constants';

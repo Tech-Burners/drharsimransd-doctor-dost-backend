@@ -61,6 +61,29 @@ const alerts = {
   maxFindingsPerDigest: Math.max(1, Number(process.env.ALERT_MAX_FINDINGS_PER_DIGEST || 200)),
 };
 
+// "Trust proxy" decides whether X-Forwarded-For is believed. TRUST_PROXY: a hop count ("1" =
+// one load balancer in front), "false" / "0" (no proxy: the socket address is the client), or
+// an Express list such as "loopback, 10.0.0.0/8". Unset: 1 in production (deployed behind
+// the load balancer), false elsewhere, so a direct client cannot spoof its IP with a header.
+export const parseTrustProxy = (raw: string | undefined, production: boolean): boolean | number | string => {
+  if (raw === undefined || raw.trim() === '') return production ? 1 : false;
+  const v = raw.trim().toLowerCase();
+  if (v === 'false' || v === '0') return false;
+  if (v === 'true') return true;
+  if (/^\d+$/.test(v)) return Number(v);
+  return raw.trim();
+};
+
+// Global API limit (app.ts), in the shared Redis store so every API instance counts together.
+// Per user for an authenticated request, per client IP otherwise (higher: Indian mobile
+// carriers put many users behind one NAT address). The stricter per-endpoint limits (login,
+// OTP, registration, contact form) are separate and still apply.
+const rate_limit = {
+  windowSeconds: Math.max(1, Number(process.env.GLOBAL_RATE_LIMIT_WINDOW_SECONDS || 900)),
+  userMax: Math.max(1, Number(process.env.GLOBAL_RATE_LIMIT_USER_MAX || 300)),
+  ipMax: Math.max(1, Number(process.env.GLOBAL_RATE_LIMIT_IP_MAX || 600)),
+};
+
 export default {
   // Server
   NODE_ENV: process.env.NODE_ENV,
@@ -68,6 +91,8 @@ export default {
   port: Number(process.env.PORT || 9010),
   ip: process.env.IP,
   socket_port: Number(process.env.SOCKET_PORT || 9020),
+  trust_proxy: parseTrustProxy(process.env.TRUST_PROXY, process.env.NODE_ENV === 'production'),
+  rate_limit,
   api_public_url: process.env.API_PUBLIC_URL,
   cors_origins: (process.env.CORS_ORIGINS || '')
     .split(',')
