@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { userRoutes } from "../modules/user/user.route";
 import { consentRoutes } from "../modules/consent/consent.route";
+import { favouriteRoutes } from "../modules/favourite/favourite.route";
 import { authRoutes } from "../modules/auth/auth.route";
 import { otpRoutes } from "../modules/otp/otp.route";
 import { settingsRoutes } from "../modules/setting/setting.route";
@@ -61,6 +62,10 @@ const moduleRoutes = [
   {
     path: '/notifications',
     route: notificationRoutes,
+  },
+  {
+    path: '/patients/me/favourites',
+    route: favouriteRoutes,
   },
   {
     // Before /users so no user route can shadow it.

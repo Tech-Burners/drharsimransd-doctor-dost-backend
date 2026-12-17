@@ -20,7 +20,8 @@ import { Call } from '../call/call.model';
 import { CALL_STATUS } from '../call/call.constants';
 import { DoctorEarning } from '../doctorEarning/doctorEarning.model';
 import { DOCTOR_EARNING_STATUS } from '../doctorEarning/doctorEarning.constants';
-import { istDayRange } from '../../../shared/time';
+import { istDayRange, istMonthRanges } from '../../../shared/time';
+import { PatientFavourite } from '../favourite/favourite.model';
 import { RateRequest } from '../rateRequest/rateRequest.model';
 import { RATE_REQUEST_STATUS } from '../rateRequest/rateRequest.constants';
 import { toRateRequestView } from '../rateRequest/rateRequest.view';
@@ -273,8 +274,14 @@ const setAvailability = async (actor: Actor, input: { isOnline: boolean }) => {
   return { isOnline: await presenceService.isOnline(doctorId) };
 };
 
-/** Patient-facing public card. No PAN, bank, UPI, commission, approval internals, or user PII. */
-const toPublicDoctorView = (doctor: InstanceType<typeof Doctor> | Record<string, unknown>) => {
+/**
+ * Patient-facing public card. No PAN, bank, UPI, commission, approval internals, or user PII.
+ * isFavourite: whether the signed-in patient favourited the doctor (false for anyone else).
+ */
+export const toPublicDoctorView = (
+  doctor: InstanceType<typeof Doctor> | Record<string, unknown>,
+  favouriteIds: Set<string> = new Set(),
+) => {
   const row = doctor as InstanceType<typeof Doctor> & { userId?: PopulatedUser | Types.ObjectId };
   const user = row.userId && typeof row.userId === 'object' && !(row.userId instanceof Types.ObjectId)
     ? (row.userId as PopulatedUser)
@@ -301,7 +308,17 @@ const toPublicDoctorView = (doctor: InstanceType<typeof Doctor> | Record<string,
     reviewsPublic: row.reviewsPublic === true,
     ratingAvg: row.reviewsPublic === true ? row.ratingAvg : null,
     ratingCount: row.reviewsPublic === true ? row.ratingCount : null,
+    isFavourite: favouriteIds.has(String(row._id)),
   };
+};
+
+/** Which of these doctors the viewer favourited. Only a signed-in patient has favourites. */
+const favouriteIdsOf = async (viewer: Actor | undefined, doctorIds: Types.ObjectId[]) => {
+  if (!viewer || viewer.role !== 'patient' || doctorIds.length === 0) return new Set<string>();
+  const rows = await PatientFavourite.find({ patientId: new Types.ObjectId(viewer.userId), doctorId: { $in: doctorIds } })
+    .select('doctorId')
+    .lean();
+  return new Set(rows.map((r) => String(r.doctorId)));
 };
 
 export type ListPublicInput = {
@@ -316,7 +333,7 @@ export type ListPublicInput = {
  * Filters: specialty, online (Mongo isOnline cache). Sort: public rating desc. A doctor whose
  * reviews are not public sorts as unrated, so the order cannot leak a private rating.
  */
-const listPublic = async (input: ListPublicInput) => {
+const listPublic = async (input: ListPublicInput, viewer?: Actor) => {
   const page = input.page;
   const limit = input.limit;
   const filter: Record<string, unknown> = {
@@ -342,15 +359,16 @@ const listPublic = async (input: ListPublicInput) => {
     .lean();
   const byId = new Map(docs.map((d) => [String(d._id), d]));
   const rows = ids.map((id) => byId.get(String(id))).filter((d) => d !== undefined);
+  const favourites = await favouriteIdsOf(viewer, ids);
 
   return {
-    rows: rows.map((r) => toPublicDoctorView(r as InstanceType<typeof Doctor>)),
+    rows: rows.map((r) => toPublicDoctorView(r as InstanceType<typeof Doctor>, favourites)),
     meta: { page, limit, total, totalPage: Math.max(1, Math.ceil(total / limit)) },
   };
 };
 
 /** Public detail. Missing, unapproved, or soft-deleted → 404 (same shape; no existence leak). */
-const getPublicById = async (doctorId: string) => {
+const getPublicById = async (doctorId: string, viewer?: Actor) => {
   if (!Types.ObjectId.isValid(doctorId)) {
     throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
   }
@@ -363,7 +381,8 @@ const getPublicById = async (doctorId: string) => {
     .lean();
 
   if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
-  return toPublicDoctorView(doctor as InstanceType<typeof Doctor>);
+  const favourites = await favouriteIdsOf(viewer, [doctor._id as Types.ObjectId]);
+  return toPublicDoctorView(doctor as InstanceType<typeof Doctor>, favourites);
 };
 
 /**
@@ -584,7 +603,65 @@ const getMe = async (actor: Actor, now: Date = new Date()) => {
   };
 };
 
+/**
+ * GET /doctor/earnings/monthly (decision 51): the last `months` IST calendar months, oldest
+ * first, the current month included (so far). Same rules as the /doctor/me "today" block:
+ * calls and minutes count calls that ended in the month (completed or ended for low balance,
+ * free short calls included); net earnings are the month's earning rows that are held,
+ * released or withdrawn (forfeited and reversed rows earned nothing). A retainer doctor has no
+ * earning rows (decision 41), so netEarningsPaise is null for every month, never 0.
+ */
+const getMonthlyEarnings = async (actor: Actor, months: number, now: Date = new Date()) => {
+  const doctor = await doctorOf(actor);
+  const ranges = istMonthRanges(now, months);
+  const boundaries = [...ranges.map((r) => r.start), ranges[ranges.length - 1].end];
+  const from = boundaries[0];
+  const to = boundaries[boundaries.length - 1];
+  const isRetainer = doctor.payoutMode === DOCTOR_PAYOUT_MODE.RETAINER;
+
+  const [callBuckets, earnBuckets] = await Promise.all([
+    Call.aggregate<{ _id: Date; calls: number; billedMinutes: number; talkSeconds: number }>([
+      { $match: { doctorId: doctor._id, status: { $in: COUNTED_CALL_STATUSES }, endedAt: { $gte: from, $lt: to } } },
+      {
+        $bucket: {
+          groupBy: '$endedAt',
+          boundaries,
+          output: {
+            calls: { $sum: 1 },
+            billedMinutes: { $sum: { $ifNull: ['$billedMinutes', 0] } },
+            talkSeconds: { $sum: { $ifNull: ['$durationSeconds', 0] } },
+          },
+        },
+      },
+    ]),
+    isRetainer
+      ? Promise.resolve([] as Array<{ _id: Date; net: number }>)
+      : DoctorEarning.aggregate<{ _id: Date; net: number }>([
+          { $match: { doctorId: doctor._id, status: { $in: EARNED_STATUSES }, createdAt: { $gte: from, $lt: to } } },
+          { $bucket: { groupBy: '$createdAt', boundaries, output: { net: { $sum: '$netPaise' } } } },
+        ]),
+  ]);
+  const callsAt = new Map(callBuckets.map((b) => [new Date(b._id).getTime(), b]));
+  const earnAt = new Map(earnBuckets.map((b) => [new Date(b._id).getTime(), b.net]));
+
+  return {
+    payoutMode: doctor.payoutMode,
+    timezone: 'Asia/Kolkata',
+    months: ranges.map((r) => {
+      const c = callsAt.get(r.start.getTime());
+      return {
+        month: r.month,
+        calls: c?.calls ?? 0,
+        billedMinutes: c?.billedMinutes ?? 0,
+        talkSeconds: c?.talkSeconds ?? 0,
+        netEarningsPaise: isRetainer ? null : earnAt.get(r.start.getTime()) ?? 0,
+      };
+    }),
+  };
+};
+
 export const doctorService = {
+  getMonthlyEarnings,
   getMe,
   updateRates,
   adminUpdateRates,

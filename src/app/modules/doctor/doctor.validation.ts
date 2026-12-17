@@ -141,6 +141,10 @@ const suspendBody = z
   .strict();
 const unsuspendBody = z.object({ note: z.string().trim().max(1000).optional() }).strict();
 
+const monthlyEarningsQuery = z
+  .object({ months: z.coerce.number().int().min(1).max(24).default(12) })
+  .strict();
+
 const pageQuery = z
   .object({
     page: z.coerce.number().int().min(1).default(1),
@@ -153,6 +157,7 @@ export const doctorBodies = {
   profileBody,
   availabilityBody,
   listQuery,
+  monthlyEarningsQuery,
   idParams,
   payoutModeBody,
   reviewsVisibilityBody,
@@ -168,6 +173,7 @@ export const doctorValidation = {
   profileSchema: z.object({ body: profileBody }),
   availabilitySchema: z.object({ body: availabilityBody }),
   listSchema: z.object({ query: listQuery }),
+  monthlyEarningsSchema: z.object({ query: monthlyEarningsQuery }),
   idSchema: z.object({ params: idParams }),
   payoutModeSchema: z.object({ params: idParams, body: payoutModeBody }),
   reviewsVisibilitySchema: z.object({ params: idParams, body: reviewsVisibilityBody }),

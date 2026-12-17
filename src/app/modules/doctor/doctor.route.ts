@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authenticate, requireRole } from '../../middleware/auth';
+import { authenticate, optionalAuthenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
 import { requireIdempotency } from '../../middleware/requireIdempotency';
 import { USER_ROLE } from '../user/user.constants';
@@ -91,19 +91,29 @@ adminDoctorRoutes.post(
   doctorController.unsuspend,
 );
 
+// Public. A signed-in patient's token (optional) only adds isFavourite; it protects nothing.
 doctorPublicRoutes.get(
   '/',
+  optionalAuthenticate,
   validateRequest(doctorValidation.listSchema),
   doctorController.listPublic,
 );
 
 doctorPublicRoutes.get(
   '/:id',
+  optionalAuthenticate,
   validateRequest(doctorValidation.idSchema),
   doctorController.getPublicById,
 );
 
 doctorSelfRoutes.get('/me', authenticate, requireRole(USER_ROLE.DOCTOR), doctorController.getMe);
+doctorSelfRoutes.get(
+  '/earnings/monthly',
+  authenticate,
+  requireRole(USER_ROLE.DOCTOR),
+  validateRequest(doctorValidation.monthlyEarningsSchema),
+  doctorController.getMonthlyEarnings,
+);
 
 // Retired as a write (client decision 2026-12-15): always 403 pointing at POST /doctor/rate-requests.
 // No body validation, so any old client gets the same clear answer.
@@ -280,10 +290,42 @@ registerRoute({
 
 registerRoute({
   method: 'get',
+  path: '/doctor/earnings/monthly',
+  tags: ['earnings'],
+  summary:
+    'Doctor only. The last months (default 12, 1..24) IST calendar months, oldest first, current month included so far: calls that ended in the month (completed or ended for low balance, free short calls included), their billed minutes and talk time, and net earnings (held, released or withdrawn rows created in the month). netEarningsPaise is null for every month while the doctor is on retainer',
+  security: [{ bearerAuth: [] }],
+  request: { query: doctorBodies.monthlyEarningsQuery },
+  responses: {
+    200: ok(
+      'Monthly earnings',
+      z.object({
+        payoutMode: z.enum(['commission', 'retainer']),
+        timezone: z.literal('Asia/Kolkata'),
+        months: z.array(
+          z.object({
+            month: z.string().openapi({ example: '2026-12', description: 'IST calendar month, yyyy-MM' }),
+            calls: z.number().int(),
+            billedMinutes: z.number().int(),
+            talkSeconds: z.number().int(),
+            netEarningsPaise: z.number().int().nullable().openapi({ description: 'Integer paise. null for a retainer doctor' }),
+          }),
+        ),
+      }),
+    ),
+    400: { description: 'Invalid months' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not a doctor' },
+    404: { description: 'Doctor profile not found' },
+  },
+});
+
+registerRoute({
+  method: 'get',
   path: '/doctors',
   tags: ['doctors'],
   summary:
-    'Public. Approved doctors only. Filter by specialty and online (Mongo isOnline cache). Sorted by public rating descending (a doctor whose reviews are not public sorts as unrated and returns ratingAvg/ratingCount null). Paginated',
+    'Public. Approved doctors only (a suspended doctor is hidden). Filter by specialty and online (Mongo isOnline cache). Sorted by public rating descending (a doctor whose reviews are not public sorts as unrated and returns ratingAvg/ratingCount null). Paginated. Optional bearer token: for a signed-in patient each card\'s isFavourite says whether they favourited the doctor; false otherwise',
   request: { query: doctorBodies.listQuery },
   responses: {
     200: { description: 'Public doctor cards with pagination in meta' },
@@ -296,7 +338,7 @@ registerRoute({
   path: '/doctors/{id}',
   tags: ['doctors'],
   summary:
-    'Public doctor profile. Approved and not deleted only. Never returns PAN, bank, UPI, commission, approval internals, email or phone',
+    'Public doctor profile. Approved and not deleted only (suspended: 404). Never returns PAN, bank, UPI, commission, approval internals, email or phone. Optional bearer token: isFavourite for a signed-in patient, false otherwise',
   request: { params: doctorBodies.idParams },
   responses: {
     200: { description: 'Public doctor card' },

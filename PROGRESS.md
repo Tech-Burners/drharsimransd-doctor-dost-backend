@@ -31,6 +31,12 @@ Do not implement Research Consent HTTP; revisit when design adds it. Schema-only
 (₹100), day/night windows (08:00–20:00 / 20:00–08:00), urgent rates (₹35 / ₹50 per min). Applied
 from `PlatformSetting` on new work; call rate/window snapshotted at call start.
 
+**Client decisions 50–51 (2026-12-17; committed).** (50) Favourite doctors: `favourite` module,
+`PatientFavourite`, `POST|DELETE /patients/me/favourites/:doctorId`, `GET /patients/me/favourites`;
+`isFavourite` on the public doctor cards (optional token on `GET /doctors`, `/doctors/:id`). (51)
+`GET /doctor/earnings/monthly` (`doctorService.getMonthlyEarnings`, `istMonthRanges`, Mongo `$bucket` on
+IST boundaries). Payouts confirmed manual for the MVP (decision 13, no RazorpayX).
+
 **Client decisions 46–49 (2026-12-17; committed).** (46) Call photos: PDF on by default, 5 MB
 (`callPhotoPdfMaxBytes`), count / doctor access / retention confirmed; S3 lifecycle
 `infra/s3/lifecycle.json` (Standard-IA after 90 days for `recordings/`, `call-photos/`) and

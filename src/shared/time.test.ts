@@ -1,4 +1,4 @@
-import { isWithinWindow, istMinuteOfDay, nowInIst, toIst } from './time';
+import { isWithinWindow, istMinuteOfDay, istMonthRanges, nowInIst, toIst } from './time';
 
 // Instants are written with an explicit +05:30 offset so the tests do not depend on the
 // machine timezone.
@@ -73,5 +73,17 @@ describe('toIst / nowInIst / istMinuteOfDay', () => {
 
   it('nowInIst returns a valid Date', () => {
     expect(Number.isNaN(nowInIst().getTime())).toBe(false);
+  });
+});
+
+describe('istMonthRanges', () => {
+  it('gives IST month boundaries, oldest first, rolling over the year', () => {
+    // 2026-01-31T19:00Z is 2026-02-01 00:30 IST: February in IST.
+    const r = istMonthRanges(new Date('2026-01-31T19:00:00Z'), 3);
+    expect(r.map((m) => m.month)).toEqual(['2025-12', '2026-01', '2026-02']);
+    expect(r[0].start.toISOString()).toBe('2025-11-30T18:30:00.000Z');
+    expect(r[2].start.toISOString()).toBe('2026-01-31T18:30:00.000Z');
+    expect(r[2].end.toISOString()).toBe('2026-02-28T18:30:00.000Z');
+    expect(r[1].end.getTime()).toBe(r[2].start.getTime());
   });
 });

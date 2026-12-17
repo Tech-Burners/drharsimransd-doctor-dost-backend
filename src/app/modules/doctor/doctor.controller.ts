@@ -47,7 +47,7 @@ const listPublic = catchAsync(async (req: Request, res: Response) => {
     online: req.query.online as 'true' | 'false' | undefined,
     page: Number(req.query.page) || 1,
     limit: Number(req.query.limit) || 20,
-  });
+  }, req.user ? { userId: req.user.userId, role: req.user.role } : undefined);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
@@ -58,13 +58,24 @@ const listPublic = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getPublicById = catchAsync(async (req: Request, res: Response) => {
-  const data = await doctorService.getPublicById(req.params.id);
+  const data = await doctorService.getPublicById(
+    req.params.id,
+    req.user ? { userId: req.user.userId, role: req.user.role } : undefined,
+  );
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
     message: 'Doctor retrieved successfully',
     data,
   });
+});
+
+const getMonthlyEarnings = catchAsync(async (req: Request, res: Response) => {
+  const data = await doctorService.getMonthlyEarnings(
+    { userId: req.user.userId, role: req.user.role },
+    Number(req.query.months) || 12,
+  );
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Monthly earnings', data });
 });
 
 const updatePayoutMode = catchAsync(async (req: Request, res: Response) => {
@@ -142,6 +153,7 @@ const unsuspend = catchAsync(async (req: Request, res: Response) => {
 });
 
 export const doctorController = {
+  getMonthlyEarnings,
   suspend,
   unsuspend,
   getMe,

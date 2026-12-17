@@ -38,6 +38,32 @@ export const istDayRange = (date: Date): { start: Date; end: Date; day: string }
   return { start, end, day };
 };
 
+/**
+ * The last `count` IST calendar months up to and including the one containing `date`,
+ * oldest first, as real UTC instants [start, end) with the month label (yyyy-MM). Month
+ * boundaries are IST midnights on the 1st, derived through the time zone.
+ */
+export const istMonthRanges = (date: Date, count: number): Array<{ month: string; start: Date; end: Date }> => {
+  const [y, m] = formatInTimeZone(date, IST_TIMEZONE, 'yyyy-MM').split('-').map(Number);
+  const label = (index: number) => {
+    // index counts months since year 0, so negative offsets roll the year correctly.
+    const year = Math.floor(index / 12);
+    const month = (index % 12) + 1;
+    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+  };
+  const current = y * 12 + (m - 1);
+  const out: Array<{ month: string; start: Date; end: Date }> = [];
+  for (let i = count - 1; i >= 0; i -= 1) {
+    const month = label(current - i);
+    out.push({
+      month,
+      start: fromZonedTime(`${month}-01T00:00:00`, IST_TIMEZONE),
+      end: fromZonedTime(`${label(current - i + 1)}-01T00:00:00`, IST_TIMEZONE),
+    });
+  }
+  return out;
+};
+
 /** Whole years from a date of birth to `now`, by IST calendar date. null without a dob. */
 export const ageInYears = (dateOfBirth: Date | null | undefined, now: Date): number | null => {
   if (!dateOfBirth) return null;

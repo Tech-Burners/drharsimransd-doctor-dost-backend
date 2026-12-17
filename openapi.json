@@ -2756,6 +2756,234 @@
         }
       }
     },
+    "/patients/me/favourites": {
+      "get": {
+        "tags": [
+          "favourites"
+        ],
+        "summary": "Patient only. Favourite doctors, most recently added first, in the same card shape as GET /doctors (isFavourite true). A suspended doctor is left out while suspended and returns when unsuspended; ratingAvg / ratingCount are null unless the doctor's reviews are public. Paginated (meta)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public doctor cards with pagination in meta",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a patient",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/patients/me/favourites/{doctorId}": {
+      "post": {
+        "tags": [
+          "favourites"
+        ],
+        "summary": "Patient only. Add a doctor to favourites. Idempotent: 201 when added, 200 when it already was",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "doctorId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Already a favourite. data: { doctorId, isFavourite: true, added: false }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Added. data: { doctorId, isFavourite: true, added: true }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid doctor id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a patient",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such doctor visible to patients (unapproved, suspended or deleted)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "favourites"
+        ],
+        "summary": "Patient only. Remove a doctor from favourites. Idempotent; works for a suspended doctor too",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "doctorId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "data: { doctorId, isFavourite: false, removed }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid doctor id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a patient",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/register": {
       "post": {
         "tags": [
@@ -7614,12 +7842,167 @@
         }
       }
     },
+    "/doctor/earnings/monthly": {
+      "get": {
+        "tags": [
+          "earnings"
+        ],
+        "summary": "Doctor only. The last months (default 12, 1..24) IST calendar months, oldest first, current month included so far: calls that ended in the month (completed or ended for low balance, free short calls included), their billed minutes and talk time, and net earnings (held, released or withdrawn rows created in the month). netEarningsPaise is null for every month while the doctor is on retainer",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24,
+              "default": 12
+            },
+            "required": false,
+            "name": "months",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Monthly earnings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "payoutMode": {
+                          "type": "string",
+                          "enum": [
+                            "commission",
+                            "retainer"
+                          ]
+                        },
+                        "timezone": {
+                          "type": "string",
+                          "enum": [
+                            "Asia/Kolkata"
+                          ]
+                        },
+                        "months": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "month": {
+                                "type": "string",
+                                "description": "IST calendar month, yyyy-MM",
+                                "example": "2026-12"
+                              },
+                              "calls": {
+                                "type": "integer"
+                              },
+                              "billedMinutes": {
+                                "type": "integer"
+                              },
+                              "talkSeconds": {
+                                "type": "integer"
+                              },
+                              "netEarningsPaise": {
+                                "type": "integer",
+                                "nullable": true,
+                                "description": "Integer paise. null for a retainer doctor"
+                              }
+                            },
+                            "required": [
+                              "month",
+                              "calls",
+                              "billedMinutes",
+                              "talkSeconds",
+                              "netEarningsPaise"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "payoutMode",
+                        "timezone",
+                        "months"
+                      ]
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid months",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a doctor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Doctor profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/doctors": {
       "get": {
         "tags": [
           "doctors"
         ],
-        "summary": "Public. Approved doctors only. Filter by specialty and online (Mongo isOnline cache). Sorted by public rating descending (a doctor whose reviews are not public sorts as unrated and returns ratingAvg/ratingCount null). Paginated",
+        "summary": "Public. Approved doctors only (a suspended doctor is hidden). Filter by specialty and online (Mongo isOnline cache). Sorted by public rating descending (a doctor whose reviews are not public sorts as unrated and returns ratingAvg/ratingCount null). Paginated. Optional bearer token: for a signed-in patient each card's isFavourite says whether they favourited the doctor; false otherwise",
         "parameters": [
           {
             "schema": {
@@ -7707,7 +8090,7 @@
         "tags": [
           "doctors"
         ],
-        "summary": "Public doctor profile. Approved and not deleted only. Never returns PAN, bank, UPI, commission, approval internals, email or phone",
+        "summary": "Public doctor profile. Approved and not deleted only (suspended: 404). Never returns PAN, bank, UPI, commission, approval internals, email or phone. Optional bearer token: isFavourite for a signed-in patient, false otherwise",
         "parameters": [
           {
             "schema": {
