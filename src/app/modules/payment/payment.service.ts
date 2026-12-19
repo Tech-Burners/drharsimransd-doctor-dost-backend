@@ -5,7 +5,8 @@ import httpStatus from 'http-status';
 import config from '../../config';
 import AppError from '../../error/AppError';
 import { logger } from '../../../shared/logger';
-import { getPaymentGateway } from '../../../shared/razorpay';
+import { Types } from 'mongoose';
+import { activePaymentProvider, getPaymentGateway } from '../../../shared/razorpay';
 import { runInTransaction } from '../../../shared/transaction';
 import { walletService } from '../wallet/wallet.service';
 import { WALLET_LEDGER_DIRECTION, WALLET_LEDGER_TYPE } from '../wallet/walletLedger.constants';
@@ -81,10 +82,12 @@ const createOrder = async (actor: { userId: string }, amountRupees: number, meta
     notes: { userId: actor.userId },
   });
 
+  const provider = activePaymentProvider();
   const order = await PaymentOrder.create({
     userId: actor.userId,
     walletId: wallet._id,
     amountPaise,
+    provider,
     razorpayOrderId: gatewayOrder.id,
     status: PAYMENT_ORDER_STATUS.CREATED,
   });
@@ -94,8 +97,10 @@ const createOrder = async (actor: { userId: string }, amountRupees: number, meta
     razorpayOrderId: order.razorpayOrderId,
     amountPaise: order.amountPaise,
     currency: gatewayOrder.currency,
+    // "simulated": no checkout SDK; finish it with POST /dev/payments/:paymentOrderId/simulate.
+    provider,
     // Public identifier the checkout SDK needs. The secret never leaves the server.
-    razorpayKeyId: config.razorpay.keyId,
+    razorpayKeyId: provider === 'razorpay' ? config.razorpay.keyId ?? null : null,
   };
 };
 
@@ -124,7 +129,7 @@ const finding = async (
   });
 };
 
-export type WebhookOutcome = 'credited' | 'duplicate' | 'ignored' | 'rejected';
+export type WebhookOutcome = 'credited' | 'duplicate' | 'ignored' | 'rejected' | 'marked_failed';
 
 interface CapturedPayment {
   paymentId: string;
@@ -152,6 +157,7 @@ const extractPayment = (event: unknown): CapturedPayment | null => {
  */
 const creditFromWebhook = async (event: unknown): Promise<WebhookOutcome> => {
   const eventName = (event as { event?: string })?.event;
+  if (eventName === 'payment.failed') return markFailed(event);
   if (eventName !== 'payment.captured' && eventName !== 'order.paid') return 'ignored';
 
   const payment = extractPayment(event);
@@ -235,4 +241,65 @@ const creditFromWebhook = async (event: unknown): Promise<WebhookOutcome> => {
   }
 };
 
-export const paymentService = { createOrder, creditFromWebhook, getTopupLimits };
+/**
+ * payment.failed: no money moved. A still-unpaid order is marked failed so the app can say so;
+ * nothing is credited or debited. A later payment.captured for the same order still credits
+ * (Razorpay lets the patient retry the same order), because crediting refuses only a PAID order.
+ */
+async function markFailed(event: unknown): Promise<WebhookOutcome> {
+  const payment = extractPayment(event);
+  if (!payment) return 'ignored';
+  const r = await PaymentOrder.updateOne(
+    { razorpayOrderId: payment.orderId, status: PAYMENT_ORDER_STATUS.CREATED },
+    { $set: { status: PAYMENT_ORDER_STATUS.FAILED } },
+  );
+  return r.modifiedCount === 1 ? 'marked_failed' : 'ignored';
+}
+
+/**
+ * POST /dev/payments/:orderId/simulate (PAYMENT_PROVIDER=simulated, development only). Builds the
+ * event Razorpay would send for this order and hands it to creditFromWebhook, the same code a
+ * verified webhook reaches: same ledger credit, wallet cache, order update, idempotency key and
+ * findings. Only the signature check is skipped: there is no Razorpay to sign it. The amount is
+ * the one stored on the order; nothing comes from the client. A repeated "success" reuses the
+ * payment id, so it is a duplicate delivery, as a Razorpay retry would be.
+ */
+const simulate = async (actor: { userId: string }, paymentOrderId: string, outcome: 'success' | 'failed') => {
+  if (activePaymentProvider() !== 'simulated' || config.NODE_ENV === 'production') {
+    throw new AppError(httpStatus.NOT_FOUND, 'Not found');
+  }
+  if (!Types.ObjectId.isValid(paymentOrderId)) throw new AppError(httpStatus.BAD_REQUEST, 'Invalid order id');
+  const order = await PaymentOrder.findOne({ _id: paymentOrderId, userId: actor.userId }).lean();
+  if (!order) throw new AppError(httpStatus.NOT_FOUND, 'Order not found');
+  if (order.provider !== 'simulated') {
+    throw new AppError(httpStatus.CONFLICT, 'This order was created with Razorpay; it is paid through Razorpay checkout');
+  }
+
+  const entity = {
+    id: outcome === 'success' ? `pay_sim_${order._id}` : `pay_sim_${order._id}_failed_${Date.now()}`,
+    order_id: order.razorpayOrderId,
+    amount: order.amountPaise,
+    currency: 'INR',
+    status: outcome === 'success' ? 'captured' : 'failed',
+    method: 'simulated',
+    ...(outcome === 'failed' ? { error_description: 'Simulated payment failure' } : {}),
+  };
+  const event = { event: outcome === 'success' ? 'payment.captured' : 'payment.failed', payload: { payment: { entity } } };
+  // Through JSON, as the webhook receives it.
+  const result = await creditFromWebhook(JSON.parse(JSON.stringify(event)));
+
+  const [after, balancePaise] = await Promise.all([
+    PaymentOrder.findById(order._id).select('status amountPaise razorpayPaymentId paidAt').lean(),
+    walletService.ensureWallet(actor.userId).then((w) => w.balancePaise),
+  ]);
+  return {
+    outcome: result,
+    paymentOrderId: String(order._id),
+    status: after?.status,
+    amountPaise: order.amountPaise,
+    razorpayPaymentId: after?.razorpayPaymentId ?? null,
+    walletBalancePaise: balancePaise,
+  };
+};
+
+export const paymentService = { createOrder, creditFromWebhook, getTopupLimits, simulate };

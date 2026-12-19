@@ -62,8 +62,29 @@ export class RazorpayGateway implements PaymentGateway {
   }
 }
 
+/** The prefix of every simulated order id, so one can never be mistaken for a Razorpay order. */
+export const SIMULATED_ORDER_PREFIX = 'order_sim_';
+
+/**
+ * PAYMENT_PROVIDER=simulated (development only): makes the order locally, no network. The order is
+ * finished by POST /dev/payments/:orderId/simulate, which feeds a Razorpay-shaped event to the
+ * same crediting code as the webhook. Refused in production.
+ */
+export class SimulatedGateway implements PaymentGateway {
+  constructor(production = config.NODE_ENV === 'production') {
+    if (production) throw new Error('SimulatedGateway is for development only and is refused in production');
+  }
+  async createOrder(input: { amountPaise: number; notes: Record<string, string> }): Promise<GatewayOrder> {
+    return { id: `${SIMULATED_ORDER_PREFIX}${randomUUID().replace(/-/g, '').slice(0, 20)}`, amountPaise: input.amountPaise, currency: 'INR' };
+  }
+}
+
+/** The provider new orders are created with. */
+export const activePaymentProvider = (): 'razorpay' | 'simulated' => config.payments.provider;
+
 let gateway: PaymentGateway | null = null;
-export const getPaymentGateway = (): PaymentGateway => (gateway ??= new RazorpayGateway());
+export const getPaymentGateway = (): PaymentGateway =>
+  (gateway ??= activePaymentProvider() === 'simulated' ? new SimulatedGateway() : new RazorpayGateway());
 /** Tests inject a gateway. Pass null to restore the real one. */
 export const setPaymentGateway = (g: PaymentGateway | null): void => {
   gateway = g;

@@ -14,6 +14,7 @@ import { callRoutes } from "../modules/call/call.route";
 import { callPhotoRoutes } from "../modules/callPhoto/callPhoto.route";
 import { adminStatsRoutes } from "../modules/adminStats/adminStats.route";
 import { localStorageRoutes } from "../modules/storage/localStorage.route";
+import { devPaymentRoutes } from "../modules/payment/devPayment.route";
 import { adminPrescriptionRoutes, prescriptionCallRoutes, prescriptionRoutes } from "../modules/prescription/prescription.route";
 import { adminWithdrawalRoutes, doctorFinanceRoutes } from "../modules/withdrawalRequest/withdrawal.route";
 import {
@@ -98,6 +99,11 @@ const moduleRoutes = [
   {
     path: "/wallet",
     route: walletRoutes
+  },
+  {
+    // Development only: PAYMENT_PROVIDER=simulated top-ups (404 with Razorpay).
+    path: "/dev/payments",
+    route: devPaymentRoutes
   },
   {
     // Development only: STORAGE_DRIVER=local signed downloads (404 with S3).

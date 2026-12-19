@@ -85,6 +85,20 @@ export const parseStorageDriver = (raw: string | undefined, production: boolean)
   if (v === 'local' && production) throw new Error('STORAGE_DRIVER=local is for development only and is refused in production');
   return v;
 };
+// Payment provider for wallet top-ups. "razorpay" (default) creates real orders and is credited by
+// the verified webhook. "simulated" (development only, refused in production) creates fake
+// orders and lets the patient finish them with POST /dev/payments/:orderId/simulate, which runs
+// the same crediting code as the webhook. Switching to Razorpay later is an env change only.
+export const parsePaymentProvider = (raw: string | undefined, production: boolean): 'razorpay' | 'simulated' => {
+  const v = (raw || 'razorpay').trim().toLowerCase();
+  if (v !== 'razorpay' && v !== 'simulated') throw new Error(`PAYMENT_PROVIDER must be "razorpay" or "simulated", got "${raw}"`);
+  if (v === 'simulated' && production) throw new Error('PAYMENT_PROVIDER=simulated is for development only and is refused in production');
+  return v;
+};
+const payments = {
+  provider: parsePaymentProvider(process.env.PAYMENT_PROVIDER, process.env.NODE_ENV === 'production'),
+};
+
 const storage = {
   driver: parseStorageDriver(process.env.STORAGE_DRIVER, process.env.NODE_ENV === 'production'),
   localDir: path.resolve(process.cwd(), process.env.LOCAL_STORAGE_DIR || '.local-storage'),
@@ -174,6 +188,7 @@ export default {
   // AWS S3 / Object Storage
   aws,
   storage,
+  payments,
 
   // Email
   nodemailer_host_email: process.env.NODEMAILER_HOST_EMAIL,

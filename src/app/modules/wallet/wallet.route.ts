@@ -79,7 +79,10 @@ registerRoute({
         razorpayOrderId: z.string(),
         amountPaise: paise,
         currency: z.string(),
-        razorpayKeyId: z.string().openapi({ description: 'Public key for the checkout SDK' }),
+        provider: z.enum(['razorpay', 'simulated']).openapi({
+          description: 'simulated (development only): no checkout; finish it with POST /dev/payments/{paymentOrderId}/simulate',
+        }),
+        razorpayKeyId: z.string().nullable().openapi({ description: 'Public key for the checkout SDK; null for a simulated order' }),
       }),
     ),
     400: { description: 'Amount not a whole number of rupees, outside the limits, or missing Idempotency-Key' },

@@ -25,6 +25,12 @@ const paymentOrderSchema = new Schema<
         message: 'Amount must be a safe integer in paise',
       },
     },
+    provider: {
+      type: String,
+      enum: ['razorpay', 'simulated'],
+      default: 'razorpay',
+      required: true,
+    },
     razorpayOrderId: {
       type: String,
       required: true,

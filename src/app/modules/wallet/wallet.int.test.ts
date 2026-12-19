@@ -228,10 +228,24 @@ describe('Phase 5 wallet and payments', () => {
 
     it('acknowledges events it does not act on without crediting', async () => {
       const { user, order } = await withOrder();
-      const res = await deliver({ ...eventFor(order, 'pay_failed_evt'), event: 'payment.failed' });
+      const res = await deliver({ ...eventFor(order, 'pay_auth_evt'), event: 'payment.authorized' });
       expect(res.status).toBe(200);
       expect(res.body.data.outcome).toBe('ignored');
       expect(await ledgerCount(user._id)).toBe(0);
+      expect((await PaymentOrder.findById(order._id).lean())!.status).toBe('created');
+    });
+
+    it('payment.failed marks an unpaid order failed, moves no money, and a later capture still credits', async () => {
+      const { user, order } = await withOrder();
+      const res = await deliver({ ...eventFor(order, 'pay_failed_evt', { status: 'failed' }), event: 'payment.failed' });
+      expect(res.body.data.outcome).toBe('marked_failed');
+      expect((await PaymentOrder.findById(order._id).lean())!.status).toBe('failed');
+      expect(await ledgerCount(user._id)).toBe(0);
+      expect((await deliver(eventFor(order, 'pay_retry_ok'))).body.data.outcome).toBe('credited');
+      expect(await ledgerCount(user._id)).toBe(1);
+      // A failure arriving after the payment never un-pays the order.
+      expect((await deliver({ ...eventFor(order, 'pay_late_fail'), event: 'payment.failed' })).body.data.outcome).toBe('ignored');
+      expect((await PaymentOrder.findById(order._id).lean())!.status).toBe('paid');
     });
   });
 

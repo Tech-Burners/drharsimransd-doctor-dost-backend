@@ -4805,9 +4805,18 @@
                         "currency": {
                           "type": "string"
                         },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "razorpay",
+                            "simulated"
+                          ],
+                          "description": "simulated (development only): no checkout; finish it with POST /dev/payments/{paymentOrderId}/simulate"
+                        },
                         "razorpayKeyId": {
                           "type": "string",
-                          "description": "Public key for the checkout SDK"
+                          "nullable": true,
+                          "description": "Public key for the checkout SDK; null for a simulated order"
                         }
                       },
                       "required": [
@@ -4815,6 +4824,7 @@
                         "razorpayOrderId",
                         "amountPaise",
                         "currency",
+                        "provider",
                         "razorpayKeyId"
                       ]
                     },
@@ -4964,7 +4974,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Admin only. Reversed earnings the doctor still owes (outstandingPaise > 0), oldest first",
+        "summary": "Admin only. Reversed earnings the doctor still owes (outstandingPaise > 0), oldest reversal first. Only open rows are counted and paged (server side). Optional doctorId",
         "security": [
           {
             "bearerAuth": []
@@ -4991,15 +5001,34 @@
             "required": false,
             "name": "limit",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": false,
+            "name": "doctorId",
+            "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "Earnings with outstandingPaise",
+            "description": "Earning rows (the DoctorEarning document) plus outstandingPaise and doctor { id, userId, name, email }; meta { page, limit, total, totalPage }",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -6485,6 +6514,170 @@
           },
           "404": {
             "description": "No such object, or the storage driver is not local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dev/payments/{orderId}/simulate": {
+      "post": {
+        "tags": [
+          "wallet"
+        ],
+        "summary": "DEVELOPMENT ONLY (PAYMENT_PROVIDER=simulated; refused in production, 404 with Razorpay). The patient finishes their own simulated top-up order (orderId = paymentOrderId from POST /wallet/orders). \"success\" runs the same crediting code as a verified Razorpay payment.captured webhook (ledger credit, wallet cache, order paid, idempotency); repeating it is a duplicate, credited once. \"failed\" runs the payment.failed handling (order marked failed, no money). No amount is accepted",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "orderId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "success",
+                      "failed"
+                    ]
+                  }
+                },
+                "required": [
+                  "outcome"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Processed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "outcome": {
+                          "type": "string",
+                          "enum": [
+                            "credited",
+                            "duplicate",
+                            "ignored",
+                            "rejected",
+                            "marked_failed"
+                          ]
+                        },
+                        "paymentOrderId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "created",
+                            "paid",
+                            "failed",
+                            "cancelled"
+                          ]
+                        },
+                        "amountPaise": {
+                          "type": "integer"
+                        },
+                        "razorpayPaymentId": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "walletBalancePaise": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "paymentOrderId",
+                        "status",
+                        "amountPaise",
+                        "razorpayPaymentId",
+                        "walletBalancePaise"
+                      ]
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid order id or outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a patient",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not your order, or the provider is not simulated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The order was created with Razorpay",
             "content": {
               "application/json": {
                 "schema": {

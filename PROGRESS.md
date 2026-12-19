@@ -71,6 +71,19 @@ withdrawals untouched (they never read approvalStatus). Admin doctor list carrie
 /doctor/me `suspension { suspendedAt, reason }`. CLAUDE.md: table 2 row, decision 45, suspended vs
 blocked table.
 
+**Simulated payments for development (2026-12-19).** `PAYMENT_PROVIDER=simulated` (default `razorpay`, refused in
+production by `parsePaymentProvider` and the `SimulatedGateway` constructor). `POST /wallet/orders` returns
+`provider: "simulated"`, `razorpayKeyId: null`, order id `order_sim_…`; `PaymentOrder.provider` records it.
+`POST /dev/payments/:orderId/simulate { outcome: success | failed }` (the order's patient only): builds the Razorpay
+`payment.captured` / `payment.failed` event for the STORED amount and calls `creditFromWebhook` (same transaction,
+ledger key `razorpay:payment:pay_sim_<orderId>`, so a repeat is a duplicate). Only the signature check is skipped.
+404 unless simulated; 409 for a Razorpay order. Real webhook change: `payment.failed` now marks a `created` order
+`failed` (was ignored); no money moves and a later capture still credits. Tests: `payment/simulatedPayment.int.test.ts`.
+
+**Dashboard gap 16 (2026-12-19).** GET /admin/recoveries: open rows decided in the query (`$expr` outstanding > 0),
+so paging and `meta.total` / `totalPage` count open rows only (settled rows no longer take page slots); each row adds
+`doctor { id, userId, name, email }`; optional `doctorId`. Row shape otherwise unchanged.
+
 **Dashboard gap 15 (2026-12-19).** GET /admin/settings/history rows add `changedByAdmin { id, name, email }` next to
 `changedBy` (null only if the user document is gone). Read from the raw users collection, so a soft-deleted admin
 still shows by name.
