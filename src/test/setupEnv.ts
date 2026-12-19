@@ -16,3 +16,8 @@ process.env.JWT_REFRESH_EXPIRES_IN = '30d';
 process.env.OTP_EXPIRE_TIME = '5';
 process.env.OTP_MAX_ATTEMPTS = '5';
 process.env.SMS_PROVIDER = '';
+// The development switches: a developer .env (PAYMENT_PROVIDER=simulated, STORAGE_DRIVER=local,
+// EMAIL_MODE=log) must not change what the suites test. Suites that need them set them in code.
+process.env.PAYMENT_PROVIDER = 'razorpay';
+process.env.STORAGE_DRIVER = 's3';
+process.env.EMAIL_MODE = 'smtp';
