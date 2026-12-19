@@ -9,6 +9,23 @@ interface OtpSendEmailParams {
   expiredAt: string;
 }
 
+/**
+ * Development only: the OTP on one terminal line, like the console SMS provider, so a developer
+ * can sign up without a mailbox. Printed whatever EMAIL_MODE is. Never in production (an OTP in a
+ * production log is a credential leak) and not in tests (they read the code from the mock).
+ */
+export const printDevOtp = (
+  to: string,
+  otp: string | number,
+  subject: string,
+  env: string | undefined = config.NODE_ENV,
+  print: (line: string) => void = (line) => process.stdout.write(`${line}\n`),
+): boolean => {
+  if (env === 'production' || env === 'test') return false;
+  print(`[DEV EMAIL] to ${to} | OTP: ${otp} | ${subject}`);
+  return true;
+};
+
 const primaryColor = '#0C3188';
 const supportEmail = 'doctordost@gmail.com';
 
@@ -84,6 +101,7 @@ const otpSendEmail = async ({
     </div>
   `;
 
+  printDevOtp(sentTo, otp, subject);
   await sendEmail(sentTo, subject, emailBody);
 };
 
