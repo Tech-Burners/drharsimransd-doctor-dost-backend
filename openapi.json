@@ -6427,6 +6427,75 @@
         }
       }
     },
+    "/storage/local/{key}": {
+      "get": {
+        "tags": [
+          "storage"
+        ],
+        "summary": "DEVELOPMENT ONLY (STORAGE_DRIVER=local; refused in production, 404 with S3). Downloads a private object by the short-lived signed URL the API handed out (certificate, signature, call photo, prescription PDF). The key may contain slashes. Clients never build this URL: they use the URL from the API as they would an S3 one",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Object key, e.g. doctor-documents/<userId>/certificate-<uuid>.pdf"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Unix time (seconds) after which the link is refused"
+            },
+            "required": true,
+            "name": "expires",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "HMAC-SHA256 of key and expiry (hex)"
+            },
+            "required": true,
+            "name": "sig",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The object bytes with their stored Content-Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bad or expired signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such object, or the storage driver is not local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/prescriptions": {
       "get": {
         "tags": [

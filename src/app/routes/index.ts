@@ -13,6 +13,7 @@ import { recoveryRoutes } from "../modules/doctorEarning/recovery.route";
 import { callRoutes } from "../modules/call/call.route";
 import { callPhotoRoutes } from "../modules/callPhoto/callPhoto.route";
 import { adminStatsRoutes } from "../modules/adminStats/adminStats.route";
+import { localStorageRoutes } from "../modules/storage/localStorage.route";
 import { adminPrescriptionRoutes, prescriptionCallRoutes, prescriptionRoutes } from "../modules/prescription/prescription.route";
 import { adminWithdrawalRoutes, doctorFinanceRoutes } from "../modules/withdrawalRequest/withdrawal.route";
 import {
@@ -97,6 +98,11 @@ const moduleRoutes = [
   {
     path: "/wallet",
     route: walletRoutes
+  },
+  {
+    // Development only: STORAGE_DRIVER=local signed downloads (404 with S3).
+    path: "/storage/local",
+    route: localStorageRoutes
   },
   {
     path: "/admin/stats",

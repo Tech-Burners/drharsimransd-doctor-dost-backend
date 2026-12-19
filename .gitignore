@@ -31,6 +31,8 @@ out/ 
 # Secrets: never commit real environment files
 .env
 .env.*
+# STORAGE_DRIVER=local objects (development only)
+.local-storage/
 !.env.example
 !env.example
 .*.local 

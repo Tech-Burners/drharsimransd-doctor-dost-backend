@@ -29,7 +29,8 @@ the sending domain / address in the Apple Developer account (Sign in with Apple,
 ## Object storage
 
 One **private** bucket (`S3_BUCKET`). Nothing in it is public; the apps get short-lived signed
-URLs. Key prefixes written by the backend (`src/shared/storage.ts`):
+URLs. (`STORAGE_DRIVER=local`, the on-disk development driver, refuses to start in production: leave
+`STORAGE_DRIVER` unset or `s3` on every server.) Key prefixes written by the backend (`src/shared/storage.ts`):
 
 | Prefix | Content | Deleted by |
 |---|---|---|

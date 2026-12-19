@@ -71,7 +71,16 @@ withdrawals untouched (they never read approvalStatus). Admin doctor list carrie
 /doctor/me `suspension { suspendedAt, reason }`. CLAUDE.md: table 2 row, decision 45, suspended vs
 blocked table.
 
-**Dashboard backend gaps 1-9 (2026-12-19; not committed).** From doctor-dost-dashboard/docs/INTEGRATION_PLAN.md 3C.
+**Local storage driver for development (2026-12-19).** `STORAGE_DRIVER=local` (default `s3`): `LocalDiskStorage`
+in `shared/storage.ts`, same `ObjectStorage` interface. Objects in `LOCAL_STORAGE_DIR` (default `.local-storage/`,
+git-ignored; a root inside `public/` is refused), content type in a `.meta.json` sidecar, keys restricted to plain
+segments. Read only through `GET /api/v1/storage/local/*?expires&sig`: HMAC-SHA256 over key + expiry (the S3 presigned
+model: the URL is the credential, so it works in an <img> tag), 403 bad / expired, 404 missing or driver not local,
+CORP cross-origin so the dashboard can show it. Key: `LOCAL_STORAGE_SIGNING_SECRET`, else derived from
+`JWT_ACCESS_SECRET`. URL origin: `API_PUBLIC_URL`, else `http://localhost:<PORT>`. Refused in production
+(`parseStorageDriver` throws at config load, the class refuses too). Tests: `storage/localStorage.int.test.ts`.
+
+**Dashboard backend gaps 1-9 (2026-12-19; committed c25caa2..c5cbe83).** From doctor-dost-dashboard/docs/INTEGRATION_PLAN.md 3C.
 1. Certificates / signatures private: complete-doctor-profile keeps uploads in memory; certificate (JPEG/PNG/WebP/PDF,
    10 MB) and signature (PNG/JPEG, 2 MB) sniffed from the bytes and stored under `doctor-documents/<userId>/`; 415 / 413;
    objects removed if the profile write fails. Signed URLs (300 s) on /doctor/me, the verification queue, the submit

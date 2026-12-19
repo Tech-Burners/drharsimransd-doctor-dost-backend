@@ -240,6 +240,7 @@ The full, commented list is in [env.example](env.example). Groups:
 | Push | `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT_BASE64` |
 | SMS | `SMS_PROVIDER`, `SMS_API_KEY`, `SMS_SENDER_ID`, `SMS_TEMPLATE_ID` |
 | Storage | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_SIGNED_URL_TTL_SECONDS` |
+| Storage (development only) | `STORAGE_DRIVER=local` keeps objects on disk instead of S3 (refused in production); `LOCAL_STORAGE_DIR` (default `.local-storage`), `LOCAL_STORAGE_SIGNING_SECRET` (optional), `API_PUBLIC_URL` (origin of the signed links; set it to your LAN address to test from a phone) |
 | Email | `NODEMAILER_HOST_EMAIL`, `NODEMAILER_HOST_PASS`, `CONTACT_EMAIL`, `LOGO_URL`, `ALERT_EMAIL` |
 | Monitoring | `SENTRY_DSN`, `LOG_LEVEL`, `LOG_PRETTY` |
 | Tuning | `PRESENCE_TTL_SECONDS`, `PRESENCE_SWEEP_SECONDS`, `CALL_COOLDOWN_SECONDS`, `CALL_ORPHAN_GRACE_SECONDS` |

@@ -311,6 +311,7 @@ Closed on 2026-12-15 except research consent; kept here as a record of what was 
   `req.ip` believes `X-Forwarded-For` only per `TRUST_PROXY` (hop count / `false` / Express list;
   unset: 1 in production behind the load balancer, off elsewhere).
 - **Doctor certificates and signatures are private** (`doctor/doctorDocument.service.ts`): stored in the private bucket under `doctor-documents/`, type read from the bytes, the field holds the object KEY, read only by 5-minute signed URL (the doctor on `/doctor/me`, admins in the verification queue and `GET /admin/doctors/:id`). Never under `public/`: `express.static` serves it to anyone. Older public paths are refused by `middleware/legacyDocumentGuard.ts` and moved by `npm run migrate:doctor-documents`.
+- **Storage drivers** (`shared/storage.ts`): `S3Storage` everywhere real; `STORAGE_DRIVER=local` (`LocalDiskStorage`) is development only and refused in production. It keeps objects outside `public/` and serves them only by HMAC-signed, expiring URLs (`GET /storage/local/*`), so code never branches on the driver: everything goes through `getStorage()`.
 - **Social sign-in** (`shared/socialAuth.ts`, `auth/socialSignIn.service.ts`): identity and email come only from the verified token claims. Tests inject keys with `setSocialKeySource`.
 - Secrets in env only. Never commit a Razorpay key, the Agora certificate, a JWT secret, or
   the SMS provider credentials.

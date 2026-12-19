@@ -74,6 +74,24 @@ export const parseTrustProxy = (raw: string | undefined, production: boolean): b
   return raw.trim();
 };
 
+// Object storage driver. "s3" (default) is the private bucket above. "local" (development only)
+// keeps objects on disk in LOCAL_STORAGE_DIR (default .local-storage, never under public/) and
+// serves them only by short-lived HMAC-signed URLs from GET /api/v1/storage/local/*, so doctor
+// onboarding, call photos and prescriptions work without AWS. "local" in production refuses to
+// start: one disk is neither shared between instances nor backed up.
+export const parseStorageDriver = (raw: string | undefined, production: boolean): 's3' | 'local' => {
+  const v = (raw || 's3').trim().toLowerCase();
+  if (v !== 's3' && v !== 'local') throw new Error(`STORAGE_DRIVER must be "s3" or "local", got "${raw}"`);
+  if (v === 'local' && production) throw new Error('STORAGE_DRIVER=local is for development only and is refused in production');
+  return v;
+};
+const storage = {
+  driver: parseStorageDriver(process.env.STORAGE_DRIVER, process.env.NODE_ENV === 'production'),
+  localDir: path.resolve(process.cwd(), process.env.LOCAL_STORAGE_DIR || '.local-storage'),
+  // Signs the local URLs. Unset: derived from JWT_ACCESS_SECRET (see shared/storage.ts).
+  localSigningSecret: process.env.LOCAL_STORAGE_SIGNING_SECRET || '',
+};
+
 // Global API limit (app.ts), in the shared Redis store so every API instance counts together.
 // Per user for an authenticated request, per client IP otherwise (higher: Indian mobile
 // carriers put many users behind one NAT address). The stricter per-endpoint limits (login,
@@ -155,6 +173,7 @@ export default {
 
   // AWS S3 / Object Storage
   aws,
+  storage,
 
   // Email
   nodemailer_host_email: process.env.NODEMAILER_HOST_EMAIL,
