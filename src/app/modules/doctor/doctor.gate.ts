@@ -7,8 +7,59 @@ import httpStatus from 'http-status';
 import AppError from '../../error/AppError';
 import { User } from '../user/user.model';
 import { Doctor } from './doctor.model';
+import { consentService } from '../consent/consent.service';
+import { RECORDING_CONSENT_REQUIRED_PATH } from '../consent/consent.constants';
 
 const PHONE_MESSAGE = 'Phone number must be verified first';
+
+export const RATES_NOT_APPROVED_MESSAGE =
+  'Your consultation rates must be approved by the admin before you go online. Propose them with POST /doctor/rate-requests.';
+export const SUSPENDED_MESSAGE =
+  'Your account is suspended. You cannot go online or receive calls until an admin lifts the suspension.';
+export const NOT_APPROVED_MESSAGE = 'Your account must be approved by the admin before you go online.';
+
+export type OnlineBlockCode = 'not_doctor' | 'suspended' | 'phone_not_verified' | 'not_approved' | 'recording_consent' | 'rates_not_approved';
+export type OnlineEligibility =
+  | { ok: true; doctorId: string }
+  | { ok: false; doctorId: string | null; code: OnlineBlockCode; status: number; message: string; path?: string };
+
+/**
+ * THE rule for a doctor being online, used by every way in: PUT /doctor/availability, the socket
+ * connect and the heartbeat that revives an expired presence key. In order: an active doctor
+ * account, not suspended, phone verified, approved, the current recording consent (decision 47),
+ * and approved day + night rates (decision 3). A payout destination is not needed (decision 53).
+ */
+export const checkOnlineEligibility = async (userId: string): Promise<OnlineEligibility> => {
+  const [user, doctor] = await Promise.all([
+    User.findById(userId).select('phoneVerified status role').lean(),
+    Doctor.findOne({ userId }).select('_id approvalStatus consultationRateDayPaise consultationRateNightPaise').lean(),
+  ]);
+  const doctorId = doctor ? String(doctor._id) : null;
+  const block = (code: OnlineBlockCode, status: number, message: string, path?: string): OnlineEligibility => ({
+    ok: false, doctorId, code, status, message, ...(path ? { path } : {}),
+  });
+  if (!user || !doctor || user.role !== 'doctor' || user.status !== 'active') {
+    return block('not_doctor', httpStatus.FORBIDDEN, 'Only an active doctor account can go online');
+  }
+  if (doctor.approvalStatus === 'suspended') return block('suspended', httpStatus.FORBIDDEN, SUSPENDED_MESSAGE);
+  if (!user.phoneVerified) return block('phone_not_verified', httpStatus.FORBIDDEN, PHONE_MESSAGE);
+  if (doctor.approvalStatus !== 'approved') return block('not_approved', httpStatus.FORBIDDEN, NOT_APPROVED_MESSAGE);
+  if (!(await consentService.hasCurrentRecordingConsent(userId))) {
+    return block('recording_consent', httpStatus.FORBIDDEN, 'Accept the call recording consent before going online', RECORDING_CONSENT_REQUIRED_PATH);
+  }
+  // Rates are written only by an admin (approval or direct set), so a complete pair is approved.
+  if (doctor.consultationRateDayPaise == null || doctor.consultationRateNightPaise == null) {
+    return block('rates_not_approved', httpStatus.UNPROCESSABLE_ENTITY, RATES_NOT_APPROVED_MESSAGE);
+  }
+  return { ok: true, doctorId: String(doctor._id) };
+};
+
+/** PUT /doctor/availability: the same rule, as an error. */
+export const assertOnlineEligible = async (userId: string): Promise<string> => {
+  const r = await checkOnlineEligibility(userId);
+  if (!r.ok) throw new AppError(r.status, r.message, '', r.path);
+  return r.doctorId;
+};
 
 /** Called by the availability endpoint before setting Doctor.isOnline = true. */
 export const assertDoctorMayGoOnline = async (actor: { userId: string }): Promise<void> => {

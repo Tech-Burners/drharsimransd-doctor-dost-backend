@@ -344,7 +344,8 @@ describe('Rate change requests', () => {
       const admin = await makeAdmin();
       const d = await newDoctor();
       const sent = await submit(d.auth, RATES);
-      expect((await goOnline(d.auth)).status).toBe(422);
+      // Still pending approval: refused for that first (same rule as the socket and heartbeat).
+      expect((await goOnline(d.auth)).status).toBe(403);
 
       const res = await decide(admin.auth, d.attempt._id, { decision: 'approve' });
       expect(res.status).toBe(200);

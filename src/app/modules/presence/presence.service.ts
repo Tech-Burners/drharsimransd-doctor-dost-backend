@@ -13,10 +13,9 @@ import config from '../../config';
 import { withStore } from '../../../shared/rateLimit';
 import { logger } from '../../../shared/logger';
 import { Doctor } from '../doctor/doctor.model';
-import { User } from '../user/user.model';
 import { onlineSessionService, OnlineSessionSweepStats } from './onlineSession.service';
 import { ONLINE_SESSION_END_REASON } from './onlineSession.model';
-import { consentService } from '../consent/consent.service';
+import { checkOnlineEligibility } from '../doctor/doctor.gate';
 
 export const presenceKey = (doctorId: string) => `presence:doctor:${doctorId}`;
 
@@ -61,33 +60,27 @@ const cacheIsOnline = (doctorId: string, online: boolean) =>
   );
 
 /**
- * May this user's doctor appear online? Phone verified, account active, not suspended, and
- * the current recording consent accepted (decision 47).
+ * May this user's doctor appear online? EXACTLY the rule of PUT /doctor/availability
+ * (doctor.gate.ts checkOnlineEligibility): active doctor, not suspended, phone verified,
+ * approved, current recording consent, approved rates. A refusal is logged with its reason.
  */
-const mayBeOnline = async (userId: string): Promise<{ doctorId: string } | null> => {
-  const [user, doctor] = await Promise.all([
-    User.findById(userId).select('phoneVerified status role').lean(),
-    Doctor.findOne({ userId }).select('_id approvalStatus').lean(),
-  ]);
-  if (!user || !doctor || user.role !== 'doctor' || user.status !== 'active' || !user.phoneVerified) return null;
-  if (doctor.approvalStatus === 'suspended') return null;
-  if (!(await consentService.hasCurrentRecordingConsent(userId))) return null;
-  return { doctorId: String(doctor._id) };
+const mayBeOnline = async (userId: string, via: 'connect' | 'heartbeat'): Promise<{ doctorId: string } | null> => {
+  const r = await checkOnlineEligibility(userId);
+  if (r.ok) return { doctorId: r.doctorId };
+  logger.info({ userId, doctorId: r.doctorId, via, reason: r.code }, 'doctor not put online');
+  return null;
 };
 
-/**
- * The revival check: while the key was gone the doctor must not have been suspended, and a
- * newly published recording consent version must have been accepted.
- */
+/** The revival check (an expired key brought back by a heartbeat): the same rule again. */
 const mayRevive = async (doctorId: string): Promise<boolean> => {
-  const doctor = await Doctor.findById(doctorId).select('approvalStatus userId').lean();
-  if (!doctor || doctor.approvalStatus === 'suspended') return false;
-  return consentService.hasCurrentRecordingConsent(String(doctor.userId));
+  const doctor = await Doctor.findById(doctorId).select('userId').lean();
+  if (!doctor) return false;
+  return (await mayBeOnline(String(doctor.userId), 'heartbeat')) !== null;
 };
 
 /** Socket connect: set the key and the cache. */
-const goOnline = async (userId: string): Promise<string | null> => {
-  const who = await mayBeOnline(userId);
+const goOnline = async (userId: string, via: 'connect' | 'heartbeat' = 'connect'): Promise<string | null> => {
+  const who = await mayBeOnline(userId, via);
   if (!who) return null;
   await heartbeat(who.doctorId);
   await cacheIsOnline(who.doctorId, true);

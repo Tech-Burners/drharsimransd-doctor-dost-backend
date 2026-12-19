@@ -26,7 +26,7 @@ export const registerPresenceHandlers = (io: Server, socket: Socket): void => {
     // try again so verifying the phone takes effect without reconnecting.
     void guard('heartbeat', async () => {
       if (doctorId) await presenceService.renew(doctorId);
-      else doctorId = await presenceService.goOnline(user._id);
+      else doctorId = await presenceService.goOnline(user._id, 'heartbeat');
     });
   });
 

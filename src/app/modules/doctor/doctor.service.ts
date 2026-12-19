@@ -9,7 +9,7 @@ import { runInTransaction } from '../../../shared/transaction';
 import { Doctor } from './doctor.model';
 import { DOCTOR_APPROVAL_STATUS, DOCTOR_PAYOUT_MODE, DOCTOR_SPECIALTY } from './doctor.constants';
 import { TDoctorPayoutMode } from './doctor.interface';
-import { assertDoctorMayGoOnline } from './doctor.gate';
+import { assertOnlineEligible } from './doctor.gate';
 import { presenceService } from '../presence/presence.service';
 import { SettingChangeLog } from '../settingChangeLog/settingChangeLog.model';
 import { SETTING_CHANGE_ENTITY_TYPE } from '../settingChangeLog/settingChangeLog.constants';
@@ -25,18 +25,14 @@ import { RateRequest } from '../rateRequest/rateRequest.model';
 import { RATE_REQUEST_STATUS } from '../rateRequest/rateRequest.constants';
 import { toRateRequestView } from '../rateRequest/rateRequest.view';
 import { DoctorVerification } from '../doctorVerification/doctorVerification.model';
-import { consentService } from '../consent/consent.service';
 import { DOCTOR_DOCUMENT_URL_TTL_SECONDS, doctorDocumentService } from './doctorDocument.service';
 
-export const RATES_NOT_APPROVED_MESSAGE =
-  'Your consultation rates must be approved by the admin before you go online. Propose them with POST /doctor/rate-requests.';
+export { RATES_NOT_APPROVED_MESSAGE, SUSPENDED_MESSAGE } from './doctor.gate';
 
 type Actor = { userId: string; role: string };
 
 type PopulatedUser = { name?: string; profileImage?: string } | null;
 
-export const SUSPENDED_MESSAGE =
-  'Your account is suspended. You cannot go online or receive calls until an admin lifts the suspension.';
 
 const doctorOf = async (actor: Actor) => {
   const doctor = await Doctor.findOne({ userId: actor.userId });
@@ -231,17 +227,8 @@ const setAvailability = async (actor: Actor, input: { isOnline: boolean }) => {
   const doctorId = String(doctor._id);
 
   if (input.isOnline) {
-    if (doctor.approvalStatus === DOCTOR_APPROVAL_STATUS.SUSPENDED) {
-      throw new AppError(httpStatus.FORBIDDEN, SUSPENDED_MESSAGE);
-    }
-    await assertDoctorMayGoOnline({ userId: actor.userId });
-    await consentService.assertCurrentRecordingConsent(actor.userId, 'online');
-
-    // Doctor rates are written only by an admin (approval or direct set), so a complete
-    // pair means the rates are approved.
-    if (doctor.consultationRateDayPaise == null || doctor.consultationRateNightPaise == null) {
-      throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, RATES_NOT_APPROVED_MESSAGE);
-    }
+    // The same rule as the socket connect and the heartbeat revival (doctor.gate.ts).
+    await assertOnlineEligible(actor.userId);
 
     const onlineId = await presenceService.goOnline(actor.userId);
     if (!onlineId) {
