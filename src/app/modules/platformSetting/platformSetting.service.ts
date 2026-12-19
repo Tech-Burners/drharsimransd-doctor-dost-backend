@@ -7,6 +7,7 @@ import { Types } from 'mongoose';
 import AppError from '../../error/AppError';
 import { runInTransaction } from '../../../shared/transaction';
 import { SettingChangeLog } from '../settingChangeLog/settingChangeLog.model';
+import { User } from '../user/user.model';
 import { SETTING_CHANGE_ENTITY_TYPE } from '../settingChangeLog/settingChangeLog.constants';
 import { PlatformSetting } from './platformSetting.model';
 import { TPlatformSetting } from './platformSetting.interface';
@@ -175,6 +176,14 @@ const listHistory = async (query: {
       .lean(),
   ]);
 
+  // Who made each change (dashboard gap 15). Read from the raw collection so an admin account
+  // deleted since still shows its name: the audit outlives the account.
+  const adminIds = [...new Set(rows.map((r) => String(r.changedBy)))].map((id) => new Types.ObjectId(id));
+  const admins = adminIds.length
+    ? await User.collection.find({ _id: { $in: adminIds } }, { projection: { name: 1, email: 1 } }).toArray()
+    : [];
+  const adminById = new Map(admins.map((a) => [String(a._id), { id: String(a._id), name: (a.name as string) ?? '', email: (a.email as string) ?? '' }]));
+
   return {
     rows: rows.map((r) => ({
       id: String(r._id),
@@ -184,6 +193,7 @@ const listHistory = async (query: {
       oldValue: r.oldValue,
       newValue: r.newValue,
       changedBy: String(r.changedBy),
+      changedByAdmin: adminById.get(String(r.changedBy)) ?? null,
       changedAt: r.changedAt,
     })),
     meta: {

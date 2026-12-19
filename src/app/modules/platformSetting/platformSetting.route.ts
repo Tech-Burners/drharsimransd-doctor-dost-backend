@@ -84,7 +84,10 @@ registerRoute({
   security: bearer,
   request: { query: platformSettingBodies.historyQuery },
   responses: {
-    200: { description: 'Audit rows with pagination meta' },
+    200: {
+      description:
+        'Rows { id, entityType, entityId, field, oldValue, newValue, changedBy (admin user id), changedByAdmin { id, name, email } (null if the user no longer exists), changedAt }, meta { page, limit, total, totalPage }',
+    },
     400: { description: 'Invalid query' },
     401: { description: 'Not authenticated' },
     403: { description: 'Not an admin' },

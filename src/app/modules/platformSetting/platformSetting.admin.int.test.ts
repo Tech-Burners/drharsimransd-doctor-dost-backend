@@ -299,7 +299,14 @@ describe('Phase 9: admin PlatformSetting HTTP', () => {
     expect(res.body.data[0].field).toBe('reminderMinutes');
     expect(res.body.data[1].field).toBe('minWalletPaise');
 
-    const page2 = await history(admin.auth, { page: 2, limit: 2 });
+    // Who changed it (dashboard gap 15): the admin's name, even after the account is deleted.
+    expect(res.body.data[0].changedBy).toBe(String(admin.user._id));
+    expect(res.body.data[0].changedByAdmin).toEqual({ id: String(admin.user._id), name: 'Admin', email: admin.user.email });
+    await User.updateOne({ _id: admin.user._id }, { $set: { isDeleted: true } });
+    const other = await adminAuth();
+    expect((await history(other.auth, { page: 1, limit: 1 })).body.data[0].changedByAdmin).toMatchObject({ name: 'Admin' });
+
+    const page2 = await history(other.auth, { page: 2, limit: 2 });
     expect(page2.body.data).toHaveLength(1);
     expect(page2.body.data[0].field).toBe('commissionPct');
     expect(page2.body.data[0].entityId).toBe(String(settings._id));

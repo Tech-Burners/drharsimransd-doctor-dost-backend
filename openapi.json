@@ -10069,7 +10069,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Audit rows with pagination meta",
+            "description": "Rows { id, entityType, entityId, field, oldValue, newValue, changedBy (admin user id), changedByAdmin { id, name, email } (null if the user no longer exists), changedAt }, meta { page, limit, total, totalPage }",
             "content": {
               "application/json": {
                 "schema": {

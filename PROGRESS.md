@@ -71,6 +71,10 @@ withdrawals untouched (they never read approvalStatus). Admin doctor list carrie
 /doctor/me `suspension { suspendedAt, reason }`. CLAUDE.md: table 2 row, decision 45, suspended vs
 blocked table.
 
+**Dashboard gap 15 (2026-12-19).** GET /admin/settings/history rows add `changedByAdmin { id, name, email }` next to
+`changedBy` (null only if the user document is gone). Read from the raw users collection, so a soft-deleted admin
+still shows by name.
+
 **Dashboard gap 14 (2026-12-19).** Rejected, missed and failed (token error) calls set `prescriptionStatus: not_required`
 when they end, like free and unbilled calls already did; ringing / active calls stay `pending` (the schema default)
 until the end decides. `DB/backfillCallPrescriptionStatus.ts` fixes older rows (status rejected / missed / failed,
