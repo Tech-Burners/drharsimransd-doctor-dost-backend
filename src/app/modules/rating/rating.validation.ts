@@ -30,6 +30,9 @@ const adminListQuery = z
   .object({
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
+    doctorId: z.string().regex(/^[a-f0-9]{24}$/, { message: 'Invalid doctor id' }).optional(),
+    hidden: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+    stars: z.coerce.number().int().min(1).max(5).optional(),
   })
   .strict();
 

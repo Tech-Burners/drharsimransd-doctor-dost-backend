@@ -88,4 +88,30 @@ describe('admin dashboard gaps 6, 7, 9', () => {
     expect((await request(app).get('/api/v1/admin/stats/overview').set(d1.auth)).status).toBe(403);
   });
 
+  // ------------------------------------------------------------------- gap 7
+  it('GET /admin/ratings: patient and doctor names, doctorId / hidden / stars filters', async () => {
+    const p = await makePatient(0);
+    const a = await makeDoctor({ online: false });
+    const b = await makeDoctor({ online: false });
+    const rate = (doctorId: unknown, stars: number, extra: object = {}) =>
+      Rating.create({ callId: new mongoose.Types.ObjectId(), patientId: p.user._id, doctorId, stars, comment: 'ok', ...extra });
+    await rate(a.doctor._id, 5);
+    await rate(a.doctor._id, 2, { hiddenAt: new Date(), hiddenReason: 'abusive', hiddenBy: p.user._id });
+    await rate(b.doctor._id, 4);
+
+    const auth = await adminAuth();
+    const list = (q: Record<string, string> = {}) => request(app).get('/api/v1/admin/ratings').query(q).set(auth);
+    const all = await list();
+    expect(all.status).toBe(200);
+    expect(all.body.data).toHaveLength(3);
+    expect(all.body.data[0]).toMatchObject({ patient: { id: String(p.user._id), name: p.user.name } });
+    const forA = await list({ doctorId: String(a.doctor._id) });
+    expect(forA.body.meta.total).toBe(2);
+    expect(forA.body.data.every((r: { doctor: { name: string } }) => r.doctor.name === a.user.name)).toBe(true);
+    expect((await list({ doctorId: String(a.doctor._id), hidden: 'true' })).body.data).toHaveLength(1);
+    expect((await list({ hidden: 'false' })).body.meta.total).toBe(2);
+    expect((await list({ stars: '4' })).body.data[0].doctor.id).toBe(String(b.doctor._id));
+    expect((await list({ doctorId: 'nope' })).status).toBe(400);
+  });
+
 });

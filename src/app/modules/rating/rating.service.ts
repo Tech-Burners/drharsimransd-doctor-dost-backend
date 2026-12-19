@@ -285,15 +285,26 @@ const listForDoctorSelf = async (actor: Actor, query: { page: number; limit: num
 };
 
 /** Admin list: every rating, including private and hidden. */
-const listForAdmin = async (query: { page: number; limit: number }) => {
+const listForAdmin = async (query: { page: number; limit: number; doctorId?: string; hidden?: boolean; stars?: number }) => {
+  const filter: Record<string, unknown> = {};
+  if (query.doctorId) filter.doctorId = new Types.ObjectId(query.doctorId);
+  if (query.hidden !== undefined) filter.hiddenAt = query.hidden ? { $ne: null } : null;
+  if (query.stars !== undefined) filter.stars = query.stars;
   const [total, rows] = await Promise.all([
-    Rating.countDocuments({}),
-    Rating.find({})
+    Rating.countDocuments(filter),
+    Rating.find(filter)
       .sort({ createdAt: -1, _id: -1 })
       .skip((query.page - 1) * query.limit)
       .limit(query.limit)
       .lean(),
   ]);
+
+  // Names for the page in two queries (dashboard gap 7). The admin sees the real patient name;
+  // isAnonymous says the patient asked to be shown as "Patient" to the doctor and the public.
+  const doctors = await Doctor.find({ _id: { $in: rows.map((r) => r.doctorId) } }).select('userId').lean();
+  const users = await User.find({ _id: { $in: [...rows.map((r) => r.patientId), ...doctors.map((d) => d.userId)] } }).select('name').lean();
+  const nameOf = new Map(users.map((u) => [String(u._id), u.name ?? '']));
+  const doctorUser = new Map(doctors.map((d) => [String(d._id), String(d.userId)]));
 
   return {
     rows: rows.map((r) => ({
@@ -301,6 +312,8 @@ const listForAdmin = async (query: { page: number; limit: number }) => {
       callId: String(r.callId),
       patientId: String(r.patientId),
       doctorId: String(r.doctorId),
+      patient: { id: String(r.patientId), name: nameOf.get(String(r.patientId)) ?? '' },
+      doctor: { id: String(r.doctorId), name: nameOf.get(doctorUser.get(String(r.doctorId)) ?? '') ?? '' },
       stars: r.stars,
       comment: r.comment,
       isPublic: r.isPublic,

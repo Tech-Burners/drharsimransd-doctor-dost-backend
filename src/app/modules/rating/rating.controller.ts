@@ -3,6 +3,7 @@ import httpStatus from 'http-status';
 import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { ratingService } from './rating.service';
+import { ratingBodies } from './rating.validation';
 
 const actorOf = (req: Request) => ({
   userId: req.user.userId as string,
@@ -52,10 +53,8 @@ const listForDoctorSelf = catchAsync(async (req: Request, res: Response) => {
 });
 
 const listForAdmin = catchAsync(async (req: Request, res: Response) => {
-  const { rows, meta } = await ratingService.listForAdmin({
-    page: Number(req.query.page) || 1,
-    limit: Number(req.query.limit) || 20,
-  });
+  const q = ratingBodies.adminListQuery.parse(req.query);
+  const { rows, meta } = await ratingService.listForAdmin(q);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

@@ -109,7 +109,7 @@ registerRoute({
   method: 'get',
   path: '/admin/ratings',
   tags: ['admin'],
-  summary: 'Admin only. All ratings including private and hidden, newest first, paginated',
+  summary: 'Admin only. All ratings including private and hidden, newest first, paginated. Each row has patient { id, name } (the real name; isAnonymous says the patient asked to appear as "Patient" to the doctor and the public) and doctor { id, name }. Filters: doctorId, hidden (true / false), stars (1-5)',
   security: bearer,
   request: { query: ratingBodies.adminListQuery },
   responses: {
