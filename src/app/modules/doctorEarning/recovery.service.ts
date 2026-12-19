@@ -139,18 +139,47 @@ const reopenForRejectedWithdrawal = async (session: ClientSession, withdrawalReq
   return reopened;
 };
 
-/** Admin: list open recoveries (read only). */
-const listOpen = async (page: number, limit: number) => {
-  const filter = { recoveryPaise: { $gt: 0 } };
-  const rows = await DoctorEarning.find(filter)
-    .sort({ reversedAt: 1, _id: 1 })
-    .skip((page - 1) * limit)
-    .limit(limit)
-    .lean();
-  const open = rows
-    .map((r) => ({ ...r, outstandingPaise: outstandingOf(r) }))
-    .filter((r) => r.outstandingPaise > 0);
-  return { rows: open, meta: { page, limit } };
+/**
+ * Admin: open recoveries (read only), oldest reversal first (dashboard gap 16). "Open" is decided
+ * in the query (outstanding = recovery - recovered - written off > 0), so paging and the total
+ * count only open rows: a settled row never takes a slot on a page. Each row names the doctor.
+ */
+const listOpen = async (query: { page: number; limit: number; doctorId?: string }) => {
+  const { page, limit } = query;
+  const filter: Record<string, unknown> = {
+    recoveryPaise: { $gt: 0 }, // the partial index
+    $expr: {
+      $gt: [{ $subtract: ['$recoveryPaise', { $add: [{ $ifNull: ['$recoveredPaise', 0] }, { $ifNull: ['$writtenOffPaise', 0] }] }] }, 0],
+    },
+  };
+  if (query.doctorId) filter.doctorId = new Types.ObjectId(query.doctorId);
+
+  const [total, rows] = await Promise.all([
+    DoctorEarning.countDocuments(filter),
+    DoctorEarning.find(filter)
+      .sort({ reversedAt: 1, _id: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+  ]);
+
+  const doctors = await Doctor.find({ _id: { $in: rows.map((r) => r.doctorId) } }).select('userId').lean();
+  const users = await User.find({ _id: { $in: doctors.map((d) => d.userId) } }).select('name email').lean();
+  const userById = new Map(users.map((u) => [String(u._id), u]));
+  const doctorById = new Map(doctors.map((d) => [String(d._id), d]));
+
+  return {
+    rows: rows.map((r) => {
+      const d = doctorById.get(String(r.doctorId));
+      const u = d ? userById.get(String(d.userId)) : undefined;
+      return {
+        ...r,
+        outstandingPaise: outstandingOf(r),
+        doctor: d ? { id: String(d._id), userId: String(d.userId), name: u?.name ?? '', email: u?.email ?? null } : null,
+      };
+    }),
+    meta: { page, limit, total, totalPage: Math.max(1, Math.ceil(total / limit)) },
+  };
 };
 
 export type WaivedFilter = 'clawable' | 'clawed_back' | 'all';

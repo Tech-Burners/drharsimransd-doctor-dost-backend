@@ -43,10 +43,18 @@ registerRoute({
   method: 'get',
   path: '/admin/recoveries',
   tags: ['admin'],
-  summary: 'Admin only. Reversed earnings the doctor still owes (outstandingPaise > 0), oldest first',
+  summary:
+    'Admin only. Reversed earnings the doctor still owes (outstandingPaise > 0), oldest reversal first. Only open rows are counted and paged (server side). Optional doctorId',
   security: bearer,
-  request: { query: recoveryBodies.listQuery },
-  responses: { 200: { description: 'Earnings with outstandingPaise' }, 403: { description: 'Not an admin' } },
+  request: { query: recoveryBodies.listOpenQuery },
+  responses: {
+    200: {
+      description:
+        'Earning rows (the DoctorEarning document) plus outstandingPaise and doctor { id, userId, name, email }; meta { page, limit, total, totalPage }',
+    },
+    400: { description: 'Invalid query' },
+    403: { description: 'Not an admin' },
+  },
 });
 registerRoute({
   method: 'get',

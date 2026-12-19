@@ -582,6 +582,33 @@ describe('refund, reversal, recovery and outbox', () => {
       expect(res.status).toBe(200);
       expect(res.body.data.map((r: { _id: string }) => r._id)).toEqual([String(open.earning!._id)]);
       expect(res.body.data[0].outstandingPaise).toBe(800);
+      expect(res.body.meta).toMatchObject({ total: 1, totalPage: 1 });
+    });
+
+    it('GET /admin/recoveries: total, doctor name, paging over open rows only, doctorId filter (gap 16)', async () => {
+      await PlatformSetting.create({ recoveryPeriodDays: 30 });
+      const a = await admin();
+      // The settled row is the OLDEST: with paging before filtering it used to take page 1's slot.
+      const settled = await owed(50);
+      await writeOff(a, settled.earning!._id);
+      const first = await owed(20);
+      const second = await owed(10);
+
+      const p1 = await request(app).get('/api/v1/admin/recoveries').query({ page: 1, limit: 1 }).set(a);
+      expect(p1.status).toBe(200);
+      expect(p1.body.meta).toMatchObject({ page: 1, limit: 1, total: 2, totalPage: 2 });
+      expect(p1.body.data.map((r: { _id: string }) => r._id)).toEqual([String(first.earning!._id)]);
+      const doc = await Doctor.findById(first.earning!.doctorId).lean();
+      const user = await User.findById(doc!.userId).lean();
+      expect(p1.body.data[0].doctor).toEqual({ id: String(doc!._id), userId: String(user!._id), name: user!.name, email: user!.email });
+
+      const p2 = await request(app).get('/api/v1/admin/recoveries').query({ page: 2, limit: 1 }).set(a);
+      expect(p2.body.data.map((r: { _id: string }) => r._id)).toEqual([String(second.earning!._id)]);
+
+      const byDoctor = await request(app).get('/api/v1/admin/recoveries').query({ doctorId: String(second.earning!.doctorId) }).set(a);
+      expect(byDoctor.body.meta.total).toBe(1);
+      expect(byDoctor.body.data[0]._id).toBe(String(second.earning!._id));
+      expect((await request(app).get('/api/v1/admin/recoveries').query({ doctorId: 'nope' }).set(a)).status).toBe(400);
     });
   });
 

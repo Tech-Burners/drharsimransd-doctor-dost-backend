@@ -17,15 +17,18 @@ const clawbackBody = z
   })
   .strict();
 
+const objectId = z.string().regex(/^[a-f0-9]{24}$/, { message: 'Invalid doctor id' });
+const listOpenQuery = listQuery.extend({ doctorId: objectId.optional() });
+
 const waivedQuery = listQuery.extend({
   status: z.enum(['clawable', 'clawed_back', 'all']).default('clawable'),
   doctorId: z.string().regex(/^[a-f0-9]{24}$/, { message: 'Invalid doctor id' }).optional(),
 });
 
-export const recoveryBodies = { listQuery, waivedQuery, writeOffBody, writeOffParams, clawbackBody };
+export const recoveryBodies = { listQuery, listOpenQuery, waivedQuery, writeOffBody, writeOffParams, clawbackBody };
 
 export const recoveryValidation = {
-  listSchema: z.object({ query: listQuery }),
+  listSchema: z.object({ query: listOpenQuery }),
   waivedSchema: z.object({ query: waivedQuery }),
   writeOffSchema: z.object({ params: writeOffParams, body: writeOffBody }),
   clawbackSchema: z.object({ params: writeOffParams, body: clawbackBody }),

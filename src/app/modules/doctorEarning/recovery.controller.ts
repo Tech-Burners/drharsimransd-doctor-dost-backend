@@ -4,9 +4,11 @@ import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { recoveryService, WaivedFilter } from './recovery.service';
 import { refundService } from '../refund/refund.service';
+import { recoveryBodies } from './recovery.validation';
 
 const listOpen = catchAsync(async (req: Request, res: Response) => {
-  const { rows, meta } = await recoveryService.listOpen(Number(req.query.page) || 1, Number(req.query.limit) || 20);
+  const q = recoveryBodies.listOpenQuery.parse(req.query);
+  const { rows, meta } = await recoveryService.listOpen(q);
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Open recoveries', data: rows, meta });
 });
 
