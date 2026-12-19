@@ -14,6 +14,8 @@ import {
   DoctorLedgerAdjustment,
 } from '../doctorLedgerAdjustment/doctorLedgerAdjustment.model';
 import { PlatformSetting } from '../platformSetting/platformSetting.model';
+import { Doctor } from '../doctor/doctor.model';
+import { User } from '../user/user.model';
 import { RECOVERY_PERIOD_DEFAULT_DAYS } from '../platformSetting/platformSetting.constants';
 
 type Id = string | Types.ObjectId;
@@ -151,6 +153,56 @@ const listOpen = async (page: number, limit: number) => {
   return { rows: open, meta: { page, limit } };
 };
 
+export type WaivedFilter = 'clawable' | 'clawed_back' | 'all';
+
+/**
+ * Admin: earnings whose refund came after the recovery period and was absorbed by the platform
+ * (clawbackWaivedAt, decision 32): the candidates for POST /admin/recoveries/:earningId/clawback.
+ * `clawable` while the earning is still released or withdrawn; once clawed back it is reversed.
+ * Read only, newest waiver first.
+ */
+const listWaived = async (query: { status: WaivedFilter; doctorId?: string; page: number; limit: number }) => {
+  const filter: Record<string, unknown> = { clawbackWaivedAt: { $type: 'date' } };
+  if (query.status === 'clawable') filter.status = { $in: [DOCTOR_EARNING_STATUS.RELEASED, DOCTOR_EARNING_STATUS.WITHDRAWN] };
+  if (query.status === 'clawed_back') filter.status = DOCTOR_EARNING_STATUS.REVERSED;
+  if (query.doctorId) filter.doctorId = new Types.ObjectId(query.doctorId);
+
+  const [total, rows] = await Promise.all([
+    DoctorEarning.countDocuments(filter),
+    DoctorEarning.find(filter)
+      .sort({ clawbackWaivedAt: -1, _id: -1 })
+      .skip((query.page - 1) * query.limit)
+      .limit(query.limit)
+      .lean(),
+  ]);
+
+  const doctors = await Doctor.find({ _id: { $in: rows.map((r) => r.doctorId) } }).select('userId').lean();
+  const users = await User.find({ _id: { $in: doctors.map((d) => d.userId) } }).select('name email').lean();
+  const userById = new Map(users.map((u) => [String(u._id), u]));
+  const doctorById = new Map(doctors.map((d) => [String(d._id), d]));
+
+  return {
+    rows: rows.map((r) => {
+      const d = doctorById.get(String(r.doctorId));
+      const u = d ? userById.get(String(d.userId)) : undefined;
+      return {
+        earningId: String(r._id),
+        callId: String(r.callId),
+        status: r.status,
+        clawable: r.status === DOCTOR_EARNING_STATUS.RELEASED || r.status === DOCTOR_EARNING_STATUS.WITHDRAWN,
+        grossPaise: r.grossPaise,
+        netPaise: r.netPaise,
+        clawbackWaivedAt: r.clawbackWaivedAt,
+        reversedAt: r.reversedAt ?? null,
+        recoveryPaise: r.recoveryPaise ?? 0,
+        outstandingPaise: outstandingOf(r),
+        doctor: d ? { id: String(d._id), userId: String(d.userId), name: u?.name ?? '', email: u?.email ?? null } : null,
+      };
+    }),
+    meta: { page: query.page, limit: query.limit, total, totalPage: Math.max(1, Math.ceil(total / query.limit)) },
+  };
+};
+
 /**
  * Admin write-off of what is still outstanding on one reversed earning. Allowed only after
  * the recovery period (PlatformSetting.recoveryPeriodDays, counted from reversedAt; default 90 days (client decision),
@@ -221,6 +273,7 @@ const writeOff = async (actor: { userId: string }, input: { earningId: string; n
 };
 
 export const recoveryService = {
+  listWaived,
   outstandingForDoctor,
   getWithdrawable,
   applyToWithdrawal,

@@ -2,12 +2,22 @@ import { Request, Response } from 'express';
 import httpStatus from 'http-status';
 import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
-import { recoveryService } from './recovery.service';
+import { recoveryService, WaivedFilter } from './recovery.service';
 import { refundService } from '../refund/refund.service';
 
 const listOpen = catchAsync(async (req: Request, res: Response) => {
   const { rows, meta } = await recoveryService.listOpen(Number(req.query.page) || 1, Number(req.query.limit) || 20);
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Open recoveries', data: rows, meta });
+});
+
+const listWaived = catchAsync(async (req: Request, res: Response) => {
+  const { rows, meta } = await recoveryService.listWaived({
+    status: (req.query.status as WaivedFilter) ?? 'clawable',
+    doctorId: req.query.doctorId as string | undefined,
+    page: Number(req.query.page) || 1,
+    limit: Number(req.query.limit) || 20,
+  });
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Waived refunds', data: rows, meta });
 });
 
 const writeOff = catchAsync(async (req: Request, res: Response) => {
@@ -26,4 +36,4 @@ const clawback = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.CREATED, success: true, message: 'Earning clawed back', data });
 });
 
-export const recoveryController = { listOpen, writeOff, clawback };
+export const recoveryController = { listOpen, listWaived, writeOff, clawback };

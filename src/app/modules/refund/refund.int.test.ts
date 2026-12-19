@@ -686,6 +686,26 @@ describe('refund, reversal, recovery and outbox', () => {
       return r.send(body);
     };
 
+    it('GET /admin/recoveries/waived lists the clawback candidates with their earningId (dashboard gap 4)', async () => {
+      const { doctor, earning, callId } = await waived('released');
+      const auth = await admin();
+      const list = (q: Record<string, string> = {}) => request(app).get('/api/v1/admin/recoveries/waived').set(auth).query(q);
+
+      const res = await list();
+      expect(res.status).toBe(200);
+      expect(res.body.meta.total).toBe(1);
+      expect(res.body.data[0]).toMatchObject({ earningId: String(earning!._id), callId: String(callId), status: 'released', clawable: true, doctor: { id: String(doctor._id) } });
+      expect((await list({ doctorId: '0'.repeat(24) })).body.data).toHaveLength(0);
+
+      // Once clawed back it leaves the default list and shows under clawed_back.
+      expect((await clawback(auth, earning!._id)).status).toBe(201);
+      expect((await list()).body.data).toHaveLength(0);
+      expect((await list({ status: 'clawed_back' })).body.data[0]).toMatchObject({ earningId: String(earning!._id), status: 'reversed', clawable: false });
+      expect((await list({ status: 'all' })).body.meta.total).toBe(1);
+      expect((await list({ status: 'bogus' })).status).toBe(400);
+      expect((await request(app).get('/api/v1/admin/recoveries/waived').set((await makeUser('doctor')).auth)).status).toBe(403);
+    });
+
     it('released + fraud: reverses the earning now, audited with the admin, reason and note', async () => {
       const adminU = await makeUser('admin');
       const { doctor, earning, refundEntryId } = await waived('released');

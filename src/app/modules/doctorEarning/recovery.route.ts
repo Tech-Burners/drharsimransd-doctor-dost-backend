@@ -16,6 +16,13 @@ recoveryRoutes
     validateRequest(recoveryValidation.listSchema),
     recoveryController.listOpen,
   )
+  .get(
+    '/waived',
+    authenticate,
+    requireRole(USER_ROLE.ADMIN),
+    validateRequest(recoveryValidation.waivedSchema),
+    recoveryController.listWaived,
+  )
   .post(
     '/:earningId/write-off',
     authenticate,
@@ -40,6 +47,21 @@ registerRoute({
   security: bearer,
   request: { query: recoveryBodies.listQuery },
   responses: { 200: { description: 'Earnings with outstandingPaise' }, 403: { description: 'Not an admin' } },
+});
+registerRoute({
+  method: 'get',
+  path: '/admin/recoveries/waived',
+  tags: ['admin'],
+  summary:
+    'Admin only. Earnings whose refund came after the recovery period and was absorbed by the platform (decision 32): the candidates for POST /admin/recoveries/{earningId}/clawback. status: clawable (default; still released or withdrawn), clawed_back (reversed by a clawback), all. Optional doctorId. Newest waiver first; paginated',
+  security: bearer,
+  request: { query: recoveryBodies.waivedQuery },
+  responses: {
+    200: { description: 'Rows { earningId, callId, status, clawable, grossPaise, netPaise, clawbackWaivedAt, reversedAt, recoveryPaise, outstandingPaise, doctor { id, userId, name, email } }, meta { page, limit, total, totalPage }' },
+    400: { description: 'Invalid query' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+  },
 });
 registerRoute({
   method: 'post',

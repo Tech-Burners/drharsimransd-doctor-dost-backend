@@ -155,6 +155,12 @@ doctorEarningSchema.index(
   { partialFilterExpression: { recoveryPaise: { $gt: 0 } } },
 );
 
+// Admin list of waived refunds (clawback candidates). Partial: almost no row is ever waived.
+doctorEarningSchema.index(
+  { clawbackWaivedAt: -1, _id: -1 },
+  { partialFilterExpression: { clawbackWaivedAt: { $type: 'date' } } },
+);
+
 // Money-shape guards. A reversed row must say when, and recovery can never be over-applied.
 doctorEarningSchema.pre('validate', function (next) {
   if (this.status === DOCTOR_EARNING_STATUS.REVERSED && !this.reversedAt) {
