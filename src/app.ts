@@ -19,6 +19,7 @@ import { docsRoutes } from './app/routes/docs.route';
 import { rawBodyParser, webhookRouter } from './app/routes/webhook.route';
 import config from './app/config';
 import { logger } from './shared/logger';
+import { legacyDocumentGuard } from './app/middleware/legacyDocumentGuard';
 
 const app: Application = express();
 
@@ -68,6 +69,8 @@ app.use(
 app.use('/api/v1/webhooks', rawBodyParser, webhookRouter);
 
 /* ---------- Core middlewares ---------- */
+// Certificates and signatures left in public/ by older uploads are refused before static serving.
+app.use(legacyDocumentGuard);
 app.use(express.static('public'));
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());

@@ -15,6 +15,7 @@ import { VerificationDecideInput } from './doctorVerification.validation';
 import { rateRequestService } from '../rateRequest/rateRequest.service';
 import { RATE_REQUEST_DECIDED_VIA } from '../rateRequest/rateRequest.constants';
 import { applyRates } from '../doctor/doctor.service';
+import { DOCTOR_DOCUMENT_URL_TTL_SECONDS, doctorDocumentService } from '../doctor/doctorDocument.service';
 
 type Actor = { userId: string; role?: string };
 
@@ -98,7 +99,7 @@ const submit = async (actor: Actor) => {
       status: VERIFICATION_STATUS.PENDING,
       submittedAt: new Date(),
     });
-    return toOwnAttemptView(created);
+    return { ...toOwnAttemptView(created), certificateUrl: await doctorDocumentService.signedUrl(certificatePath) };
   } catch (err) {
     // Unique { doctorId, attemptNo } (partial isDeleted:false) — concurrent double-submit.
     if ((err as { code?: number }).code === 11000) {
@@ -163,7 +164,7 @@ const listForAdmin = async (query: AdminListInput) => {
     ]),
   ]);
 
-  const rows = found.map((row) => {
+  const rows = await Promise.all(found.map(async (row) => {
     const submittedAt = row.submittedAt ? new Date(row.submittedAt) : null;
     const isPending = row.status === VERIFICATION_STATUS.PENDING;
     const waitingSeconds =
@@ -191,6 +192,9 @@ const listForAdmin = async (query: AdminListInput) => {
       attemptNo: row.attemptNo,
       status: row.status,
       certificatePath: row.certificatePath,
+      // The certificate submitted with THIS attempt, by short-lived signed URL.
+      certificateUrl: await doctorDocumentService.signedUrl(row.certificatePath),
+      documentUrlExpiresInSeconds: DOCTOR_DOCUMENT_URL_TTL_SECONDS,
       submittedAt: row.submittedAt,
       waitingSeconds,
       rejectionReason: row.rejectionReason ?? null,
@@ -213,7 +217,7 @@ const listForAdmin = async (query: AdminListInput) => {
           }
         : null,
     };
-  });
+  }));
 
   return {
     rows,

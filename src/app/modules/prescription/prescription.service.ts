@@ -34,7 +34,8 @@ import { refundKey, refundService } from '../refund/refund.service';
 import { User } from '../user/user.model';
 import { WalletLedger } from '../wallet/walletLedger.model';
 import { Prescription } from './prescription.model';
-import { loadSignatureImage, renderPrescriptionPdf } from './prescription.pdf';
+import { renderPrescriptionPdf } from './prescription.pdf';
+import { doctorDocumentService } from '../doctor/doctorDocument.service';
 import { SubmitPrescriptionInput } from './prescription.validation';
 
 type Actor = { userId: string; role?: string };
@@ -123,7 +124,7 @@ const submit = async (actor: Actor, callId: string, input: SubmitPrescriptionInp
     medicines: input.medicines,
     advice: input.advice,
     callEndedEarly,
-    signature: loadSignatureImage(doctor.signaturePath),
+    signature: await doctorDocumentService.loadBytes(doctor.signaturePath),
   });
   const pdfObjectKey = `prescriptions/${callId}/${randomUUID()}.pdf`;
   try {

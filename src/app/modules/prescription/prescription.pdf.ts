@@ -2,9 +2,8 @@
 // network, no database. The doctor's registration number is legally required and is always
 // printed. When the call ended early (the patient's wallet ran out) a line says so; the SERVER
 // decides that from Call.endReason, the doctor never types it.
-import fs from 'fs';
-import path from 'path';
 import PDFDocument from 'pdfkit';
+import { readLegacyPublicFile } from '../doctor/doctorDocument.service';
 import { TMedicine } from './prescription.interface';
 
 export interface PrescriptionPdfData {
@@ -29,22 +28,13 @@ export interface PrescriptionPdfData {
 export const CALL_ENDED_EARLY_LINE =
   'Note: this consultation ended early because the patient\'s wallet balance ran out.';
 
-const PUBLIC_DIR = path.resolve(process.cwd(), 'public');
-
 /**
- * The doctor's signature image is stored as a path like /uploads/profile/x.png under public/.
- * Only files inside public/ are read (no path traversal). Returns null when there is none.
+ * A LEGACY signature path (/uploads/profile/x.png under public/, before signatures moved to
+ * private storage). Only files inside public/ are read (no path traversal). The service reads
+ * current signatures through doctorDocumentService.loadBytes, which falls back to this.
  */
-export const loadSignatureImage = (signaturePath: string | undefined | null): Buffer | null => {
-  if (!signaturePath) return null;
-  try {
-    const full = path.resolve(PUBLIC_DIR, signaturePath.replace(/^[/\\]+/, ''));
-    if (!full.startsWith(PUBLIC_DIR + path.sep)) return null;
-    return fs.existsSync(full) ? fs.readFileSync(full) : null;
-  } catch {
-    return null;
-  }
-};
+export const loadSignatureImage = (signaturePath: string | undefined | null): Buffer | null =>
+  signaturePath ? readLegacyPublicFile(signaturePath) : null;
 
 export const renderPrescriptionPdf = (data: PrescriptionPdfData): Promise<Buffer> =>
   new Promise((resolve, reject) => {

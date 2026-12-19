@@ -15,6 +15,8 @@ import { USER_ROLE, USER_STATUS } from './user.constants'
 import { NOTIFICATION_TYPE } from '../notification/notification.constants'
 import { TUser, TUserCreate,} from './user.interface'
 import { Doctor } from '../doctor/doctor.model'
+import { doctorDocumentService } from '../doctor/doctorDocument.service'
+import { tryDeleteObject } from '../../../shared/storage'
 import { TDoctorSpecialty } from '../doctor/doctor.interface'
 import { phoneClaimService, PHONE_IN_USE_MESSAGE } from '../auth/phoneClaim.service'
 
@@ -281,8 +283,9 @@ export interface TCompleteDoctorProfile {
   medicalCouncil: string;
   yearOfExperience: number;
   profileImage?: string;
-  signaturePath?: string;
-  certificatePath?: string;
+  /** Raw uploads; stored privately by doctorDocumentService (never under public/). */
+  signatureFile?: Buffer;
+  certificateFile?: Buffer;
 }
 
 /**
@@ -301,9 +304,33 @@ const completeDoctorProfile = async (
     throw new AppError(httpStatus.NOT_FOUND, 'User not found');
   }
 
+  // Documents first: a wrong type or size is refused before anything is written. A later failure
+  // removes the objects just stored. Earlier ones are kept: a verification attempt may point at them.
+  const signaturePath = payload.signatureFile
+    ? await doctorDocumentService.store(userId, 'signature', payload.signatureFile)
+    : undefined;
+  let certificatePath: string | undefined;
+  try {
+    certificatePath = payload.certificateFile
+      ? await doctorDocumentService.store(userId, 'certificate', payload.certificateFile)
+      : undefined;
+    return await writeDoctorProfile(user.phone, userId, payload, now, { signaturePath, certificatePath });
+  } catch (err) {
+    await Promise.all([signaturePath, certificatePath].filter((k): k is string => !!k).map(tryDeleteObject));
+    throw err;
+  }
+};
+
+const writeDoctorProfile = async (
+  currentPhone: string | undefined,
+  userId: string,
+  payload: TCompleteDoctorProfile,
+  now: Date,
+  { signaturePath, certificatePath }: { signaturePath?: string; certificatePath?: string },
+) => {
   // A different phone number is a different, unverified number, and a claim.
   const phone = payload.phone?.trim();
-  const phoneChanged = phone !== undefined && phone !== user.phone;
+  const phoneChanged = phone !== undefined && phone !== currentPhone;
   const phoneFields = phoneChanged
     ? phone
       ? await phoneClaimService.prepareClaim(userId, phone, now)
@@ -329,8 +356,8 @@ const completeDoctorProfile = async (
       registrationNumber: payload.registrationNumber,
       medicalCouncil: payload.medicalCouncil,
       experienceYears: payload.yearOfExperience,
-      ...(payload.signaturePath && { signaturePath: payload.signaturePath }),
-      ...(payload.certificatePath && { certificatePath: payload.certificatePath }),
+      ...(signaturePath && { signaturePath }),
+      ...(certificatePath && { certificatePath }),
     },
     { new: true, upsert: true, setDefaultsOnInsert: true },
   );

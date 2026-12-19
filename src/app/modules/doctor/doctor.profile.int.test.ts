@@ -5,6 +5,10 @@ import { useTestDb } from '../../../test/helpers/db';
 import { installDoubles, makeDoctor, makePatient, removeDoubles } from '../../../test/helpers/callFixtures';
 import { Doctor } from './doctor.model';
 import { userService } from '../user/user.service';
+import { InMemoryStorage, setStorage } from '../../../shared/storage';
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+const PDF = Buffer.from('%PDF-1.4 test certificate');
 
 describe('Phase 8: PUT /doctor/profile', () => {
   useTestDb();
@@ -105,7 +109,9 @@ describe('Phase 8: PUT /doctor/profile', () => {
     expect((await Doctor.findById(b.doctor._id).lean())!.bio).toBe('Keep me');
   });
 
-  it('does not break legacy completeDoctorProfile (user service path)', async () => {
+  it('completeDoctorProfile (user service path): documents go to private storage, PUT /doctor/profile keeps them', async () => {
+    const storage = new InMemoryStorage();
+    setStorage(storage);
     const { user, doctor, auth } = await makeDoctor({ online: false, day: 1500, night: 2500 });
     await userService.completeDoctorProfile(String(user._id), {
       name: 'Dr Legacy',
@@ -116,24 +122,23 @@ describe('Phase 8: PUT /doctor/profile', () => {
       registrationNumber: 'LEG-1',
       medicalCouncil: 'TMC',
       yearOfExperience: 3,
-      certificatePath: 'uploads/profile/cert-legacy.pdf',
-      signaturePath: 'uploads/profile/sig-legacy.png',
+      certificateFile: PDF,
+      signatureFile: PNG,
     });
 
     const afterLegacy = (await Doctor.findById(doctor._id).lean())!;
-    expect(afterLegacy).toMatchObject({
-      bio: 'Legacy about',
-      specialty: 'pediatrician',
-      certificatePath: 'uploads/profile/cert-legacy.pdf',
-      signaturePath: 'uploads/profile/sig-legacy.png',
-    });
+    expect(afterLegacy).toMatchObject({ bio: 'Legacy about', specialty: 'pediatrician' });
+    expect(afterLegacy.certificatePath).toMatch(new RegExp(`^doctor-documents/${user._id}/certificate-.+\\.pdf$`));
+    expect(afterLegacy.signaturePath).toMatch(new RegExp(`^doctor-documents/${user._id}/signature-.+\\.png$`));
+    expect(storage.objects.get(afterLegacy.certificatePath!)!.contentType).toBe('application/pdf');
 
     const res = await putProfile(auth, { bio: 'Updated via Phase 8 profile' });
     expect(res.status).toBe(200);
     const afterProfile = (await Doctor.findById(doctor._id).lean())!;
     expect(afterProfile.bio).toBe('Updated via Phase 8 profile');
-    expect(afterProfile.certificatePath).toBe('uploads/profile/cert-legacy.pdf');
-    expect(afterProfile.signaturePath).toBe('uploads/profile/sig-legacy.png');
+    expect(afterProfile.certificatePath).toBe(afterLegacy.certificatePath);
+    expect(afterProfile.signaturePath).toBe(afterLegacy.signaturePath);
+    setStorage(null);
   });
 
   it('never exposes pan or full bank account number in the response', async () => {

@@ -18,6 +18,7 @@
     "test:integration": "jest --testPathPattern \"\\.int\\.test\"",
     "openapi:export": "ts-node --transpile-only src/scripts/exportOpenApi.ts",
     "migrate:phone-index": "ts-node --transpile-only src/scripts/migratePhoneIndex.ts",
+    "migrate:doctor-documents": "ts-node --transpile-only src/scripts/migrateDoctorDocuments.ts",
     "dev:approve-doctor": "ts-node --transpile-only src/scripts/devApproveDoctor.ts",
     "dev:make-admin": "ts-node --transpile-only src/scripts/devMakeAdmin.ts",
     "dev:reset-limits": "ts-node --transpile-only src/scripts/devResetLimits.ts"

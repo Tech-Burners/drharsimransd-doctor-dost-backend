@@ -26,6 +26,7 @@ import { RATE_REQUEST_STATUS } from '../rateRequest/rateRequest.constants';
 import { toRateRequestView } from '../rateRequest/rateRequest.view';
 import { DoctorVerification } from '../doctorVerification/doctorVerification.model';
 import { consentService } from '../consent/consent.service';
+import { DOCTOR_DOCUMENT_URL_TTL_SECONDS, doctorDocumentService } from './doctorDocument.service';
 
 export const RATES_NOT_APPROVED_MESSAGE =
   'Your consultation rates must be approved by the admin before you go online. Propose them with POST /doctor/rate-requests.';
@@ -160,7 +161,7 @@ const emptyToNull = (v: string | null | undefined) => {
 };
 
 /** Own-profile view: never pan; bank account number masked (same idea as withdrawal snapshots). */
-const toOwnProfileView = (doctor: InstanceType<typeof Doctor>) => ({
+const toOwnProfileView = async (doctor: InstanceType<typeof Doctor>) => ({
   bio: doctor.bio,
   qualification: doctor.qualification,
   specialty: doctor.specialty,
@@ -176,9 +177,13 @@ const toOwnProfileView = (doctor: InstanceType<typeof Doctor>) => ({
   bankName: doctor.bankName,
   bankIfsc: doctor.bankIfsc,
   upiId: doctor.upiId,
-  // Read-only media refs (updated only via legacy complete-doctor-profile upload).
+  // Private documents (uploaded through complete-doctor-profile): storage keys, plus short-lived
+  // signed URLs for the doctor to view them. A legacy public path gets no URL until migrated.
   certificatePath: doctor.certificatePath,
   signaturePath: doctor.signaturePath,
+  certificateUrl: await doctorDocumentService.signedUrl(doctor.certificatePath),
+  signatureUrl: await doctorDocumentService.signedUrl(doctor.signaturePath),
+  documentUrlExpiresInSeconds: DOCTOR_DOCUMENT_URL_TTL_SECONDS,
 });
 
 /**
@@ -534,7 +539,7 @@ const getMe = async (actor: Actor, now: Date = new Date()) => {
     profileImage: user.profileImage || null,
     gender: user.gender ?? null,
     dateOfBirth: user.dateOfBirth ?? null,
-    profile: toOwnProfileView(doctor),
+    profile: await toOwnProfileView(doctor),
     rates: {
       consultationRateDayPaise: doctor.consultationRateDayPaise,
       consultationRateNightPaise: doctor.consultationRateNightPaise,

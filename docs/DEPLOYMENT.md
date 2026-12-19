@@ -36,6 +36,22 @@ URLs. Key prefixes written by the backend (`src/shared/storage.ts`):
 | `call-photos/<patientId>/<photoId>/` | Patient call photos (JPEG + thumbnail) and PDFs | Media retention job: unattached after 24 h, attached after `photoRetentionYears` (3); DPDP erasure |
 | `recordings/` | Call recordings (when recording storage is built; it must use this prefix) | Retention (3 years, decision 36) |
 | `prescriptions/` | Prescription PDFs | Retention (3 years, decision 36) |
+| `doctor-documents/<userId>/`, `doctor-documents/legacy/` | Doctor registration certificates and signature images (private; admins and the doctor read them by 5-minute signed URL) | Never automatically: a verification attempt and its prescriptions keep pointing at them |
+
+### Moving old doctor documents out of `public/` (once per environment)
+
+Uploads made before 2026-12-19 left certificates and signatures in `public/uploads/profile`. The API
+refuses those paths already (`middleware/legacyDocumentGuard.ts`), but the files should move to the
+bucket. With the S3 settings in place, on the server that holds `public/`:
+
+```
+npm run migrate:doctor-documents -- --dry-run   # lists what would move
+npm run migrate:doctor-documents
+```
+
+Idempotent. Each file is copied to `doctor-documents/legacy/`, every record that points at it
+(doctor profile, verification attempt, prescription signature snapshot) is rewritten to the new
+key, then the public copy is deleted. A recorded file missing on disk is listed and left alone.
 
 ### Lifecycle: Standard-IA after 90 days (client decision 2026-12-17)
 

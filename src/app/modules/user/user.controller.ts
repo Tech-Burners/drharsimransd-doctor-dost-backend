@@ -4,7 +4,7 @@ import sendResponse from '../../utils/sendResponse';
 import { userService } from './user.service';
 
 import httpStatus from 'http-status';
-import { storeFile } from '../../utils/fileHelper';
+import { savePublicImage, storeFile } from '../../utils/fileHelper';
 import AppError from '../../error/AppError';
 import { otpSendEmail } from '../../utils/emailNotification';
 
@@ -92,21 +92,13 @@ const completePatientProfile = catchAsync(async (req: Request, res: Response) =>
 
 const completeDoctorProfile = catchAsync(async (req: Request, res: Response) => {
   const files = req.files as TUploadedFiles;
-  const profileImage = files?.image?.[0]
-    ? storeFile('profile', files.image[0].filename)
-    : undefined;
-  const signaturePath = files?.signature?.[0]
-    ? storeFile('profile', files.signature[0].filename)
-    : undefined;
-  const certificatePath = files?.certificate?.[0]
-    ? storeFile('profile', files.certificate[0].filename)
-    : undefined;
+  const profileImage = files?.image?.[0] ? await savePublicImage('profile', files.image[0]) : undefined;
 
   const result = await userService.completeDoctorProfile(req.user.userId, {
     ...req.body,
     profileImage,
-    signaturePath,
-    certificatePath,
+    signatureFile: files?.signature?.[0]?.buffer,
+    certificateFile: files?.certificate?.[0]?.buffer,
   });
 
   sendResponse(res, {

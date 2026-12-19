@@ -11,7 +11,15 @@ import { ok, registerRoute } from '../../../shared/openapi';
 import { USER_ROLE } from './user.constants';
 import { limiter } from '../../utils/limiter';
 import { legacySignup } from '../../middleware/legacySignup';
+import multer from 'multer';
+import { DOCTOR_PROFILE_UPLOAD_MAX_BYTES } from '../../utils/fileHelper';
 const upload = fileUpload('./public/uploads/profile');
+// Doctor profile: every file stays in memory. The certificate and signature go to private storage
+// and must never touch public/ (served to anyone); the profile image is written there afterwards.
+const doctorProfileUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: DOCTOR_PROFILE_UPLOAD_MAX_BYTES, files: 3 },
+});
 
 export const userRoutes = Router();
 
@@ -54,7 +62,7 @@ userRoutes
   .patch(
     '/complete-doctor-profile',
     auth(USER_ROLE.DOCTOR),
-    upload.fields([
+    doctorProfileUpload.fields([
       { name: 'image', maxCount: 1 },
       { name: 'signature', maxCount: 1 },
       { name: 'certificate', maxCount: 1 },
@@ -177,12 +185,12 @@ registerRoute({
   path: '/users/complete-doctor-profile',
   tags: ['users'],
   summary:
-    'Doctor only. Professional profile, optional phone (stored unverified when changed, as a claim other doctors cannot take for PHONE_CLAIM_TTL_HOURS; verify it through /auth/phone/*), optional image, signature and certificate. No rates: propose them with POST /doctor/rate-requests, approved by the admin (a body with dayRate / nightRate is a 400)',
+    'Doctor only. Professional profile, optional phone (stored unverified when changed, as a claim other doctors cannot take for PHONE_CLAIM_TTL_HOURS; verify it through /auth/phone/*), optional image, signature and certificate. The certificate (JPEG / PNG / WebP / PDF, max 10 MB) and the signature (PNG / JPEG, max 2 MB, drawn on prescriptions) are PRIVATE: kept in private storage, type read from the bytes, never given a public link; the doctor reads them back as short-lived signed URLs (GET /doctor/me profile.certificateUrl / signatureUrl), admins in the verification queue. The response doctor.certificatePath / signaturePath are storage keys, not URLs. No rates: propose them with POST /doctor/rate-requests, approved by the admin (a body with dayRate / nightRate is a 400)',
   security: bearer,
   request: jsonOrMultipart(userBodies.completeDoctorProfileBody, {
     image: 'Profile image',
-    signature: 'Signature image',
-    certificate: 'Registration certificate',
+    signature: 'Signature image (PNG or JPEG, max 2 MB). Private',
+    certificate: 'Registration certificate (JPEG, PNG, WebP or PDF, max 10 MB). Private',
   }),
   responses: {
     200: ok('The account and the doctor profile', z.object({ user: UserProfileSchema, doctor: z.record(z.unknown()) })),
@@ -191,6 +199,9 @@ registerRoute({
     404: { description: 'User not found' },
     409: { description: 'The phone number is verified or claimed by another doctor' },
     401: { description: 'Not authenticated' },
+    413: { description: 'A file is too large' },
+    415: { description: 'The certificate or signature is not an accepted type (read from the file bytes)' },
+    503: { description: 'Document storage is not configured or unavailable' },
   },
 });
 

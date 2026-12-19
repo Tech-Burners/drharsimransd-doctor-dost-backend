@@ -1,5 +1,7 @@
 import path from 'path';
 import fs from 'fs';
+import httpStatus from 'http-status';
+import AppError from '../error/AppError';
 
 
 export const deleteFile = async (filePath: string) => {
@@ -17,6 +19,27 @@ export const deleteFile = async (filePath: string) => {
   } catch (err: any) {
     throw new Error(`Error deleting file: ${err.message}`);
   }
+};
+
+/** Per-file ceiling for the doctor profile form (image, signature, certificate). */
+export const DOCTOR_PROFILE_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+
+const PUBLIC_IMAGE_TYPES = new Set(['image/png', 'image/jpg', 'image/jpeg', 'image/webp']);
+
+/**
+ * Write an in-memory profile image to public/uploads/<folder> (public on purpose: patients see
+ * doctor photos) and return its served path. Same naming as the fileUpload middleware.
+ */
+export const savePublicImage = async (folderName: string, file: Express.Multer.File): Promise<string> => {
+  if (!PUBLIC_IMAGE_TYPES.has(file.mimetype)) throw new AppError(httpStatus.UNSUPPORTED_MEDIA_TYPE, 'The image must be PNG, JPEG or WebP');
+  const dir = path.resolve(process.cwd(), 'public', 'uploads', folderName);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const parts = path.basename(file.originalname).split('.');
+  const extension = parts.length > 1 ? '.' + parts.pop() : '';
+  const base = (parts.join('.') || 'image').replace(/[^\w.-]+/g, '_');
+  const filename = `${base}-${Date.now()}-${Math.round(Math.random() * 1e9)}${extension}`;
+  await fs.promises.writeFile(path.join(dir, filename), file.buffer);
+  return storeFile(folderName, filename);
 };
 
 export const storeFile = (folderName: string, filename: string) => {

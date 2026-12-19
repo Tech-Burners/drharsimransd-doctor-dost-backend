@@ -260,6 +260,7 @@ SMS credentials. `.env` and `.env.*` are git-ignored; `env.example` is tracked.
 | `npm run start:prod` | Run the compiled API |
 | `npm run start:worker` | Run the compiled worker |
 | `npm run seed` | Seed platform settings and the default admin |
+| `npm run migrate:doctor-documents [-- --dry-run]` | Move doctor certificates and signatures left in `public/uploads` by older uploads into private storage (once per environment, production included; see docs/DEPLOYMENT.md) |
 | `npm run dev:make-admin -- <email> [password]` | **Dev only.** Create an admin (random password printed if none given), or promote an existing patient account |
 | `npm run dev:approve-doctor -- <doctor email>` | **Dev only.** Approve the doctor's latest pending verification and pending rate request through the admin services, then print what still blocks going online |
 | `npm run dev:reset-limits -- [email or phone]` | **Dev only.** Clear the Redis rate-limit counters and OTP cooldowns: all of them, or only one account's / phone's. The limits are unchanged |

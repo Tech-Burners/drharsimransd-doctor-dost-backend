@@ -16,11 +16,15 @@ import { logger } from './logger';
  */
 export const CALL_PHOTO_KEY_PREFIX = 'call-photos/';
 export const RECORDING_KEY_PREFIX = 'recordings/';
+/** Doctor certificates and signatures (private; admins and the doctor read them by signed URL). */
+export const DOCTOR_DOCUMENT_KEY_PREFIX = 'doctor-documents/';
 
 export interface ObjectStorage {
   putObject(key: string, body: Buffer, contentType: string): Promise<void>;
   /** A time-limited download link for a private object. */
   getSignedUrl(key: string, ttlSeconds: number): Promise<string>;
+  /** The object's bytes, for server-side use (e.g. the signature drawn on a prescription PDF). */
+  getObject(key: string): Promise<Buffer>;
   deleteObject(key: string): Promise<void>;
 }
 
@@ -59,6 +63,14 @@ export class S3Storage implements ObjectStorage {
     return getSignedUrl(client, new GetObjectCommand({ Bucket: config.aws.bucket, Key: key }), { expiresIn: ttlSeconds });
   }
 
+  async getObject(key: string): Promise<Buffer> {
+    const client = await this.getClient();
+    const { GetObjectCommand } = await import('@aws-sdk/client-s3');
+    const res = await client.send(new GetObjectCommand({ Bucket: config.aws.bucket, Key: key }));
+    if (!res.Body) throw new Error('empty object body');
+    return Buffer.from(await res.Body.transformToByteArray());
+  }
+
   async deleteObject(key: string): Promise<void> {
     const client = await this.getClient();
     const { DeleteObjectCommand } = await import('@aws-sdk/client-s3');
@@ -77,6 +89,11 @@ export class InMemoryStorage implements ObjectStorage {
   async getSignedUrl(key: string, ttlSeconds: number) {
     if (!this.objects.has(key)) throw new Error('no such object');
     return `https://storage.test/${key}?X-Expires=${ttlSeconds}&X-Signature=test`;
+  }
+  async getObject(key: string) {
+    const o = this.objects.get(key);
+    if (!o) throw new Error('no such object');
+    return o.body;
   }
   async deleteObject(key: string) {
     this.objects.delete(key);

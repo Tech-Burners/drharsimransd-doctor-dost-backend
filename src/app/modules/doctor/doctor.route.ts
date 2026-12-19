@@ -154,8 +154,11 @@ const DoctorOwnProfileSchema = z.object({
   bankName: z.string().nullable(),
   bankIfsc: z.string().nullable(),
   upiId: z.string().nullable(),
-  certificatePath: z.string(),
-  signaturePath: z.string(),
+  certificatePath: z.string().openapi({ description: 'Storage key of the private certificate (not a URL). Empty when none' }),
+  signaturePath: z.string().openapi({ description: 'Storage key of the private signature (not a URL). Empty when none' }),
+  certificateUrl: z.string().nullable().openapi({ description: 'Short-lived signed URL of the certificate. null when none, not yet migrated from the old public folder, or storage unavailable' }),
+  signatureUrl: z.string().nullable().openapi({ description: 'Short-lived signed URL of the signature, same rules' }),
+  documentUrlExpiresInSeconds: z.number().int().openapi({ description: 'Lifetime of the two URLs (300). Fetch the profile again for fresh ones' }),
 });
 export const DoctorMeSchema = z
   .object({
