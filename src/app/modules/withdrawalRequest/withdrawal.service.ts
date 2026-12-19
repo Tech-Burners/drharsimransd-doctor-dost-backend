@@ -23,6 +23,8 @@ import { PlatformSetting } from '../platformSetting/platformSetting.model';
 import { WithdrawalRequest } from './withdrawalRequest.model';
 import { WITHDRAWAL_DESTINATION_TYPE, WITHDRAWAL_REQUEST_STATUS as WS } from './withdrawalRequest.constants';
 import { WithdrawalDecisionInput, WithdrawalRequestInput } from './withdrawal.validation';
+import { User } from '../user/user.model';
+import { USER_ROLE, USER_STATUS } from '../user/user.constants';
 
 type Actor = { userId: string; role?: string };
 
@@ -255,7 +257,30 @@ const list = async (query: { status?: string; doctorId?: string; from?: Date; to
       { $project: { _pendingRank: 0 } },
     ]),
   ]);
-  const rows = await WithdrawalRequest.populate(found, { path: 'doctorId', select: 'userId' });
+  const populated = await WithdrawalRequest.populate(found, { path: 'doctorId', select: 'userId payoutMode' });
+  // Whose request it is (dashboard gap 2): doctorId keeps its shape ({ _id, userId }); `doctor` adds
+  // the name and contact details, read in one query for the page.
+  const userIds = populated.map((r) => (r.doctorId as unknown as { userId?: unknown } | null)?.userId).filter(Boolean);
+  const users = await User.find({ _id: { $in: userIds } }).select('name email phone profileImage').lean();
+  const userById = new Map(users.map((u) => [String(u._id), u]));
+  const rows = populated.map((r) => {
+    const d = r.doctorId as unknown as { _id: unknown; userId?: unknown; payoutMode?: string } | null;
+    const u = d?.userId ? userById.get(String(d.userId)) : undefined;
+    return {
+      ...r,
+      doctor: d
+        ? {
+            id: String(d._id),
+            userId: d.userId ? String(d.userId) : null,
+            name: u?.name ?? '',
+            email: u?.email ?? null,
+            phone: u?.phone || null,
+            profileImage: u?.profileImage || null,
+            payoutMode: d.payoutMode ?? null,
+          }
+        : null,
+    };
+  });
   return { rows, meta: { page: query.page, limit: query.limit, total, totalPage: Math.max(1, Math.ceil(total / query.limit)) } };
 };
 

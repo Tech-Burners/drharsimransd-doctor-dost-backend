@@ -489,6 +489,10 @@ describe('Phase 7: earnings and withdrawals', () => {
       expect(res.body.data).toHaveLength(2);
       expect(res.body.data[0].status).toBe('pending');
       expect(res.body.data[0].destinationSnapshot.accountNumber).toBe('123456789012');
+      // Whose request it is (dashboard gap 2), next to the unchanged doctorId shape.
+      expect(res.body.data[0].doctor).toMatchObject({ id: String(b.doctor._id), userId: String(b.user._id), name: b.user.name, email: b.user.email });
+      expect(res.body.data[0].doctorId).toMatchObject({ _id: String(b.doctor._id), userId: String(b.user._id) });
+      expect(JSON.stringify(res.body)).not.toContain('password');
       expect((await request(app).get('/api/v1/admin/withdrawals?status=paid').set(admin.auth)).body.data).toHaveLength(1);
       expect((await request(app).get('/api/v1/admin/withdrawals').set(a.auth)).status).toBe(403);
       expect((await request(app).get('/api/v1/admin/withdrawals?status=bogus').set(admin.auth)).status).toBe(400);
