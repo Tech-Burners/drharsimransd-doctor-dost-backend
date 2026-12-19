@@ -71,7 +71,24 @@ withdrawals untouched (they never read approvalStatus). Admin doctor list carrie
 /doctor/me `suspension { suspendedAt, reason }`. CLAUDE.md: table 2 row, decision 45, suspended vs
 blocked table.
 
-**Change password signs out other sessions; unread count (2026-12-17; not committed).**
+**Dashboard backend gaps 1-9 (2026-12-19; not committed).** From doctor-dost-dashboard/docs/INTEGRATION_PLAN.md 3C.
+1. Certificates / signatures private: complete-doctor-profile keeps uploads in memory; certificate (JPEG/PNG/WebP/PDF,
+   10 MB) and signature (PNG/JPEG, 2 MB) sniffed from the bytes and stored under `doctor-documents/<userId>/`; 415 / 413;
+   objects removed if the profile write fails. Signed URLs (300 s) on /doctor/me, the verification queue, the submit
+   response, GET /admin/doctors/:id. Prescription PDF reads the signature from storage. `legacyDocumentGuard` (before
+   express.static) 404s any recorded legacy path; `npm run migrate:doctor-documents` moves them. ObjectStorage.getObject added.
+2. GET /admin/withdrawals rows carry `doctor { id, userId, name, email, phone, profileImage, payoutMode }`.
+3. GET /admin/verifications: certificateUrl, doctor.email / phone / signatureUrl / approvedRates / pendingRateRequest.
+4. GET /admin/recoveries/waived?status=clawable|clawed_back|all&doctorId: clawback candidates with earningId (partial index).
+5. GET /admin/prescriptions (list, no content) and /admin/prescriptions/:callId (content + signed PDF; reason required, `patient_complaint` / `medico_legal` / `quality_audit` / `other` + note, as for call photos; each read written to append-only `PrescriptionAccessLog` before the content is returned). Recordings: not built.
+6. GET /admin/stats/overview and /admin/stats/earnings?from&to (IST days): plain counts / sums; platformSharePaise =
+   commission + retainer gross, before refunds.
+7. GET /admin/ratings: patient / doctor names; filters doctorId, hidden, stars.
+8. In-app admin notices: verification.submitted_admin_notice, withdrawal.requested_admin_notice, written after the save
+   outside any session (the rate-request pattern); pending counts on /admin/stats/overview are the fallback.
+9. GET /admin/doctors/:id.
+
+**Change password signs out other sessions; unread count (2026-12-17; committed).**
 `PATCH /auth/change-password` (any role): password + `tokenVersion` bump in one conditional write (409 if a
 concurrent change won), every refresh token revoked, a new pair issued for the calling device. Response is
 now the login shape `{ user, accessToken, refreshToken }` (was the user): clients must store the new pair.

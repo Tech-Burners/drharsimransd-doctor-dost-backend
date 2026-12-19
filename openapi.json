@@ -1334,10 +1334,26 @@
                 "nullable": true
               },
               "certificatePath": {
-                "type": "string"
+                "type": "string",
+                "description": "Storage key of the private certificate (not a URL). Empty when none"
               },
               "signaturePath": {
-                "type": "string"
+                "type": "string",
+                "description": "Storage key of the private signature (not a URL). Empty when none"
+              },
+              "certificateUrl": {
+                "type": "string",
+                "nullable": true,
+                "description": "Short-lived signed URL of the certificate. null when none, not yet migrated from the old public folder, or storage unavailable"
+              },
+              "signatureUrl": {
+                "type": "string",
+                "nullable": true,
+                "description": "Short-lived signed URL of the signature, same rules"
+              },
+              "documentUrlExpiresInSeconds": {
+                "type": "integer",
+                "description": "Lifetime of the two URLs (300). Fetch the profile again for fresh ones"
               }
             },
             "required": [
@@ -1357,7 +1373,10 @@
               "bankIfsc",
               "upiId",
               "certificatePath",
-              "signaturePath"
+              "signaturePath",
+              "certificateUrl",
+              "signatureUrl",
+              "documentUrlExpiresInSeconds"
             ]
           },
           "rates": {
@@ -2048,7 +2067,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Doctor only. Professional profile, optional phone (stored unverified when changed, as a claim other doctors cannot take for PHONE_CLAIM_TTL_HOURS; verify it through /auth/phone/*), optional image, signature and certificate. No rates: propose them with POST /doctor/rate-requests, approved by the admin (a body with dayRate / nightRate is a 400)",
+        "summary": "Doctor only. Professional profile, optional phone (stored unverified when changed, as a claim other doctors cannot take for PHONE_CLAIM_TTL_HOURS; verify it through /auth/phone/*), optional image, signature and certificate. The certificate (JPEG / PNG / WebP / PDF, max 10 MB) and the signature (PNG / JPEG, max 2 MB, drawn on prescriptions) are PRIVATE: kept in private storage, type read from the bytes, never given a public link; the doctor reads them back as short-lived signed URLs (GET /doctor/me profile.certificateUrl / signatureUrl), admins in the verification queue. The response doctor.certificatePath / signaturePath are storage keys, not URLs. No rates: propose them with POST /doctor/rate-requests, approved by the admin (a body with dayRate / nightRate is a 400)",
         "security": [
           {
             "bearerAuth": []
@@ -2135,12 +2154,12 @@
                   },
                   "signature": {
                     "type": "string",
-                    "description": "Signature image",
+                    "description": "Signature image (PNG or JPEG, max 2 MB). Private",
                     "format": "binary"
                   },
                   "certificate": {
                     "type": "string",
-                    "description": "Registration certificate",
+                    "description": "Registration certificate (JPEG, PNG, WebP or PDF, max 10 MB). Private",
                     "format": "binary"
                   }
                 },
@@ -2242,6 +2261,36 @@
           },
           "409": {
             "description": "The phone number is verified or claimed by another doctor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A file is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The certificate or signature is not an accepted type (read from the file bytes)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Document storage is not configured or unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -4968,6 +5017,107 @@
         }
       }
     },
+    "/admin/recoveries/waived": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only. Earnings whose refund came after the recovery period and was absorbed by the platform (decision 32): the candidates for POST /admin/recoveries/{earningId}/clawback. status: clawable (default; still released or withdrawn), clawed_back (reversed by a clawback), all. Optional doctorId. Newest waiver first; paginated",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "clawable",
+                "clawed_back",
+                "all"
+              ],
+              "default": "clawable"
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": false,
+            "name": "doctorId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rows { earningId, callId, status, clawable, grossPaise, netPaise, clawbackWaivedAt, reversedAt, recoveryPaise, outstandingPaise, doctor { id, userId, name, email } }, meta { page, limit, total, totalPage }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/recoveries/{earningId}/write-off": {
       "post": {
         "tags": [
@@ -6157,6 +6307,351 @@
         }
       }
     },
+    "/admin/stats/overview": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only. Overview cards: doctors { total, byApprovalStatus, onlineNow }, patients { total }, verifications { pending, pendingOver48h }, callsToday { total, ended } (IST day, by call creation), and pending { verifications, withdrawals, rateRequests } for badges",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/stats/earnings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only. Earnings cards for calls that ENDED (completed or ended for low balance) between from and to (IST days yyyy-MM-dd, inclusive; all time when omitted), from each call's final billing, split by the payout mode snapshotted at call start: grossRevenuePaise, commissionMode { calls, grossPaise, commissionPaise, doctorNetPaise (at call end; later refunds not deducted) }, retainerMode { calls, grossPaise }, platformSharePaise = commission + retainer gross (before refunds), refunds { count, totalPaise } (refund credits dated in the range, automatic and admin), withdrawalsPaid { count, totalPaise } (marked paid in the range). Integer paise",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid dates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/prescriptions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only, read only. Prescriptions newest first (by submittedAt), without their content. Filters: doctorId, patientId, from / to on submittedAt (ISO, inclusive); paginated",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": false,
+            "name": "doctorId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": false,
+            "name": "patientId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rows { id, callId, submittedAt, callEndedEarly, medicineCount, doctor { id, name, registrationNumber } (snapshots at submit), patient { id, name } }, meta { page, limit, total, totalPage }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/prescriptions/{callId}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only, read only. One prescription by call id: content, doctor snapshot, patient, and a short-lived signed PDF URL. A reason is required (as for call photos); the read is recorded in the append-only PrescriptionAccessLog (admin, reason, note, IP, user agent) before anything is returned. No edit or delete exists",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "callId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "patient_complaint",
+                "medico_legal",
+                "quality_audit",
+                "other"
+              ],
+              "description": "Required (audit-logged)"
+            },
+            "required": true,
+            "name": "reason",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "Required when reason is \"other\""
+            },
+            "required": false,
+            "name": "note",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ id, callId, doctorId, patient { id, name }, submittedAt, callEndedEarly, doctor snapshot, chiefComplaint, comorbidities, medicines, advice, pdfUrl, pdfUrlExpiresInSeconds }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No reason, an unknown reason, or reason \"other\" without a note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No prescription for this call, or its document is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Document storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/calls/{id}/prescription": {
       "post": {
         "tags": [
@@ -6542,7 +7037,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Admin only. The withdrawal queue, pending first, oldest first. Includes the full payout destination. Filters: status, doctorId, from / to on requestedAt (ISO dates, inclusive)",
+        "summary": "Admin only. The withdrawal queue, pending first, oldest first. Includes the full payout destination, and doctor { id, userId, name, email, phone, profileImage, payoutMode } (doctorId keeps its { _id, userId } shape). Filters: status, doctorId, from / to on requestedAt (ISO dates, inclusive)",
         "security": [
           {
             "bearerAuth": []
@@ -7362,6 +7857,81 @@
           },
           "409": {
             "description": "Already approved, rejected or superseded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/doctors/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only, read only. One doctor (by doctor id): the GET /admin/doctors row fields, plus rates { day, night, approved, pendingRequest }, the latest verification, callsEnded (completed or ended for low balance), and profile (the GET /doctor/me profile shape: bank account number masked, certificateUrl / signatureUrl short-lived signed URLs)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The doctor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Doctor not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -9574,7 +10144,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Admin only. Verification queue: pending first, then oldest submittedAt. Includes waitingSeconds for pending rows and doctor.phoneVerified. Optional status filter; paginated",
+        "summary": "Admin only. Verification queue: pending first, then oldest submittedAt. Includes waitingSeconds for pending rows. Each row: certificateUrl (the certificate submitted with that attempt) and doctor { name, email, phone, phoneVerified, signatureUrl, approvedRates, pendingRateRequest (the proposed day / night rates, the GET /admin/rate-requests shape; approve it with this verification by deciding with optional edited rates), … }. Document URLs are short-lived signed URLs (documentUrlExpiresInSeconds, 300): refetch for fresh ones; null when there is no document, it was uploaded before private storage and is not yet migrated, or storage is unavailable. Optional status filter; paginated",
         "security": [
           {
             "bearerAuth": []
@@ -10109,7 +10679,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Admin only. All ratings including private and hidden, newest first, paginated",
+        "summary": "Admin only. All ratings including private and hidden, newest first, paginated. Each row has patient { id, name } (the real name; isAnonymous says the patient asked to appear as \"Patient\" to the doctor and the public) and doctor { id, name }. Filters: doctorId, hidden (true / false), stars (1-5)",
         "security": [
           {
             "bearerAuth": []
@@ -10135,6 +10705,37 @@
             },
             "required": false,
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": false,
+            "name": "doctorId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "hidden",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "required": false,
+            "name": "stars",
             "in": "query"
           }
         ],
