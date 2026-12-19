@@ -14,6 +14,7 @@
 //   });
 import { extendZodWithOpenApi, OpenAPIRegistry, OpenApiGeneratorV3, RouteConfig } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
+import { ERROR_CODES } from '../app/error/errorCodes';
 
 extendZodWithOpenApi(z);
 
@@ -50,6 +51,12 @@ export const ErrorEnvelopeSchema = registry.register(
     data: z.null(),
     meta: z.object({
       requestId: z.string().optional(),
+      code: z.enum(ERROR_CODES).optional().openapi({
+        description:
+          'Stable machine-readable reason, for the apps to branch on (never the message). Present only on errors that carry one. ' +
+          'Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. ' +
+          'Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required.',
+      }),
       errorSources: z.array(z.object({ path: z.union([z.string(), z.number()]), message: z.string() })),
     }),
   }),

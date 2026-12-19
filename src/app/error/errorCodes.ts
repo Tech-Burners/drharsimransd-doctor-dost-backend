@@ -1,0 +1,14 @@
+// Stable machine-readable error codes, sent as meta.code on an error response.
+// The apps branch on these, never on the message text, so a code is never renamed or reused.
+// Only errors the apps need to tell apart carry one; meta.code is absent otherwise.
+export const ERROR_CODE = {
+  // Doctor online eligibility (doctor.gate.ts checkOnlineEligibility), in check order.
+  ACCOUNT_INACTIVE: 'account_inactive',
+  SUSPENDED: 'suspended',
+  PHONE_NOT_VERIFIED: 'phone_not_verified',
+  NOT_APPROVED: 'not_approved',
+  CONSENT_REQUIRED: 'consent_required',
+  RATES_NOT_APPROVED: 'rates_not_approved',
+} as const;
+export type TErrorCode = (typeof ERROR_CODE)[keyof typeof ERROR_CODE];
+export const ERROR_CODES = Object.values(ERROR_CODE) as [TErrorCode, ...TErrorCode[]];

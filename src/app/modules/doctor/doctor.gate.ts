@@ -9,6 +9,7 @@ import { User } from '../user/user.model';
 import { Doctor } from './doctor.model';
 import { consentService } from '../consent/consent.service';
 import { RECORDING_CONSENT_REQUIRED_PATH } from '../consent/consent.constants';
+import { ERROR_CODE, TErrorCode } from '../../error/errorCodes';
 
 const PHONE_MESSAGE = 'Phone number must be verified first';
 
@@ -18,7 +19,11 @@ export const SUSPENDED_MESSAGE =
   'Your account is suspended. You cannot go online or receive calls until an admin lifts the suspension.';
 export const NOT_APPROVED_MESSAGE = 'Your account must be approved by the admin before you go online.';
 
-export type OnlineBlockCode = 'not_doctor' | 'suspended' | 'phone_not_verified' | 'not_approved' | 'recording_consent' | 'rates_not_approved';
+/** The reason a doctor cannot be online: also the HTTP error's meta.code. */
+export type OnlineBlockCode = Extract<
+  TErrorCode,
+  'account_inactive' | 'suspended' | 'phone_not_verified' | 'not_approved' | 'consent_required' | 'rates_not_approved'
+>;
 export type OnlineEligibility =
   | { ok: true; doctorId: string }
   | { ok: false; doctorId: string | null; code: OnlineBlockCode; status: number; message: string; path?: string };
@@ -39,17 +44,17 @@ export const checkOnlineEligibility = async (userId: string): Promise<OnlineElig
     ok: false, doctorId, code, status, message, ...(path ? { path } : {}),
   });
   if (!user || !doctor || user.role !== 'doctor' || user.status !== 'active') {
-    return block('not_doctor', httpStatus.FORBIDDEN, 'Only an active doctor account can go online');
+    return block(ERROR_CODE.ACCOUNT_INACTIVE, httpStatus.FORBIDDEN, 'Only an active doctor account can go online');
   }
-  if (doctor.approvalStatus === 'suspended') return block('suspended', httpStatus.FORBIDDEN, SUSPENDED_MESSAGE);
-  if (!user.phoneVerified) return block('phone_not_verified', httpStatus.FORBIDDEN, PHONE_MESSAGE);
-  if (doctor.approvalStatus !== 'approved') return block('not_approved', httpStatus.FORBIDDEN, NOT_APPROVED_MESSAGE);
+  if (doctor.approvalStatus === 'suspended') return block(ERROR_CODE.SUSPENDED, httpStatus.FORBIDDEN, SUSPENDED_MESSAGE);
+  if (!user.phoneVerified) return block(ERROR_CODE.PHONE_NOT_VERIFIED, httpStatus.FORBIDDEN, PHONE_MESSAGE);
+  if (doctor.approvalStatus !== 'approved') return block(ERROR_CODE.NOT_APPROVED, httpStatus.FORBIDDEN, NOT_APPROVED_MESSAGE);
   if (!(await consentService.hasCurrentRecordingConsent(userId))) {
-    return block('recording_consent', httpStatus.FORBIDDEN, 'Accept the call recording consent before going online', RECORDING_CONSENT_REQUIRED_PATH);
+    return block(ERROR_CODE.CONSENT_REQUIRED, httpStatus.FORBIDDEN, 'Accept the call recording consent before going online', RECORDING_CONSENT_REQUIRED_PATH);
   }
   // Rates are written only by an admin (approval or direct set), so a complete pair is approved.
   if (doctor.consultationRateDayPaise == null || doctor.consultationRateNightPaise == null) {
-    return block('rates_not_approved', httpStatus.UNPROCESSABLE_ENTITY, RATES_NOT_APPROVED_MESSAGE);
+    return block(ERROR_CODE.RATES_NOT_APPROVED, httpStatus.UNPROCESSABLE_ENTITY, RATES_NOT_APPROVED_MESSAGE);
   }
   return { ok: true, doctorId: String(doctor._id) };
 };
@@ -57,7 +62,7 @@ export const checkOnlineEligibility = async (userId: string): Promise<OnlineElig
 /** PUT /doctor/availability: the same rule, as an error. */
 export const assertOnlineEligible = async (userId: string): Promise<string> => {
   const r = await checkOnlineEligibility(userId);
-  if (!r.ok) throw new AppError(r.status, r.message, '', r.path);
+  if (!r.ok) throw new AppError(r.status, r.message, '', r.path, r.code);
   return r.doctorId;
 };
 

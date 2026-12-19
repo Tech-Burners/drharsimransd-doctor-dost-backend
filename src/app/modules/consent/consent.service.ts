@@ -9,6 +9,7 @@ import AppError from '../../error/AppError';
 import { PlatformSetting } from '../platformSetting/platformSetting.model';
 import { RECORDING_CONSENT_VERSION_DEFAULT } from '../platformSetting/platformSetting.constants';
 import { UserConsent } from './consent.model';
+import { ERROR_CODE } from '../../error/errorCodes';
 import {
   CONSENT_FUTURE_SKEW_MS,
   CONSENT_TYPE,
@@ -97,6 +98,7 @@ const assertCurrentRecordingConsent = async (userId: string, action: 'call' | 'o
       : 'Accept the call recording consent before going online',
     '',
     RECORDING_CONSENT_REQUIRED_PATH,
+    ERROR_CODE.CONSENT_REQUIRED,
   );
 };
 

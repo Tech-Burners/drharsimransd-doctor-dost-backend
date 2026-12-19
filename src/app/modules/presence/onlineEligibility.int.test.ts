@@ -11,6 +11,8 @@ import { PlatformSetting } from '../platformSetting/platformSetting.model';
 import { presenceService } from './presence.service';
 import { registerPresenceHandlers } from './presence.socket';
 import { logger } from '../../../shared/logger';
+import { buildOpenApiDocument } from '../../../shared/openapi';
+import { assertOnlineEligible, checkOnlineEligibility } from '../doctor/doctor.gate';
 
 type Fixture = Awaited<ReturnType<typeof makeDoctor>>;
 
@@ -20,7 +22,7 @@ const BLOCKERS: Array<{ name: string; status: number; code: string; apply: (d: F
   { name: 'phone not verified', status: 403, code: 'phone_not_verified', apply: (d) => User.updateOne({ _id: d.user._id }, { $set: { phoneVerified: false } }) },
   { name: 'pending approval (rates set by an admin)', status: 403, code: 'not_approved', apply: (d) => Doctor.updateOne({ _id: d.doctor._id }, { $set: { approvalStatus: 'pending' } }) },
   { name: 'rejected', status: 403, code: 'not_approved', apply: (d) => Doctor.updateOne({ _id: d.doctor._id }, { $set: { approvalStatus: 'rejected' } }) },
-  { name: 'recording consent not current', status: 403, code: 'recording_consent', apply: () => PlatformSetting.updateOne({}, { $set: { recordingConsentVersion: '99' } }, { upsert: true }) },
+  { name: 'recording consent not current', status: 403, code: 'consent_required', apply: () => PlatformSetting.updateOne({}, { $set: { recordingConsentVersion: '99' } }, { upsert: true }) },
   { name: 'rates not approved', status: 422, code: 'rates_not_approved', apply: (d) => Doctor.updateOne({ _id: d.doctor._id }, { $set: { consultationRateNightPaise: null } }) },
 ];
 
@@ -60,8 +62,10 @@ describe('online eligibility: availability, socket connect and heartbeat apply t
       await blocker.apply(h);
       const res = await availability(h);
       expect(res.status).toBe(blocker.status);
+      expect(res.body.meta.code).toBe(blocker.code);
+      expect(res.body.message).toBeTruthy();
       expect(await online(h)).toBe(false);
-      if (blocker.code === 'recording_consent') {
+      if (blocker.code === 'consent_required') {
         expect(res.body.meta?.errorSources?.[0]?.path ?? res.body.errorSources?.[0]?.path).toBe('recordingConsent');
         await PlatformSetting.updateOne({}, { $set: { recordingConsentVersion: '1' } });
       }
@@ -79,7 +83,7 @@ describe('online eligibility: availability, socket connect and heartbeat apply t
       expect(await online(c)).toBe(false);
       expect(info.mock.calls.some((call) => call[1] === 'doctor not put online' && (call[0] as { reason: string }).reason === blocker.code)).toBe(true);
       info.mockRestore();
-      if (blocker.code === 'recording_consent') await PlatformSetting.updateOne({}, { $set: { recordingConsentVersion: '1' } });
+      if (blocker.code === 'consent_required') await PlatformSetting.updateOne({}, { $set: { recordingConsentVersion: '1' } });
 
       // Online while eligible; becomes blocked; the key expires; the heartbeat must not revive it.
       const r = await makeDoctor({ online: false });
@@ -92,7 +96,7 @@ describe('online eligibility: availability, socket connect and heartbeat apply t
       rs.emit('presence');
       await settle();
       expect(await online(r)).toBe(false);
-      if (blocker.code === 'recording_consent') await PlatformSetting.updateOne({}, { $set: { recordingConsentVersion: '1' } });
+      if (blocker.code === 'consent_required') await PlatformSetting.updateOne({}, { $set: { recordingConsentVersion: '1' } });
     });
   }
 
@@ -114,5 +118,14 @@ describe('online eligibility: availability, socket connect and heartbeat apply t
     connect(f);
     await settle();
     expect(await online(f)).toBe(false);
+    // The gate itself names it account_inactive, and its error carries that as the code.
+    expect(await checkOnlineEligibility(String(f.user._id))).toMatchObject({ ok: false, code: 'account_inactive', status: 403 });
+    await expect(assertOnlineEligible(String(f.user._id))).rejects.toMatchObject({ statusCode: 403, code: 'account_inactive' });
+  });
+
+  it('OpenAPI: the error envelope documents meta.code with every code', () => {
+    const doc = buildOpenApiDocument() as unknown as { components: { schemas: Record<string, { properties: { meta: { properties: Record<string, { enum?: string[] }> } } }> } };
+    const code = doc.components.schemas.ErrorEnvelope.properties.meta.properties.code;
+    expect(code.enum).toEqual(expect.arrayContaining(['account_inactive', 'suspended', 'phone_not_verified', 'not_approved', 'consent_required', 'rates_not_approved']));
   });
 });

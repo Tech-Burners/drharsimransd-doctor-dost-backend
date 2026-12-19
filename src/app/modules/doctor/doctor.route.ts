@@ -311,9 +311,9 @@ registerRoute({
     200: { description: '{ isOnline } from Redis after the change' },
     400: { description: 'Validation error' },
     401: { description: 'Not authenticated' },
-    403: { description: 'Not a doctor, phone not verified, suspended, or recording consent not accepted (meta.errorSources[0].path = "recordingConsent")' },
+    403: { description: 'Cannot go online. meta.code: account_inactive, suspended, phone_not_verified, not_approved, or consent_required (also meta.errorSources[0].path = "recordingConsent")' },
     404: { description: 'Doctor profile not found' },
-    422: { description: 'Rates not approved yet' },
+    422: { description: 'Rates not approved yet (meta.code = rates_not_approved)' },
   },
 });
 

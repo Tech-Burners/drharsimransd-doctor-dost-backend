@@ -23,6 +23,7 @@ const globalErrorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   let statusCode = 500;
   let message = 'Something went wrong!';
   let errorSources: TErrorSources = [{ path: '', message: 'Something went wrong' }];
+  let code: string | undefined;
 
   const apply = (s: { statusCode: number; message: string; errorSources: TErrorSources }) => {
     statusCode = s.statusCode;
@@ -42,6 +43,7 @@ const globalErrorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     statusCode = err.statusCode;
     message = err.message;
     errorSources = [{ path: err.path ?? '', message: err.message }];
+    code = err.code;
   } else if (err instanceof MulterError) {
     apply(handelMulterError(err));
   } else if (err instanceof Error) {
@@ -89,6 +91,7 @@ const globalErrorHandler: ErrorRequestHandler = (err, req, res, _next) => {
       data: null,
       meta: {
         requestId: req.id,
+        ...(code ? { code } : {}),
         errorSources,
         stack: config.NODE_ENV === 'development' ? err?.stack : undefined,
       },

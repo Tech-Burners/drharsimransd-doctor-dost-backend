@@ -84,6 +84,7 @@ describe('Recording consent', () => {
     const p = await makePatient(100000, { consent: false });
     const res = await startCall(p.auth, doc.doctor._id);
     expect(res.status).toBe(403);
+    expect(res.body.meta.code).toBe('consent_required');
     expect(res.body.meta.errorSources[0].path).toBe('recordingConsent');
     expect(await Call.countDocuments({ patientId: p.user._id })).toBe(0);
 
@@ -120,6 +121,7 @@ describe('Recording consent', () => {
     await withPayout(doc.doctor._id);
     const res = await goOnline(doc.auth);
     expect(res.status).toBe(403);
+    expect(res.body.meta.code).toBe('consent_required');
     expect(res.body.meta.errorSources[0].path).toBe('recordingConsent');
     expect(await presenceService.goOnline(String(doc.user._id))).toBeNull();
     expect(await presenceService.isOnline(String(doc.doctor._id))).toBe(false);

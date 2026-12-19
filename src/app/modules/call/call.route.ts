@@ -36,6 +36,7 @@ registerRoute({
   responses: {
     201: { description: '{ callId, channelName, agoraAppId, agoraUid, agoraToken, ratePaisePerMin, maxAffordableSeconds, photoCount, ... }' },
     402: { description: 'Wallet balance too low (no call is created)' },
+    403: { description: 'Recording consent not accepted or stale (meta.code = consent_required, meta.errorSources[0].path = "recordingConsent")' },
     404: { description: 'Doctor not found or not approved, or a photo not found (expired, or not yours)' },
     409: { description: 'Doctor offline or busy, you already have a call in progress, or a photo is already on another call' },
     422: { description: 'Doctor has no rate, urgent calls are not available (rate missing / zero / invalid), or too many photos' },
