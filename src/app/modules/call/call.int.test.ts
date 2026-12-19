@@ -12,6 +12,7 @@ import {
 } from '../../../test/helpers/callFixtures';
 import { Call } from './call.model';
 import { callService } from './call.service';
+import { logger } from '../../../shared/logger';
 import { backfillCallPrescriptionStatus } from '../../DB/backfillCallPrescriptionStatus';
 import { runCallSweep } from './call.sweep';
 import { PlatformSetting } from '../platformSetting/platformSetting.model';
@@ -503,6 +504,40 @@ describe('Phase 6A: call lifecycle', () => {
       await callService.accept({ userId: String(doc.user._id), role: 'doctor' }, out.callId);
       return (await reload(out.callId))!;
     };
+
+    it('one info log line per verified event: stored / duplicate / ignored with reason; never a secret or token', async () => {
+      const call = await activeCall();
+      const info = jest.spyOn(logger, 'info');
+      try {
+        const send = async (body: object) => {
+          const raw = JSON.stringify(body);
+          expect((await post(raw, { 'Agora-Signature-V2': sig.v2(raw) })).status).toBe(200);
+        };
+        const lines = () => info.mock.calls.filter((c) => typeof c[1] === 'string' && (c[1] as string).startsWith('agora webhook'));
+
+        const join = envelope(call.agoraChannelName, call.agoraUidPatient, 107, 1, 1_700_000_000);
+        await send(join);
+        await send(join); // Agora retry
+        await send(envelope(call.agoraChannelName, call.agoraUidDoctor, 108, 2, 1_700_000_060));
+        await send(envelope('test_webhook', '1234', 107, 1, 1_700_000_000));
+        await send(envelope(call.agoraChannelName, '99999', 107, 3, 1_700_000_000));
+
+        const objs = lines().map((c) => c[0] as Record<string, unknown>);
+        expect(objs).toHaveLength(5);
+        expect(objs[0]).toMatchObject({ channelName: call.agoraChannelName, uid: call.agoraUidPatient, eventType: '107', event: 'join', result: 'stored', callId: String(call._id), finalizeScheduled: false });
+        expect(objs[1]).toMatchObject({ result: 'duplicate', event: 'join' });
+        expect(objs[2]).toMatchObject({ uid: call.agoraUidDoctor, eventType: '108', event: 'leave', result: 'stored', finalizeScheduled: true });
+        expect(objs[3]).toMatchObject({ channelName: 'test_webhook', result: 'ignored', reason: 'unknown channel' });
+        expect(objs[4]).toMatchObject({ uid: '99999', result: 'ignored', reason: 'uid is not a party of the call' });
+        expect(lines().map((c) => c[1])).toEqual(['agora webhook stored', 'agora webhook duplicate', 'agora webhook stored', 'agora webhook ignored', 'agora webhook ignored']);
+
+        const logged = JSON.stringify(lines());
+        expect(logged).not.toContain(SECRET);
+        expect(logged).not.toMatch(/signature|token|raw|notice-/i);
+      } finally {
+        info.mockRestore();
+      }
+    });
 
     it('drops a request with a missing, wrong or tampered signature: nothing is stored', async () => {
       const call = await activeCall();

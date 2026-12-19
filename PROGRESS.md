@@ -78,6 +78,8 @@ failures logged via pino with code / response / host, missing credentials report
 (development only, refused in production) writes the email text, code included, to the log. `npm run dev:test-email`.
 Still by design: no mail for a resend inside the 60 s cooldown, or for register with an existing email.
 
+**Agora webhook log line (2026-12-19).** Every verified Agora event logs ONE info line `agora webhook stored|duplicate|ignored` with channelName, uid, eventType, event (join / leave / other), callId, and reason (ignored) or finalizeScheduled (stored). Only identifiers from the event: never headers, signature, secret, tokens or the raw body. Signature failures stay a warn (401).
+
 **App step 3 (2026-12-19).** GET /doctors `?search=` (1..60 chars, case-insensitive substring, regex characters
 literal): doctor name through `User { role, name }` index, or specialty (enum values, underscores read as spaces);
 combines with specialty / online / paging; no match = empty page. Public cards (GET /doctors, /doctors/:id, favourites)

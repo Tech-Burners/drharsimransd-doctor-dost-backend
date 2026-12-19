@@ -54,8 +54,24 @@ export const agoraCallWebhook = catchAsync(async (req: Request, res: Response) =
 
   const eventType = String(envelope.eventType);
   const payload = envelope.payload ?? {};
+
+  // ONE info line per verified event. Only identifiers from the event itself: never the headers,
+  // the signature, the secret, a token or the raw body.
+  const field = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, 128) : null);
+  const logEvent = (result: 'stored' | 'duplicate' | 'ignored', extra: Record<string, unknown> = {}) =>
+    logger.info(
+      {
+        channelName: field(payload.channelName),
+        uid: field(payload.uid),
+        eventType,
+        event: JOIN_EVENT_TYPES.has(eventType) ? 'join' : LEAVE_EVENT_TYPES.has(eventType) ? 'leave' : 'other',
+        result,
+        ...extra,
+      },
+      `agora webhook ${result}`,
+    );
   const ignored = (reason: string) => {
-    logger.debug({ reason, eventType }, 'agora event ignored');
+    logEvent('ignored', { reason });
     res.status(httpStatus.OK).json({ success: true, message: 'ignored', data: { reason }, meta: null });
   };
 
@@ -92,15 +108,18 @@ export const agoraCallWebhook = catchAsync(async (req: Request, res: Response) =
     });
   } catch (err) {
     if ((err as { code?: number }).code === 11000) {
+      logEvent('duplicate', { callId: String(call._id) });
       return void res.status(httpStatus.OK).json({ success: true, message: 'duplicate', data: { duplicate: true }, meta: null });
     }
     throw err; // a 5xx makes Agora retry, which is what we want for a storage failure
   }
 
   // A leave may end the call. Wait a few seconds first so a quick rejoin is not mistaken for the end.
-  if (LEAVE_EVENT_TYPES.has(eventType) && call.status === CALL_STATUS.ACTIVE) {
+  const finalizeScheduled = LEAVE_EVENT_TYPES.has(eventType) && call.status === CALL_STATUS.ACTIVE;
+  if (finalizeScheduled) {
     await tryJob('finalize', (j) => j.scheduleFinalize(String(call._id), providerEventId.replace(/[^A-Za-z0-9_-]/g, '-')));
   }
+  logEvent('stored', { callId: String(call._id), callStatus: call.status, finalizeScheduled });
 
   res.status(httpStatus.OK).json({ success: true, message: 'ok', data: { stored: true }, meta: null });
 });
