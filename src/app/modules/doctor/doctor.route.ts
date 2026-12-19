@@ -91,6 +91,32 @@ adminDoctorRoutes.post(
   doctorController.unsuspend,
 );
 
+// Last, so /usage is never read as an id.
+adminDoctorRoutes.get(
+  '/:id',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.idSchema),
+  doctorController.getForAdmin,
+);
+
+registerRoute({
+  method: 'get',
+  path: '/admin/doctors/{id}',
+  tags: ['admin'],
+  summary:
+    'Admin only, read only. One doctor (by doctor id): the GET /admin/doctors row fields, plus rates { day, night, approved, pendingRequest }, the latest verification, callsEnded (completed or ended for low balance), and profile (the GET /doctor/me profile shape: bank account number masked, certificateUrl / signatureUrl short-lived signed URLs)',
+  security: [{ bearerAuth: [] }],
+  request: { params: z.object({ id: z.string() }) },
+  responses: {
+    200: { description: 'The doctor' },
+    400: { description: 'Invalid id' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+    404: { description: 'Doctor not found' },
+  },
+});
+
 // Public. A signed-in patient's token (optional) only adds isFavourite; it protects nothing.
 doctorPublicRoutes.get(
   '/',

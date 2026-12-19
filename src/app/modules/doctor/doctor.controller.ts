@@ -142,6 +142,11 @@ const getRetainerUsage = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Usage retrieved successfully', data });
 });
 
+const getForAdmin = catchAsync(async (req: Request, res: Response) => {
+  const data = await doctorService.getForAdmin(req.params.id);
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Doctor retrieved successfully', data });
+});
+
 const suspend = catchAsync(async (req: Request, res: Response) => {
   const data = await suspensionService.suspend(actorOf(req), req.params.id, req.body.reason);
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Doctor suspended', data });
@@ -153,6 +158,7 @@ const unsuspend = catchAsync(async (req: Request, res: Response) => {
 });
 
 export const doctorController = {
+  getForAdmin,
   getMonthlyEarnings,
   suspend,
   unsuspend,

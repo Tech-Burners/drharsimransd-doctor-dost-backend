@@ -114,4 +114,28 @@ describe('admin dashboard gaps 6, 7, 9', () => {
     expect((await list({ doctorId: 'nope' })).status).toBe(400);
   });
 
+  // ------------------------------------------------------------------- gap 9
+  it('GET /admin/doctors/:id: one doctor with rates, verification, documents; /usage still routes', async () => {
+    const d = await makeDoctor({ online: false });
+    await RateRequest.create({ doctorId: d.doctor._id, requestedDayPaise: 2200, requestedNightPaise: 3200, status: 'pending' });
+    await DoctorVerification.create({ doctorId: d.doctor._id, certificatePath: '/uploads/profile/c.pdf', attemptNo: 1, status: 'approved', submittedAt: new Date(), reviewedAt: new Date() });
+    const auth = await adminAuth();
+
+    const res = await request(app).get(`/api/v1/admin/doctors/${d.doctor._id}`).set(auth);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      id: String(d.doctor._id),
+      userId: String(d.user._id),
+      email: d.user.email,
+      rates: { approved: true, pendingRequest: { requested: { consultationRateDayPaise: 2200 } } },
+      verification: { attemptNo: 1, status: 'approved' },
+      callsEnded: 0,
+      profile: { certificateUrl: null },
+    });
+    expect(JSON.stringify(res.body)).not.toMatch(/password|"pan"/);
+
+    expect((await request(app).get('/api/v1/admin/doctors/usage').set(auth)).status).toBe(200);
+    expect((await request(app).get(`/api/v1/admin/doctors/${new mongoose.Types.ObjectId()}`).set(auth)).status).toBe(404);
+    expect((await request(app).get(`/api/v1/admin/doctors/${d.doctor._id}`).set(d.auth)).status).toBe(403);
+  });
 });

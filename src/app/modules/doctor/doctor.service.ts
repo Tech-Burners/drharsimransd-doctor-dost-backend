@@ -646,7 +646,70 @@ const getMonthlyEarnings = async (actor: Actor, months: number, now: Date = new 
   };
 };
 
+/**
+ * Admin: one doctor (dashboard gap 9). The admin doctor list row, plus the profile, the private
+ * documents by short-lived signed URL, the latest verification, the pending rate request and the
+ * count of ended calls. Read only. The bank account number is masked, as on the doctor's own
+ * profile; the full destination is on each withdrawal request, where it is needed.
+ */
+const getForAdmin = async (doctorId: string) => {
+  if (!Types.ObjectId.isValid(doctorId)) throw new AppError(httpStatus.BAD_REQUEST, 'Invalid doctor id');
+  const doctor = await Doctor.findById(doctorId);
+  if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
+  const [user, pending, latest, callsEnded] = await Promise.all([
+    User.findById(doctor.userId).select('name email phone phoneVerified emailVerified status profileImage gender dateOfBirth createdAt').lean(),
+    RateRequest.findOne({ doctorId: doctor._id, status: RATE_REQUEST_STATUS.PENDING }).lean(),
+    DoctorVerification.findOne({ doctorId: doctor._id }).sort({ attemptNo: -1 }).lean(),
+    Call.countDocuments({ doctorId: doctor._id, status: { $in: [CALL_STATUS.COMPLETED, CALL_STATUS.ENDED_LOW_BALANCE] } }),
+  ]);
+  const day = doctor.consultationRateDayPaise ?? null;
+  const night = doctor.consultationRateNightPaise ?? null;
+  return {
+    id: String(doctor._id),
+    userId: String(doctor.userId),
+    name: user?.name ?? '',
+    email: user?.email ?? null,
+    phone: user?.phone || null,
+    phoneVerified: Boolean(user?.phoneVerified),
+    emailVerified: Boolean(user?.emailVerified),
+    userStatus: user?.status ?? null,
+    profileImage: user?.profileImage || null,
+    gender: user?.gender ?? null,
+    dateOfBirth: user?.dateOfBirth ?? null,
+    approvalStatus: doctor.approvalStatus,
+    suspension: doctor.suspension ?? null,
+    payoutMode: doctor.payoutMode,
+    isOnline: doctor.isOnline,
+    lastOnlineAt: doctor.lastOnlineAt ?? null,
+    commissionPercent: doctor.commissionPercent ?? null,
+    ratingAvg: doctor.ratingAvg,
+    ratingCount: doctor.ratingCount,
+    reviewsPublic: doctor.reviewsPublic ?? false,
+    rates: {
+      consultationRateDayPaise: day,
+      consultationRateNightPaise: night,
+      approved: day != null && night != null,
+      rateUpdatedAt: doctor.rateUpdatedAt ?? null,
+      pendingRequest: pending ? toRateRequestView(pending) : null,
+    },
+    verification: latest
+      ? {
+          id: String(latest._id),
+          attemptNo: latest.attemptNo,
+          status: latest.status,
+          submittedAt: latest.submittedAt,
+          reviewedAt: latest.reviewedAt ?? null,
+          rejectionReason: latest.rejectionReason ?? null,
+        }
+      : null,
+    callsEnded,
+    profile: await toOwnProfileView(doctor),
+    createdAt: (doctor as unknown as { createdAt?: Date }).createdAt ?? null,
+  };
+};
+
 export const doctorService = {
+  getForAdmin,
   getMonthlyEarnings,
   getMe,
   updateRates,
