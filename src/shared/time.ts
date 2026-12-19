@@ -64,6 +64,15 @@ export const istMonthRanges = (date: Date, count: number): Array<{ month: string
   return out;
 };
 
+/**
+ * An inclusive range of IST calendar days (yyyy-MM-dd), as real UTC instants: start = IST midnight
+ * opening `fromDay`, end = IST midnight closing `toDay` (exclusive). Either side may be omitted.
+ */
+export const istDayBounds = (fromDay?: string, toDay?: string): { start?: Date; end?: Date } => ({
+  ...(fromDay ? { start: fromZonedTime(`${fromDay}T00:00:00`, IST_TIMEZONE) } : {}),
+  ...(toDay ? { end: istDayRange(fromZonedTime(`${toDay}T00:00:00`, IST_TIMEZONE)).end } : {}),
+});
+
 /** Whole years from a date of birth to `now`, by IST calendar date. null without a dob. */
 export const ageInYears = (dateOfBirth: Date | null | undefined, now: Date): number | null => {
   if (!dateOfBirth) return null;
