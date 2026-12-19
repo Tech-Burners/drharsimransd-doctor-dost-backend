@@ -288,7 +288,7 @@ Closed on 2026-12-15 except research consent; kept here as a record of what was 
 - Errors: one `AppError` class, one global error handler, one response envelope.
 - Soft delete: the shared `softDeletePlugin`, never per-model hooks. Financial, audit and
   allowance collections have **no** soft delete: `Call`, `WalletLedger`, `DoctorEarning`,
-  `PaymentOrder`, `RecordingAccessLog`, `ShortCallAllowance`, `DoctorLedgerAdjustment` (also append-only), `OutboxEvent`, `DoctorOnlineSession`, `RetainerPeriod` (also append-only), `ReconciliationFinding`, `AlertDigest`, `RateRequest` (never deleted), `CallPhoto` (hard-deleted by retention, the 24 h cleanup and erasure, never soft-deleted), `CallPhotoAccessLog` (append-only), `UserConsent` (append-only), `PatientFavourite` (hard-deleted when the patient removes it).
+  `PaymentOrder`, `RecordingAccessLog`, `ShortCallAllowance`, `DoctorLedgerAdjustment` (also append-only), `OutboxEvent`, `DoctorOnlineSession`, `RetainerPeriod` (also append-only), `ReconciliationFinding`, `AlertDigest`, `RateRequest` (never deleted), `CallPhoto` (hard-deleted by retention, the 24 h cleanup and erasure, never soft-deleted), `CallPhotoAccessLog` (append-only), `PrescriptionAccessLog` (append-only), `UserConsent` (append-only), `PatientFavourite` (hard-deleted when the patient removes it).
 - Timezone: all rate-window logic evaluates in `Asia/Kolkata` on the server. Store UTC.
   Every window comparison goes through `src/shared/time.ts`, which wraps `date-fns-tz`.
   No raw `Date` arithmetic on hours anywhere — that is how an off-by-an-hour billing bug

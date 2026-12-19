@@ -19,4 +19,21 @@ const getOne = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Prescription fetched successfully', data });
 });
 
-export const prescriptionController = { submit, getOne };
+const adminList = catchAsync(async (req: Request, res: Response) => {
+  const q = prescriptionBodies.adminListQuery.parse(req.query);
+  const { rows, meta } = await prescriptionService.listForAdmin(q);
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Prescriptions', data: rows, meta });
+});
+
+const adminGetOne = catchAsync(async (req: Request, res: Response) => {
+  const q = prescriptionBodies.adminGetQuery.parse(req.query);
+  const data = await prescriptionService.getForAdmin(actorOf(req), req.params.callId, {
+    reason: q.reason,
+    note: q.note,
+    ipAddress: req.ip ?? '',
+    userAgent: req.get('user-agent') ?? '',
+  });
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Prescription fetched successfully', data });
+});
+
+export const prescriptionController = { submit, getOne, adminList, adminGetOne };

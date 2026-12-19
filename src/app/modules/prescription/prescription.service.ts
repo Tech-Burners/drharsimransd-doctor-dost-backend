@@ -37,6 +37,8 @@ import { Prescription } from './prescription.model';
 import { renderPrescriptionPdf } from './prescription.pdf';
 import { doctorDocumentService } from '../doctor/doctorDocument.service';
 import { SubmitPrescriptionInput } from './prescription.validation';
+import { PrescriptionAccessLog } from './prescriptionAccessLog.model';
+import { RECORDING_ACCESS_REASON } from '../recordingAccessLog/recordingAccessLog.constants';
 
 type Actor = { userId: string; role?: string };
 
@@ -226,6 +228,14 @@ const getForParty = async (actor: Actor, callId: string) => {
 
   const p = await Prescription.findOne({ callId }).lean();
   if (!p) throw new AppError(httpStatus.NOT_FOUND, 'Prescription not found');
+  return contentView(p, callId);
+};
+
+type PrescriptionRow = NonNullable<Awaited<ReturnType<typeof loadPrescription>>>;
+const loadPrescription = (callId: string) => Prescription.findOne({ callId }).lean();
+
+/** The content and a short-lived signed PDF URL. Shared by the parties' and the admin's views. */
+const contentView = async (p: PrescriptionRow, callId: string) => {
   if (!p.pdfObjectKey) throw new AppError(httpStatus.NOT_FOUND, 'The prescription document is not available');
 
   let url: string;
@@ -252,6 +262,91 @@ const getForParty = async (actor: Actor, callId: string) => {
     advice: p.advice,
     pdfUrl: url,
     pdfUrlExpiresInSeconds: config.aws.signedUrlTtlSeconds,
+  };
+};
+
+// ------------------------------------------------------------------- admin
+
+export type AdminPrescriptionQuery = {
+  doctorId?: string;
+  patientId?: string;
+  from?: Date;
+  to?: Date;
+  page: number;
+  limit: number;
+};
+
+/** Admin, read only (dashboard decision 2026-12-17): prescriptions newest first, without content. */
+const listForAdmin = async (q: AdminPrescriptionQuery) => {
+  const filter: Record<string, unknown> = {};
+  if (q.doctorId) filter.doctorId = new Types.ObjectId(q.doctorId);
+  if (q.patientId) filter.patientId = new Types.ObjectId(q.patientId);
+  if (q.from || q.to) filter.submittedAt = { ...(q.from ? { $gte: q.from } : {}), ...(q.to ? { $lte: q.to } : {}) };
+
+  const [total, rows] = await Promise.all([
+    Prescription.countDocuments(filter),
+    Prescription.find(filter)
+      .sort({ submittedAt: -1, _id: -1 })
+      .skip((q.page - 1) * q.limit)
+      .limit(q.limit)
+      .select('callId doctorId patientId submittedAt callEndedEarly doctorNameSnapshot doctorRegistrationNoSnapshot medicines')
+      .lean(),
+  ]);
+  const patients = await User.find({ _id: { $in: rows.map((r) => r.patientId) } }).select('name').lean();
+  const patientName = new Map(patients.map((u) => [String(u._id), u.name ?? '']));
+
+  return {
+    rows: rows.map((r) => ({
+      id: String(r._id),
+      callId: String(r.callId),
+      submittedAt: r.submittedAt,
+      callEndedEarly: r.callEndedEarly,
+      medicineCount: r.medicines?.length ?? 0,
+      doctor: { id: String(r.doctorId), name: r.doctorNameSnapshot, registrationNumber: r.doctorRegistrationNoSnapshot },
+      patient: { id: String(r.patientId), name: patientName.get(String(r.patientId)) ?? '' },
+    })),
+    meta: { page: q.page, limit: q.limit, total, totalPage: Math.max(1, Math.ceil(total / q.limit)) },
+  };
+};
+
+export interface AdminAccessContext {
+  reason?: string;
+  note?: string;
+  ipAddress?: string;
+  userAgent?: string;
+}
+
+/**
+ * Admin, read only: one prescription with its content and a short-lived signed PDF URL. Medical
+ * data, so it is treated like call photos: a reason is required ("other" needs a note) and the
+ * append-only PrescriptionAccessLog row is written BEFORE the content is returned.
+ */
+const getForAdmin = async (actor: Actor, callId: string, ctx: AdminAccessContext = {}) => {
+  if (!Types.ObjectId.isValid(callId)) throw new AppError(httpStatus.BAD_REQUEST, 'Invalid call id');
+  if (!ctx.reason) throw new AppError(httpStatus.BAD_REQUEST, 'An admin must give a reason to view a prescription');
+  if (ctx.reason === RECORDING_ACCESS_REASON.OTHER && !ctx.note?.trim()) {
+    throw new AppError(httpStatus.BAD_REQUEST, 'Describe the reason in note when the reason is "other"');
+  }
+  const p = await loadPrescription(callId);
+  if (!p) throw new AppError(httpStatus.NOT_FOUND, 'Prescription not found');
+  await PrescriptionAccessLog.create({
+    callId: p.callId,
+    prescriptionId: p._id,
+    accessedBy: actor.userId,
+    accessedAs: 'admin',
+    reason: ctx.reason,
+    reasonNote: ctx.note?.trim() ?? '',
+    ipAddress: ctx.ipAddress ?? '',
+    userAgent: ctx.userAgent ?? '',
+    accessedAt: new Date(),
+  });
+  logger.info({ adminId: actor.userId, callId, reason: ctx.reason, event: 'admin_prescription_read' }, 'admin read a prescription');
+  const patient = await User.findById(p.patientId).select('name').lean();
+  return {
+    ...(await contentView(p, callId)),
+    id: String(p._id),
+    doctorId: String(p.doctorId),
+    patient: { id: String(p.patientId), name: patient?.name ?? '' },
   };
 };
 
@@ -331,4 +426,4 @@ const sweep = async (now: Date = new Date()) => {
   return stats;
 };
 
-export const prescriptionService = { submit, getForParty, sendReminder, expire, sweep };
+export const prescriptionService = { submit, getForParty, listForAdmin, getForAdmin, sendReminder, expire, sweep };

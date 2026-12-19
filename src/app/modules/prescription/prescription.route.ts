@@ -29,7 +29,54 @@ prescriptionRoutes.get(
   prescriptionController.getOne,
 );
 
+// Mounted at /admin/prescriptions -> read only
+export const adminPrescriptionRoutes = Router();
+adminPrescriptionRoutes
+  .get('/', authenticate, requireRole(USER_ROLE.ADMIN), validateRequest(prescriptionValidation.adminListSchema), prescriptionController.adminList)
+  .get('/:callId', authenticate, requireRole(USER_ROLE.ADMIN), validateRequest(prescriptionValidation.adminGetSchema), prescriptionController.adminGetOne);
+
 const bearer = [{ bearerAuth: [] }];
+
+registerRoute({
+  method: 'get',
+  path: '/admin/prescriptions',
+  tags: ['admin'],
+  summary: 'Admin only, read only. Prescriptions newest first (by submittedAt), without their content. Filters: doctorId, patientId, from / to on submittedAt (ISO, inclusive); paginated',
+  security: bearer,
+  request: { query: prescriptionBodies.adminListQuery },
+  responses: {
+    200: { description: 'Rows { id, callId, submittedAt, callEndedEarly, medicineCount, doctor { id, name, registrationNumber } (snapshots at submit), patient { id, name } }, meta { page, limit, total, totalPage }' },
+    400: { description: 'Invalid query' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+  },
+});
+
+registerRoute({
+  method: 'get',
+  path: '/admin/prescriptions/{callId}',
+  tags: ['admin'],
+  summary:
+    'Admin only, read only. One prescription by call id: content, doctor snapshot, patient, and a short-lived signed PDF URL. A reason is required (as for call photos); the read is recorded in the append-only PrescriptionAccessLog (admin, reason, note, IP, user agent) before anything is returned. No edit or delete exists',
+  security: bearer,
+  request: {
+    params: prescriptionBodies.prescriptionParams,
+    query: z.object({
+      reason: z
+        .enum(['patient_complaint', 'medico_legal', 'quality_audit', 'other'])
+        .openapi({ description: 'Required (audit-logged)' }),
+      note: z.string().max(500).optional().openapi({ description: 'Required when reason is "other"' }),
+    }),
+  },
+  responses: {
+    200: { description: '{ id, callId, doctorId, patient { id, name }, submittedAt, callEndedEarly, doctor snapshot, chiefComplaint, comorbidities, medicines, advice, pdfUrl, pdfUrlExpiresInSeconds }' },
+    400: { description: 'No reason, an unknown reason, or reason "other" without a note' },
+    401: { description: 'Not authenticated' },
+    403: { description: 'Not an admin' },
+    404: { description: 'No prescription for this call, or its document is not available' },
+    503: { description: 'Document storage unavailable' },
+  },
+});
 
 registerRoute({
   method: 'post',

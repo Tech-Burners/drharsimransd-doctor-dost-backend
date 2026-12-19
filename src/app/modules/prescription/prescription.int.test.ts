@@ -25,6 +25,7 @@ import { Notification } from '../notification/notification.model';
 import { issueTokenPair } from '../auth/auth.tokens';
 import { User } from '../user/user.model';
 import { IdempotencyKey } from '../idempotencyKey/idempotencyKey.model';
+import { PrescriptionAccessLog } from './prescriptionAccessLog.model';
 
 const textOfPdf = (pdf: Buffer): string => {
   const raw = pdf.toString('latin1');
@@ -357,6 +358,57 @@ describe('Phase 7: prescriptions', () => {
   });
 
   // ================================================================ reminder
+  describe('GET /admin/prescriptions (read only, dashboard gap 5)', () => {
+    it('lists without content and returns one with its content and a signed PDF url; admins only', async () => {
+      const { patient, doc, call } = await finishedCall();
+      await submit(doc.auth, call._id);
+      const adminUser = await User.create({ name: 'A', email: 'rxadmin2@example.com', password: 'Str0ng-Passw0rd', role: 'admin' });
+      const admin = { Authorization: `Bearer ${(await issueTokenPair(adminUser)).accessToken}` };
+
+      const list = await request(app).get('/api/v1/admin/prescriptions').set(admin);
+      expect(list.status).toBe(200);
+      expect(list.body.meta.total).toBe(1);
+      expect(list.body.data[0]).toMatchObject({
+        callId: String(call._id),
+        medicineCount: 1,
+        doctor: { id: String(doc.doctor._id), registrationNumber: 'TMC/12345' },
+        patient: { id: String(patient.user._id), name: patient.user.name },
+      });
+      expect(list.body.data[0].medicines).toBeUndefined();
+      expect((await request(app).get('/api/v1/admin/prescriptions').query({ doctorId: String(new mongoose.Types.ObjectId()) }).set(admin)).body.data).toHaveLength(0);
+
+      // A reason is required, and "other" needs a note; nothing is logged for a refused read.
+      const path = `/api/v1/admin/prescriptions/${call._id}`;
+      expect((await request(app).get(path).set(admin)).status).toBe(400);
+      expect((await request(app).get(path).query({ reason: 'curiosity' }).set(admin)).status).toBe(400);
+      expect((await request(app).get(path).query({ reason: 'other' }).set(admin)).status).toBe(400);
+      expect(await PrescriptionAccessLog.countDocuments()).toBe(0);
+
+      const one = await request(app).get(path).query({ reason: 'patient_complaint' }).set(admin).set('User-Agent', 'dash-test');
+      expect(one.status).toBe(200);
+      const logs = await PrescriptionAccessLog.find().lean();
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toMatchObject({ accessedAs: 'admin', reason: 'patient_complaint', reasonNote: '', userAgent: 'dash-test' });
+      expect(String(logs[0].accessedBy)).toBe(String(adminUser._id));
+      expect(String(logs[0].callId)).toBe(String(call._id));
+      await expect(PrescriptionAccessLog.deleteMany({})).rejects.toThrow(/append-only/);
+
+      const other = await request(app).get(path).query({ reason: 'other', note: ' insurer request ' }).set(admin);
+      expect(other.status).toBe(200);
+      expect((await PrescriptionAccessLog.findOne({ reason: 'other' }).lean())!.reasonNote).toBe('insurer request');
+
+      expect(one.body.data).toMatchObject({ callId: String(call._id), patient: { id: String(patient.user._id) }, medicines: [{ name: 'Paracetamol 500' }] });
+      expect(one.body.data.pdfUrl).toMatch(/^https:\/\/storage\.test\/prescriptions\//);
+      expect(one.body.data.pdfObjectKey).toBeUndefined();
+
+      for (const auth of [patient.auth, doc.auth]) {
+        expect((await request(app).get('/api/v1/admin/prescriptions').set(auth)).status).toBe(403);
+        expect((await request(app).get(path).query({ reason: 'medico_legal' }).set(auth)).status).toBe(403);
+      }
+      expect((await request(app).get(`/api/v1/admin/prescriptions/${new mongoose.Types.ObjectId()}`).query({ reason: 'quality_audit' }).set(admin)).status).toBe(404);
+    });
+  });
+
   describe('the 1 hour reminder', () => {
     it('reminds the doctor if the prescription is still pending: an outbox notice, a socket event, and exactly once', async () => {
       const { doc, call } = await finishedCall();

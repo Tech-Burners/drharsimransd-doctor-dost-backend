@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RECORDING_ACCESS_REASON } from '../recordingAccessLog/recordingAccessLog.constants';
 
 const objectId = z.string().regex(/^[a-f0-9]{24}$/, { message: 'Invalid id' });
 
@@ -28,11 +29,30 @@ const submitBody = z
 const callIdParams = z.object({ id: objectId });
 const prescriptionParams = z.object({ callId: objectId });
 
-export const prescriptionBodies = { submitBody, callIdParams, prescriptionParams };
+const adminListQuery = z.object({
+  doctorId: objectId.optional(),
+  patientId: objectId.optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+// Admin read of one prescription: same reasons as call photos and recordings (audit-logged).
+const adminGetQuery = z
+  .object({
+    reason: z.enum(Object.values(RECORDING_ACCESS_REASON) as [string, ...string[]]).optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export const prescriptionBodies = { submitBody, callIdParams, prescriptionParams, adminListQuery, adminGetQuery };
 
 export const prescriptionValidation = {
   submitSchema: z.object({ params: callIdParams, body: submitBody }),
   getSchema: z.object({ params: prescriptionParams }),
+  adminListSchema: z.object({ query: adminListQuery }),
+  adminGetSchema: z.object({ params: prescriptionParams, query: adminGetQuery }),
 };
 
 export type SubmitPrescriptionInput = z.output<typeof submitBody>;
