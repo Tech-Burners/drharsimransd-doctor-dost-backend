@@ -71,6 +71,13 @@ withdrawals untouched (they never read approvalStatus). Admin doctor list carrie
 /doctor/me `suspension { suspendedAt, reason }`. CLAUDE.md: table 2 row, decision 45, suspended vs
 blocked table.
 
+**Account email fix (2026-12-19).** `utils/mailSender.ts` was hardwired to GoDaddy (smtpout.secureserver.net:465)
+and swallowed errors with console.error, so OTP mails failed silently with any other provider. Now: host / port / secure
+from `SMTP_*` (same as the alert mailer; user / pass fall back to `NODEMAILER_HOST_*`), one cached transport,
+failures logged via pino with code / response / host, missing credentials reported without trying. `EMAIL_MODE=log`
+(development only, refused in production) writes the email text, code included, to the log. `npm run dev:test-email`.
+Still by design: no mail for a resend inside the 60 s cooldown, or for register with an existing email.
+
 **App step 3 (2026-12-19).** GET /doctors `?search=` (1..60 chars, case-insensitive substring, regex characters
 literal): doctor name through `User { role, name }` index, or specialty (enum values, underscores read as spaces);
 combines with specialty / online / paging; no match = empty page. Public cards (GET /doctors, /doctors/:id, favourites)

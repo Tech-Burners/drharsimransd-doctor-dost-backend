@@ -85,6 +85,20 @@ export const parseStorageDriver = (raw: string | undefined, production: boolean)
   if (v === 'local' && production) throw new Error('STORAGE_DRIVER=local is for development only and is refused in production');
   return v;
 };
+// Account emails (OTP codes, password reset, contact form). EMAIL_MODE: "smtp" (default) sends through
+// SMTP_HOST / SMTP_PORT / SMTP_SECURE / SMTP_USER / SMTP_PASS (user and password fall back to
+// NODEMAILER_HOST_EMAIL / NODEMAILER_HOST_PASS; host defaults to GoDaddy). "log" (development only)
+// writes the email, OTP code included, to the server log instead; refused in production.
+export const parseEmailMode = (raw: string | undefined, production: boolean): 'smtp' | 'log' => {
+  const v = (raw || 'smtp').trim().toLowerCase();
+  if (v !== 'smtp' && v !== 'log') throw new Error(`EMAIL_MODE must be "smtp" or "log", got "${raw}"`);
+  if (v === 'log' && production) throw new Error('EMAIL_MODE=log writes OTP codes to the log and is refused in production');
+  return v;
+};
+const email = {
+  mode: parseEmailMode(process.env.EMAIL_MODE, process.env.NODE_ENV === 'production'),
+};
+
 // Payment provider for wallet top-ups. "razorpay" (default) creates real orders and is credited by
 // the verified webhook. "simulated" (development only, refused in production) creates fake
 // orders and lets the patient finish them with POST /dev/payments/:orderId/simulate, which runs
@@ -189,6 +203,7 @@ export default {
   aws,
   storage,
   payments,
+  email,
 
   // Email
   nodemailer_host_email: process.env.NODEMAILER_HOST_EMAIL,

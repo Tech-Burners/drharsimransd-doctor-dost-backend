@@ -242,7 +242,7 @@ The full, commented list is in [env.example](env.example). Groups:
 | Storage | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_SIGNED_URL_TTL_SECONDS` |
 | Payments (development only) | `PAYMENT_PROVIDER=simulated`: fake top-up orders, finished by `POST /api/v1/dev/payments/:orderId/simulate { outcome }` through the webhook crediting code. Refused in production; default `razorpay` |
 | Storage (development only) | `STORAGE_DRIVER=local` keeps objects on disk instead of S3 (refused in production); `LOCAL_STORAGE_DIR` (default `.local-storage`), `LOCAL_STORAGE_SIGNING_SECRET` (optional), `API_PUBLIC_URL` (origin of the signed links; set it to your LAN address to test from a phone) |
-| Email | `NODEMAILER_HOST_EMAIL`, `NODEMAILER_HOST_PASS`, `CONTACT_EMAIL`, `LOGO_URL`, `ALERT_EMAIL` |
+| Email | `NODEMAILER_HOST_EMAIL`, `NODEMAILER_HOST_PASS`, `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` (default GoDaddy), `EMAIL_MODE` (`smtp`; `log` = development only, emails with their codes go to the log), `CONTACT_EMAIL`, `LOGO_URL`, `ALERT_EMAIL` |
 | Monitoring | `SENTRY_DSN`, `LOG_LEVEL`, `LOG_PRETTY` |
 | Tuning | `PRESENCE_TTL_SECONDS`, `PRESENCE_SWEEP_SECONDS`, `CALL_COOLDOWN_SECONDS`, `CALL_ORPHAN_GRACE_SECONDS` |
 | Home page monitor | `MONITOR_USERNAME`, `MONITOR_PASSWORD` |
@@ -266,6 +266,7 @@ SMS credentials. `.env` and `.env.*` are git-ignored; `env.example` is tracked.
 | `npm run migrate:doctor-documents [-- --dry-run]` | Move doctor certificates and signatures left in `public/uploads` by older uploads into private storage (once per environment, production included; see docs/DEPLOYMENT.md) |
 | `npm run dev:make-admin -- <email> [password]` | **Dev only.** Create an admin (random password printed if none given), or promote an existing patient account |
 | `npm run dev:approve-doctor -- <doctor email>` | **Dev only.** Approve the doctor's latest pending verification and pending rate request through the admin services, then print what still blocks going online |
+| `npm run dev:test-email -- you@example.com` | **Dev only.** Log in to the SMTP server and send one test email; prints the server's exact error if either fails |
 | `npm run dev:reset-limits -- [email or phone]` | **Dev only.** Clear the Redis rate-limit counters and OTP cooldowns: all of them, or only one account's / phone's. The limits are unchanged |
 | `npm test` | All tests |
 | `npm run test:unit` | Unit tests only (skips `*.int.test.ts`) |
