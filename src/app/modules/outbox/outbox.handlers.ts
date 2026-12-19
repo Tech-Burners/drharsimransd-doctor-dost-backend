@@ -159,6 +159,30 @@ export const outboxHandlers: OutboxHandlers = {
     });
   },
 
+  [OUTBOX_EVENT_TYPE.VERIFICATION_SUBMITTED_ADMIN_NOTICE]: async (event) => {
+    const p = event.payload as { userId: string; verificationId: string; doctorId: string; doctorName: string; attemptNo: number };
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.VERIFICATION,
+      title: 'New verification to review',
+      body: `${p.doctorName || 'A doctor'} submitted verification${p.attemptNo > 1 ? ` (attempt ${p.attemptNo})` : ''}.`,
+      data: { kind: 'verification_submitted', ...p },
+      outboxEventId: String(event._id),
+    });
+  },
+
+  [OUTBOX_EVENT_TYPE.WITHDRAWAL_REQUESTED_ADMIN_NOTICE]: async (event) => {
+    const p = event.payload as { userId: string; withdrawalId: string; doctorId: string; doctorName: string; amountPaise: number; method: string };
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.WITHDRAWAL,
+      title: 'New withdrawal request',
+      body: `${p.doctorName || 'A doctor'} requested ${formatRupees(p.amountPaise)} by ${p.method === 'upi' ? 'UPI' : 'bank transfer'}.`,
+      data: { kind: 'withdrawal_requested', ...p },
+      outboxEventId: String(event._id),
+    });
+  },
+
   [OUTBOX_EVENT_TYPE.RATE_REQUEST_DECIDED_DOCTOR_NOTICE]: async (event) => {
     const p = event.payload as {
       userId: string; requestId: string; status: 'approved' | 'rejected';

@@ -129,7 +129,38 @@ const destinationFor = (doctor: DoctorPayoutFields, wanted?: string): Record<str
   throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Choose bank transfer or UPI and add the details to your profile first');
 };
 
-const request = async (actor: Actor, input: WithdrawalRequestInput) =>
+/**
+ * After the request commits, every active admin gets an in-app notice (dashboard gap 8). Outside the
+ * session, like the rate request notice: the request is the record, the pending count is the fallback.
+ */
+const request = async (actor: Actor, input: WithdrawalRequestInput) => {
+  const result = await requestInSession(actor, input);
+  if (result.created) {
+    const [doctor, user, admins] = await Promise.all([
+      Doctor.findOne({ userId: actor.userId }).select('_id').lean(),
+      User.findById(actor.userId).select('name').lean(),
+      User.find({ role: USER_ROLE.ADMIN, status: USER_STATUS.ACTIVE }).select('_id').lean(),
+    ]);
+    await outboxService.addEvents(
+      undefined,
+      admins.map((a) => ({
+        type: OUTBOX_EVENT_TYPE.WITHDRAWAL_REQUESTED_ADMIN_NOTICE,
+        dedupeKey: `withdrawal:${result.withdrawalId}:requested:${String(a._id)}`,
+        payload: {
+          userId: String(a._id),
+          withdrawalId: result.withdrawalId,
+          doctorId: doctor ? String(doctor._id) : null,
+          doctorName: user?.name ?? '',
+          amountPaise: result.amountPaise,
+          method: result.destination?.type ?? null,
+        },
+      })),
+    );
+  }
+  return result;
+};
+
+const requestInSession = async (actor: Actor, input: WithdrawalRequestInput) =>
   runInTransaction(async (session) => {
     const doctor = await Doctor.findOne({ userId: actor.userId }).session(session);
     if (!doctor) throw new AppError(httpStatus.FORBIDDEN, 'Only a doctor can withdraw');

@@ -9,6 +9,8 @@ import { DOCTOR_APPROVAL_STATUS } from '../doctor/doctor.constants';
 import { assertDoctorMayBeApproved, assertDoctorPhoneVerified } from '../doctor/doctor.gate';
 import { OUTBOX_EVENT_TYPE } from '../outbox/outbox.model';
 import { outboxService } from '../outbox/outbox.service';
+import { User } from '../user/user.model';
+import { USER_ROLE, USER_STATUS } from '../user/user.constants';
 import { DoctorVerification } from './doctorVerification.model';
 import { VERIFICATION_STATUS } from './doctorVerification.constants';
 import { VerificationDecideInput } from './doctorVerification.validation';
@@ -21,6 +23,19 @@ import { RATE_REQUEST_STATUS } from '../rateRequest/rateRequest.constants';
 import { toRateRequestView } from '../rateRequest/rateRequest.view';
 
 type Actor = { userId: string; role?: string };
+
+/**
+ * An in-app notice to every active admin (dashboard gap 8). Written after the attempt is saved,
+ * outside any session, like the rate request notice: the attempt itself is the record, the pending
+ * count on GET /admin/stats/overview is the fallback, and the dedupe key makes a retry harmless.
+ */
+const notifyAdmins = async (type: (typeof OUTBOX_EVENT_TYPE)[keyof typeof OUTBOX_EVENT_TYPE], key: string, payload: Record<string, unknown>) => {
+  const admins = await User.find({ role: USER_ROLE.ADMIN, status: USER_STATUS.ACTIVE }).select('_id').lean();
+  await outboxService.addEvents(
+    undefined,
+    admins.map((a) => ({ type, dedupeKey: `${key}:${String(a._id)}`, payload: { userId: String(a._id), ...payload } })),
+  );
+};
 
 const toOwnAttemptView = (row: {
   _id: unknown;
@@ -101,6 +116,12 @@ const submit = async (actor: Actor) => {
       attemptNo,
       status: VERIFICATION_STATUS.PENDING,
       submittedAt: new Date(),
+    });
+    await notifyAdmins(OUTBOX_EVENT_TYPE.VERIFICATION_SUBMITTED_ADMIN_NOTICE, `verification:${created._id}:submitted`, {
+      verificationId: String(created._id),
+      doctorId: String(doctor._id),
+      doctorName: (await User.findById(actor.userId).select('name').lean())?.name ?? '',
+      attemptNo,
     });
     return { ...toOwnAttemptView(created), certificateUrl: await doctorDocumentService.signedUrl(certificatePath) };
   } catch (err) {

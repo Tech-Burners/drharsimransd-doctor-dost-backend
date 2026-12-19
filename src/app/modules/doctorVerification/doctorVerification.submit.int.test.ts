@@ -7,6 +7,7 @@ import { Doctor } from '../doctor/doctor.model';
 import { User } from '../user/user.model';
 import { DoctorVerification } from './doctorVerification.model';
 import { VERIFICATION_STATUS } from './doctorVerification.constants';
+import { OutboxEvent } from '../outbox/outbox.model';
 
 describe('Phase 8: POST /doctor/verification', () => {
   useTestDb();
@@ -26,6 +27,16 @@ describe('Phase 8: POST /doctor/verification', () => {
     );
     return d;
   };
+
+  it('notifies every active admin in-app, once per attempt (dashboard gap 8)', async () => {
+    const admin = await User.create({ name: 'Admin', email: 'vs-admin@example.com', password: 'Str0ng-Passw0rd', role: 'admin' });
+    const { doctor, auth, user } = await withCert();
+    const res = await submit(auth);
+    expect(res.status).toBe(201);
+    const events = await OutboxEvent.find({ type: 'verification.submitted_admin_notice' }).lean();
+    expect(events).toHaveLength(1);
+    expect(events[0].payload).toMatchObject({ userId: String(admin._id), verificationId: res.body.data.id, doctorId: String(doctor._id), doctorName: user.name, attemptNo: 1 });
+  });
 
   it('creates the first attempt from Doctor.certificatePath', async () => {
     const { doctor, auth } = await withCert();

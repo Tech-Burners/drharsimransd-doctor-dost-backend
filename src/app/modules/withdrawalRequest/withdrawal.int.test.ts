@@ -473,6 +473,27 @@ describe('Phase 7: earnings and withdrawals', () => {
     });
   });
 
+  describe('admin notice of a new request (dashboard gap 8)', () => {
+    it('every active admin gets one in-app notice; a blocked admin none; the retainer message none', async () => {
+      const a1 = await adminAuth();
+      const a2 = await adminAuth();
+      const blocked = await adminAuth();
+      await User.updateOne({ _id: blocked.user._id }, { $set: { status: 'blocked' } });
+      const d = await payoutDoctor();
+      await earn(d.doctor._id, 20000);
+      const res = await withdraw(d.auth, { amountPaise: 15000 });
+      expect(res.status).toBe(201);
+
+      const events = await OutboxEvent.find({ type: 'withdrawal.requested_admin_notice' }).lean();
+      expect(events.map((e) => e.payload.userId).sort()).toEqual([String(a1.user._id), String(a2.user._id)].sort());
+      expect(events[0].payload).toMatchObject({ withdrawalId: res.body.data.withdrawalId, doctorId: String(d.doctor._id), doctorName: d.user.name, amountPaise: res.body.data.amountPaise });
+
+      const r = await makeDoctor({ online: false, payoutMode: 'retainer' });
+      expect((await withdraw(r.auth, { amountPaise: 10000 })).body.data.created).toBe(false);
+      expect(await OutboxEvent.countDocuments({ type: 'withdrawal.requested_admin_notice' })).toBe(2);
+    });
+  });
+
   describe('GET /admin/withdrawals', () => {
     it('lists the queue, pending first and oldest first, with the FULL payout details the admin needs', async () => {
       const a = await payoutDoctor();
