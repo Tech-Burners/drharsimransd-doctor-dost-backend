@@ -36,12 +36,18 @@ export class SmsDeliveryError extends Error {
 
 const maskPhone = (to: string): string => (to.length <= 4 ? '****' : `${'*'.repeat(to.length - 4)}${to.slice(-4)}`);
 
-/** Logs the message. Development and tests only. */
+/**
+ * Development only (refused in production by createProvider). Logs the message, and prints one
+ * plain line with the number and the code straight to the terminal, whatever LOG_LEVEL is, so a
+ * developer testing with made-up numbers can read the code.
+ */
 export class ConsoleSmsProvider implements SmsProvider {
   readonly name = 'console';
+  constructor(private readonly print: (line: string) => void = (line) => process.stdout.write(`${line}\n`)) {}
   async send(to: string, body: string): Promise<void> {
-    // Contains the one-time code, hence the production refusal in createProvider().
     logger.info({ to: maskPhone(to), body }, '[sms:console] message (not delivered)');
+    const code = body.match(/\b(\d{4,8})\b/)?.[1];
+    this.print(`[DEV SMS] to ${to}${code ? ` | OTP: ${code}` : ''} | ${body}`);
   }
 }
 
