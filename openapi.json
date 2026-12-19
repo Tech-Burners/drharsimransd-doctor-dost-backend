@@ -8844,8 +8844,18 @@
         "tags": [
           "doctors"
         ],
-        "summary": "Public. Approved doctors only (a suspended doctor is hidden). Filter by specialty and online (Mongo isOnline cache). Sorted by public rating descending (a doctor whose reviews are not public sorts as unrated and returns ratingAvg/ratingCount null). Paginated. Optional bearer token: for a signed-in patient each card's isFavourite says whether they favourited the doctor; false otherwise",
+        "summary": "Public. Approved doctors only (a suspended doctor is hidden). Filter by search (case-insensitive text in the doctor's name or specialty, e.g. \"rahman\" or \"physician\"; combines with the other filters), specialty and online (Mongo isOnline cache). Each card has consultationsCount: charged calls that ended (completed or ended for low balance; free short calls, missed, rejected and failed calls excluded). Sorted by public rating descending (a doctor whose reviews are not public sorts as unrated and returns ratingAvg/ratingCount null). Paginated. Optional bearer token: for a signed-in patient each card's isFavourite says whether they favourited the doctor; false otherwise",
         "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "required": false,
+            "name": "search",
+            "in": "query"
+          },
           {
             "schema": {
               "type": "string",
@@ -8932,7 +8942,7 @@
         "tags": [
           "doctors"
         ],
-        "summary": "Public doctor profile. Approved and not deleted only (suspended: 404). Never returns PAN, bank, UPI, commission, approval internals, email or phone. Optional bearer token: isFavourite for a signed-in patient, false otherwise",
+        "summary": "Public doctor profile. Approved and not deleted only (suspended: 404). Never returns PAN, bank, UPI, commission, approval internals, email or phone. consultationsCount: charged calls that ended (as on GET /doctors). Optional bearer token: isFavourite for a signed-in patient, false otherwise",
         "parameters": [
           {
             "schema": {
@@ -10791,7 +10801,7 @@
         "tags": [
           "ratings"
         ],
-        "summary": "Public. Paginated non-hidden reviews for an approved doctor, ONLY when an admin has made that doctor's reviews public; otherwise an empty page with meta.reviewsPublic=false and meta.breakdown=null. When public, meta.breakdown is the star count { \"1\"..\"5\" } over the counted ratings (the same set as the average). Reviewer shown by first name or \"Patient\"",
+        "summary": "Public. Paginated non-hidden reviews for an approved doctor, ONLY when an admin has made that doctor's reviews public; otherwise an empty page with meta.reviewsPublic=false and meta.breakdown=null. When public, meta.breakdown is the star count { \"1\"..\"5\" } over the counted ratings (the same set as the average). Reviewer shown by first name or \"Patient\". Optional stars (1..5, only that rating; meta.total counts the filtered set, breakdown stays over all counted ratings) and sort: newest (default), highest or lowest (ties: newest first)",
         "parameters": [
           {
             "schema": {
@@ -10821,6 +10831,30 @@
             },
             "required": false,
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "required": false,
+            "name": "stars",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newest",
+                "highest",
+                "lowest"
+              ],
+              "default": "newest"
+            },
+            "required": false,
+            "name": "sort",
             "in": "query"
           }
         ],

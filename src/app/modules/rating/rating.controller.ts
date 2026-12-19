@@ -25,10 +25,7 @@ const create = catchAsync(async (req: Request, res: Response) => {
 });
 
 const listPublicForDoctor = catchAsync(async (req: Request, res: Response) => {
-  const { rows, meta } = await ratingService.listPublicForDoctor(req.params.id, {
-    page: Number(req.query.page) || 1,
-    limit: Number(req.query.limit) || 20,
-  });
+  const { rows, meta } = await ratingService.listPublicForDoctor(req.params.id, ratingBodies.publicListQuery.parse(req.query));
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

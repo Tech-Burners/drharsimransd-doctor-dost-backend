@@ -77,6 +77,7 @@ const objectId = z.string().regex(/^[a-f0-9]{24}$/, { message: 'Invalid id' });
 // `online` maps to Doctor.isOnline (Mongo presence cache). Sort is fixed: ratingAvg desc.
 const listQuery = z
   .object({
+    search: z.string().trim().min(1).max(60).optional(),
     specialty: specialtyEnum.optional(),
     online: z.enum(['true', 'false'], { message: 'online must be true or false' }).optional(),
     page: z.coerce.number().int().min(1).default(1),

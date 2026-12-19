@@ -459,6 +459,36 @@ describe('Phase 8: Ratings HTTP', () => {
       expect((await publicList(doctor.doctor._id)).body.meta.breakdown).toBeNull();
     });
 
+    it('public list: ?stars filter and ?sort=newest|highest|lowest, only while reviews are public', async () => {
+      const admin = await adminAuth();
+      const doctor = await makeDoctor({ online: false });
+      for (const stars of [2, 5, 3, 5]) {
+        const c = await completedCall({ doctor });
+        await rate(c.patient.auth, c.call._id, { stars });
+        await new Promise((r) => setTimeout(r, 5)); // distinct createdAt
+      }
+      const starsOf = (res: request.Response) => res.body.data.map((r: { stars: number }) => r.stars);
+
+      const hidden = await publicList(doctor.doctor._id, { stars: 5 });
+      expect(hidden.body.data).toEqual([]);
+      expect(hidden.body.meta).toMatchObject({ reviewsPublic: false, total: 0, breakdown: null });
+
+      await setVisibility(admin.auth, doctor.doctor._id, { reviewsPublic: true });
+      expect(starsOf(await publicList(doctor.doctor._id))).toEqual([5, 3, 5, 2]); // newest first
+      expect(starsOf(await request(app).get(`/api/v1/doctors/${doctor.doctor._id}/ratings`).query({ sort: 'highest' }))).toEqual([5, 5, 3, 2]);
+      expect(starsOf(await request(app).get(`/api/v1/doctors/${doctor.doctor._id}/ratings`).query({ sort: 'lowest' }))).toEqual([2, 3, 5, 5]);
+
+      const fives = await publicList(doctor.doctor._id, { stars: 5 });
+      expect(starsOf(fives)).toEqual([5, 5]);
+      expect(fives.body.meta).toMatchObject({ total: 2, breakdown: { '1': 0, '2': 1, '3': 1, '4': 0, '5': 2 } });
+      expect((await publicList(doctor.doctor._id, { stars: 5, limit: 1, page: 2 })).body.data).toHaveLength(1);
+      expect((await publicList(doctor.doctor._id, { stars: 4 })).body.meta.total).toBe(0);
+
+      expect((await publicList(doctor.doctor._id, { stars: 6 })).status).toBe(400);
+      expect((await publicList(doctor.doctor._id, { stars: 0 })).status).toBe(400);
+      expect((await request(app).get(`/api/v1/doctors/${doctor.doctor._id}/ratings`).query({ sort: 'random' })).status).toBe(400);
+    });
+
     it('visibility: only admin, strict body, 404 for unknown doctor', async () => {
       const admin = await adminAuth();
       const doctor = await makeDoctor({ online: false });

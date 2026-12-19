@@ -103,6 +103,8 @@ const userSchema = new Schema<TUser>(
 );
 
 userSchema.index({ role: 1, status: 1, isDeleted: 1 });
+// GET /doctors?search: the case-insensitive name match scans this index, not the collection.
+userSchema.index({ role: 1, name: 1 });
 
 // Email is unique only among non-deleted users, so a soft-deleted account
 // does not block re-registration.

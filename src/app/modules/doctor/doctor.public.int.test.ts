@@ -5,6 +5,8 @@ import { useTestDb } from '../../../test/helpers/db';
 import { installDoubles, makeDoctor, removeDoubles } from '../../../test/helpers/callFixtures';
 import { Doctor } from './doctor.model';
 import { presenceService } from '../presence/presence.service';
+import { User } from '../user/user.model';
+import { Call } from '../call/call.model';
 
 describe('Phase 8: GET /doctors (public list & detail)', () => {
   useTestDb();
@@ -142,6 +144,56 @@ describe('Phase 8: GET /doctors (public list & detail)', () => {
     expect((await list({ limit: 51 })).status).toBe(400);
     expect((await list({ approvalStatus: 'approved' })).status).toBe(400);
     expect((await list({ sort: 'rating' })).status).toBe(400);
+  });
+
+  it('search: case-insensitive name or specialty, combined with the other filters and paging', async () => {
+    const rahman = await makeDoctor({ online: false });
+    const das = await makeDoctor({ online: false });
+    const sen = await makeDoctor({ online: false });
+    await User.updateOne({ _id: rahman.user._id }, { $set: { name: 'Dr Anisur RAHMAN' } });
+    await User.updateOne({ _id: das.user._id }, { $set: { name: 'Dr Mitali Das' } });
+    await User.updateOne({ _id: sen.user._id }, { $set: { name: 'Dr Sen' } });
+    await Doctor.updateOne({ _id: rahman.doctor._id }, { $set: { specialty: 'cardiologist', isOnline: true } });
+    await Doctor.updateOne({ _id: das.doctor._id }, { $set: { specialty: 'general_physician' } });
+    await Doctor.updateOne({ _id: sen.doctor._id }, { $set: { specialty: 'cardiologist' } });
+    const ids = async (q: Record<string, string | number>) => {
+      const res = await list(q);
+      expect(res.status).toBe(200);
+      return { ids: (res.body.data as Array<{ id: string }>).map((d) => d.id).sort(), total: res.body.meta.total };
+    };
+
+    expect((await ids({ search: 'rahman' })).ids).toEqual([String(rahman.doctor._id)]);
+    expect((await ids({ search: 'CARDIO' })).ids).toEqual([String(rahman.doctor._id), String(sen.doctor._id)].sort());
+    expect((await ids({ search: 'general physician' })).ids).toEqual([String(das.doctor._id)]);
+    expect((await ids({ search: 'cardio', online: 'true' })).ids).toEqual([String(rahman.doctor._id)]);
+    expect((await ids({ search: 'cardio', specialty: 'general_physician' })).ids).toEqual([]);
+    const paged = await ids({ search: 'dr ', limit: 2, page: 2 });
+    expect(paged.total).toBe(3);
+    expect(paged.ids).toHaveLength(1);
+    expect((await ids({ search: 'nobody-like-this' })).total).toBe(0);
+    expect((await ids({ search: '.*' })).total).toBe(0); // regex characters are literal
+    expect((await list({ search: '' })).status).toBe(400);
+    expect((await list({ search: 'x'.repeat(61) })).status).toBe(400);
+  });
+
+  it('consultationsCount: charged calls that ended (completed or low balance) on the list and the detail', async () => {
+    const d = await makeDoctor({ online: false });
+    const other = await makeDoctor({ online: false });
+    const call = (doctorId: unknown, status: string, extra: Record<string, unknown> = {}) =>
+      Call.collection.insertOne({ agoraChannelName: `cc-${Math.random()}`, doctorId, patientId: d.user._id, status, grossPaise: 3000, isFreeShortCall: false, ...extra });
+    await call(d.doctor._id, 'completed');
+    await call(d.doctor._id, 'ended_low_balance');
+    await call(d.doctor._id, 'completed', { grossPaise: 0, isFreeShortCall: true }); // free short call
+    await call(d.doctor._id, 'missed', { grossPaise: 0 });
+    await call(d.doctor._id, 'rejected', { grossPaise: 0 });
+    await call(d.doctor._id, 'active');
+    await call(other.doctor._id, 'completed');
+
+    const card = (await list()).body.data.find((x: { id: string }) => x.id === String(d.doctor._id));
+    expect(card.consultationsCount).toBe(2);
+    expect((await detail(String(d.doctor._id))).body.data.consultationsCount).toBe(2);
+    const fresh = await makeDoctor({ online: false });
+    expect((await detail(String(fresh.doctor._id))).body.data.consultationsCount).toBe(0);
   });
 
   it('returns public detail fields for an approved doctor', async () => {

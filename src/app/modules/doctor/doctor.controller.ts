@@ -43,6 +43,7 @@ const setAvailability = catchAsync(async (req: Request, res: Response) => {
 
 const listPublic = catchAsync(async (req: Request, res: Response) => {
   const { rows, meta } = await doctorService.listPublic({
+    search: (req.query.search as string | undefined)?.trim() || undefined,
     specialty: req.query.specialty as string | undefined,
     online: req.query.online as 'true' | 'false' | undefined,
     page: Number(req.query.page) || 1,

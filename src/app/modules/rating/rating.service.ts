@@ -140,12 +140,23 @@ export const starBreakdownOf = async (doctorId: Types.ObjectId) => {
   return out;
 };
 
-const visibleReviewsOf = async (doctorId: Types.ObjectId, query: { page: number; limit: number }) => {
-  const filter = { doctorId, isPublic: true, hiddenAt: null };
+export type ReviewSort = 'newest' | 'highest' | 'lowest';
+export type ReviewQuery = { page: number; limit: number; stars?: number; sort?: ReviewSort };
+
+// Ties broken by the newest review, then id, so paging is stable.
+const REVIEW_SORT: Record<ReviewSort, Record<string, 1 | -1>> = {
+  newest: { createdAt: -1, _id: -1 },
+  highest: { stars: -1, createdAt: -1, _id: -1 },
+  lowest: { stars: 1, createdAt: -1, _id: -1 },
+};
+
+const visibleReviewsOf = async (doctorId: Types.ObjectId, query: ReviewQuery) => {
+  const filter: Record<string, unknown> = { doctorId, isPublic: true, hiddenAt: null };
+  if (query.stars !== undefined) filter.stars = query.stars;
   const [total, rows] = await Promise.all([
     Rating.countDocuments(filter),
     Rating.find(filter)
-      .sort({ createdAt: -1, _id: -1 })
+      .sort(REVIEW_SORT[query.sort ?? 'newest'])
       .skip((query.page - 1) * query.limit)
       .limit(query.limit)
       .select('stars comment patientDisplay patientId createdAt')
@@ -232,10 +243,7 @@ const create = async (
  * Patient-facing list. Only when an admin has made this doctor's reviews public; otherwise an
  * empty page with meta.reviewsPublic = false (the reviews exist, they are just not shown).
  */
-const listPublicForDoctor = async (
-  doctorId: string,
-  query: { page: number; limit: number },
-) => {
+const listPublicForDoctor = async (doctorId: string, query: ReviewQuery) => {
   if (!Types.ObjectId.isValid(doctorId)) {
     throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
   }

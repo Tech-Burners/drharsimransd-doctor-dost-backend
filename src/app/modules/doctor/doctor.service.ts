@@ -7,7 +7,7 @@ import { ClientSession, Types } from 'mongoose';
 import AppError from '../../error/AppError';
 import { runInTransaction } from '../../../shared/transaction';
 import { Doctor } from './doctor.model';
-import { DOCTOR_APPROVAL_STATUS, DOCTOR_PAYOUT_MODE } from './doctor.constants';
+import { DOCTOR_APPROVAL_STATUS, DOCTOR_PAYOUT_MODE, DOCTOR_SPECIALTY } from './doctor.constants';
 import { TDoctorPayoutMode } from './doctor.interface';
 import { assertDoctorMayGoOnline } from './doctor.gate';
 import { presenceService } from '../presence/presence.service';
@@ -262,6 +262,7 @@ const setAvailability = async (actor: Actor, input: { isOnline: boolean }) => {
 export const toPublicDoctorView = (
   doctor: InstanceType<typeof Doctor> | Record<string, unknown>,
   favouriteIds: Set<string> = new Set(),
+  consultations: Map<string, number> = new Map(),
 ) => {
   const row = doctor as InstanceType<typeof Doctor> & { userId?: PopulatedUser | Types.ObjectId };
   const user = row.userId && typeof row.userId === 'object' && !(row.userId instanceof Types.ObjectId)
@@ -290,7 +291,48 @@ export const toPublicDoctorView = (
     ratingAvg: row.reviewsPublic === true ? row.ratingAvg : null,
     ratingCount: row.reviewsPublic === true ? row.ratingCount : null,
     isFavourite: favouriteIds.has(String(row._id)),
+    consultationsCount: consultations.get(String(row._id)) ?? 0,
   };
+};
+
+/**
+ * Public consultation count per doctor: charged calls that ended normally or for low balance
+ * (free short calls, missed, rejected and failed calls are not consultations). A later refund
+ * does not un-count it: the consultation took place. Uses the { doctorId, status } index.
+ */
+export const consultationsCountOf = async (doctorIds: Types.ObjectId[]): Promise<Map<string, number>> => {
+  if (doctorIds.length === 0) return new Map();
+  const rows = await Call.aggregate<{ _id: Types.ObjectId; n: number }>([
+    {
+      $match: {
+        doctorId: { $in: doctorIds },
+        status: { $in: [CALL_STATUS.COMPLETED, CALL_STATUS.ENDED_LOW_BALANCE] },
+        isFreeShortCall: { $ne: true },
+        grossPaise: { $gt: 0 },
+      },
+    },
+    { $group: { _id: '$doctorId', n: { $sum: 1 } } },
+  ]);
+  return new Map(rows.map((r) => [String(r._id), r.n]));
+};
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * ?search: case-insensitive substring of the doctor's name (User.name, through the
+ * { role, name } index) or specialty (the enum values, "general physician" matches
+ * general_physician). Returns the extra $or condition, or null when nothing can match.
+ */
+const searchCondition = async (text: string): Promise<Record<string, unknown> | null> => {
+  const re = new RegExp(escapeRegex(text.trim()), 'i');
+  const [users, specialties] = await Promise.all([
+    User.find({ role: 'doctor', name: re }).select('_id').lean(),
+    Promise.resolve(Object.values(DOCTOR_SPECIALTY).filter((s) => re.test(s) || re.test(s.replace(/_/g, ' ')))),
+  ]);
+  const or: Record<string, unknown>[] = [];
+  if (users.length) or.push({ userId: { $in: users.map((u) => u._id) } });
+  if (specialties.length) or.push({ specialty: { $in: specialties } });
+  return or.length ? { $or: or } : null;
 };
 
 /** Which of these doctors the viewer favourited. Only a signed-in patient has favourites. */
@@ -303,6 +345,7 @@ const favouriteIdsOf = async (viewer: Actor | undefined, doctorIds: Types.Object
 };
 
 export type ListPublicInput = {
+  search?: string;
   specialty?: string;
   online?: 'true' | 'false';
   page: number;
@@ -322,6 +365,11 @@ const listPublic = async (input: ListPublicInput, viewer?: Actor) => {
   };
   if (input.specialty !== undefined) filter.specialty = input.specialty;
   if (input.online !== undefined) filter.isOnline = input.online === 'true';
+  if (input.search) {
+    const cond = await searchCondition(input.search);
+    if (!cond) return { rows: [], meta: { page, limit, total: 0, totalPage: 1 } };
+    Object.assign(filter, cond);
+  }
 
   const [total, ordered] = await Promise.all([
     Doctor.countDocuments(filter),
@@ -340,10 +388,10 @@ const listPublic = async (input: ListPublicInput, viewer?: Actor) => {
     .lean();
   const byId = new Map(docs.map((d) => [String(d._id), d]));
   const rows = ids.map((id) => byId.get(String(id))).filter((d) => d !== undefined);
-  const favourites = await favouriteIdsOf(viewer, ids);
+  const [favourites, consultations] = await Promise.all([favouriteIdsOf(viewer, ids), consultationsCountOf(ids)]);
 
   return {
-    rows: rows.map((r) => toPublicDoctorView(r as InstanceType<typeof Doctor>, favourites)),
+    rows: rows.map((r) => toPublicDoctorView(r as InstanceType<typeof Doctor>, favourites, consultations)),
     meta: { page, limit, total, totalPage: Math.max(1, Math.ceil(total / limit)) },
   };
 };
@@ -362,8 +410,9 @@ const getPublicById = async (doctorId: string, viewer?: Actor) => {
     .lean();
 
   if (!doctor) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
-  const favourites = await favouriteIdsOf(viewer, [doctor._id as Types.ObjectId]);
-  return toPublicDoctorView(doctor as InstanceType<typeof Doctor>, favourites);
+  const id = doctor._id as Types.ObjectId;
+  const [favourites, consultations] = await Promise.all([favouriteIdsOf(viewer, [id]), consultationsCountOf([id])]);
+  return toPublicDoctorView(doctor as InstanceType<typeof Doctor>, favourites, consultations);
 };
 
 /**

@@ -71,6 +71,14 @@ withdrawals untouched (they never read approvalStatus). Admin doctor list carrie
 /doctor/me `suspension { suspendedAt, reason }`. CLAUDE.md: table 2 row, decision 45, suspended vs
 blocked table.
 
+**App step 3 (2026-12-19).** GET /doctors `?search=` (1..60 chars, case-insensitive substring, regex characters
+literal): doctor name through `User { role, name }` index, or specialty (enum values, underscores read as spaces);
+combines with specialty / online / paging; no match = empty page. Public cards (GET /doctors, /doctors/:id, favourites)
+carry `consultationsCount`: calls completed or ended_low_balance with grossPaise > 0 and not free (a refund does not
+un-count it), aggregated per page on the `{ doctorId, status }` index. GET /doctors/:id/ratings `?stars=1..5` and
+`?sort=newest|highest|lowest` (ties newest first); still empty while reviews are private; breakdown stays over all
+counted ratings. Index `Rating { doctorId, stars, createdAt }`.
+
 **Simulated payments for development (2026-12-19).** `PAYMENT_PROVIDER=simulated` (default `razorpay`, refused in
 production by `parsePaymentProvider` and the `SimulatedGateway` constructor). `POST /wallet/orders` returns
 `provider: "simulated"`, `razorpayKeyId: null`, order id `order_sim_…`; `PaymentOrder.provider` records it.

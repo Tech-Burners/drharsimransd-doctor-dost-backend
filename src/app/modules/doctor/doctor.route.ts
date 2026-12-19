@@ -354,7 +354,7 @@ registerRoute({
   path: '/doctors',
   tags: ['doctors'],
   summary:
-    'Public. Approved doctors only (a suspended doctor is hidden). Filter by specialty and online (Mongo isOnline cache). Sorted by public rating descending (a doctor whose reviews are not public sorts as unrated and returns ratingAvg/ratingCount null). Paginated. Optional bearer token: for a signed-in patient each card\'s isFavourite says whether they favourited the doctor; false otherwise',
+    'Public. Approved doctors only (a suspended doctor is hidden). Filter by search (case-insensitive text in the doctor\'s name or specialty, e.g. "rahman" or "physician"; combines with the other filters), specialty and online (Mongo isOnline cache). Each card has consultationsCount: charged calls that ended (completed or ended for low balance; free short calls, missed, rejected and failed calls excluded). Sorted by public rating descending (a doctor whose reviews are not public sorts as unrated and returns ratingAvg/ratingCount null). Paginated. Optional bearer token: for a signed-in patient each card\'s isFavourite says whether they favourited the doctor; false otherwise',
   request: { query: doctorBodies.listQuery },
   responses: {
     200: { description: 'Public doctor cards with pagination in meta' },
@@ -367,7 +367,7 @@ registerRoute({
   path: '/doctors/{id}',
   tags: ['doctors'],
   summary:
-    'Public doctor profile. Approved and not deleted only (suspended: 404). Never returns PAN, bank, UPI, commission, approval internals, email or phone. Optional bearer token: isFavourite for a signed-in patient, false otherwise',
+    'Public doctor profile. Approved and not deleted only (suspended: 404). Never returns PAN, bank, UPI, commission, approval internals, email or phone. consultationsCount: charged calls that ended (as on GET /doctors). Optional bearer token: isFavourite for a signed-in patient, false otherwise',
   request: { params: doctorBodies.idParams },
   responses: {
     200: { description: 'Public doctor card' },

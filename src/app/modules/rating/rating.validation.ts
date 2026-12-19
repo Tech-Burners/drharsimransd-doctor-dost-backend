@@ -26,6 +26,16 @@ const listQuery = z
   })
   .strict();
 
+// GET /doctors/:id/ratings: optional star filter and order (default newest first).
+const publicListQuery = z
+  .object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+    stars: z.coerce.number().int().min(1).max(5).optional(),
+    sort: z.enum(['newest', 'highest', 'lowest']).default('newest'),
+  })
+  .strict();
+
 const adminListQuery = z
   .object({
     page: z.coerce.number().int().min(1).default(1),
@@ -52,13 +62,14 @@ export const ratingBodies = {
   doctorIdParams,
   ratingIdParams,
   listQuery,
+  publicListQuery,
   adminListQuery,
   hideBody,
 };
 
 export const ratingValidation = {
   createSchema: z.object({ params: callIdParams, body: createBody }),
-  publicListSchema: z.object({ params: doctorIdParams, query: listQuery }),
+  publicListSchema: z.object({ params: doctorIdParams, query: publicListQuery }),
   selfListSchema: z.object({ query: listQuery }),
   adminListSchema: z.object({ query: adminListQuery }),
   hideSchema: z.object({ params: ratingIdParams, body: hideBody }),

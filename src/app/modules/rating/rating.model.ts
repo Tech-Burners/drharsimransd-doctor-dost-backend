@@ -62,5 +62,7 @@ const ratingSchema = new Schema<TRating>(
 );
 
 ratingSchema.index({ doctorId: 1, createdAt: -1 });
+// GET /doctors/:id/ratings?stars= (and sort=lowest).
+ratingSchema.index({ doctorId: 1, stars: 1, createdAt: -1 });
 
 export const Rating = model<TRating, RatingModel>('Rating', ratingSchema);

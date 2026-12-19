@@ -7,7 +7,7 @@ import { Types } from 'mongoose';
 import AppError from '../../error/AppError';
 import { Doctor } from '../doctor/doctor.model';
 import { DOCTOR_APPROVAL_STATUS } from '../doctor/doctor.constants';
-import { toPublicDoctorView } from '../doctor/doctor.service';
+import { consultationsCountOf, toPublicDoctorView } from '../doctor/doctor.service';
 import { PatientFavourite } from './favourite.model';
 
 type Actor = { userId: string; role: string };
@@ -70,10 +70,11 @@ const list = async (actor: Actor, input: { page: number; limit: number }) => {
   const ids = (agg?.rows ?? []).map((r) => r.doctorId);
   const docs = await Doctor.find({ _id: { $in: ids } }).populate('userId', 'name profileImage').lean();
   const byId = new Map(docs.map((d) => [String(d._id), d]));
+  const consultations = await consultationsCountOf(ids);
   const rows = ids
     .map((id) => byId.get(String(id)))
     .filter((d) => d !== undefined)
-    .map((d) => toPublicDoctorView(d as InstanceType<typeof Doctor>, new Set([String(d!._id)])));
+    .map((d) => toPublicDoctorView(d as InstanceType<typeof Doctor>, new Set([String(d!._id)]), consultations));
   return { rows, meta: { page, limit, total, totalPage: Math.max(1, Math.ceil(total / limit)) } };
 };
 

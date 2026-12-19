@@ -80,8 +80,8 @@ registerRoute({
   path: '/doctors/{id}/ratings',
   tags: ['ratings'],
   summary:
-    'Public. Paginated non-hidden reviews for an approved doctor, ONLY when an admin has made that doctor\'s reviews public; otherwise an empty page with meta.reviewsPublic=false and meta.breakdown=null. When public, meta.breakdown is the star count { "1".."5" } over the counted ratings (the same set as the average). Reviewer shown by first name or "Patient"',
-  request: { params: ratingBodies.doctorIdParams, query: ratingBodies.listQuery },
+    'Public. Paginated non-hidden reviews for an approved doctor, ONLY when an admin has made that doctor\'s reviews public; otherwise an empty page with meta.reviewsPublic=false and meta.breakdown=null. When public, meta.breakdown is the star count { "1".."5" } over the counted ratings (the same set as the average). Reviewer shown by first name or "Patient". Optional stars (1..5, only that rating; meta.total counts the filtered set, breakdown stays over all counted ratings) and sort: newest (default), highest or lowest (ties: newest first)',
+  request: { params: ratingBodies.doctorIdParams, query: ratingBodies.publicListQuery },
   responses: {
     200: { description: 'Public ratings; meta: pagination, reviewsPublic, breakdown ({ "1": n, ..., "5": n } or null while reviews are private)' },
     400: { description: 'Invalid query/params' },
