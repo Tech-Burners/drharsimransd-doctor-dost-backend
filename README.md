@@ -261,6 +261,7 @@ SMS credentials. `.env` and `.env.*` are git-ignored; `env.example` is tracked.
 | `npm run start:prod` | Run the compiled API |
 | `npm run start:worker` | Run the compiled worker |
 | `npm run seed` | Seed platform settings and the default admin |
+| `npm run migrate:call-prescription-status` | Set `prescriptionStatus: not_required` on rejected, missed and failed calls left `pending` (the API also runs it at startup; idempotent) |
 | `npm run migrate:doctor-documents [-- --dry-run]` | Move doctor certificates and signatures left in `public/uploads` by older uploads into private storage (once per environment, production included; see docs/DEPLOYMENT.md) |
 | `npm run dev:make-admin -- <email> [password]` | **Dev only.** Create an admin (random password printed if none given), or promote an existing patient account |
 | `npm run dev:approve-doctor -- <doctor email>` | **Dev only.** Approve the doctor's latest pending verification and pending rate request through the admin services, then print what still blocks going online |

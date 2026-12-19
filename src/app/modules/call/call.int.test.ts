@@ -12,6 +12,7 @@ import {
 } from '../../../test/helpers/callFixtures';
 import { Call } from './call.model';
 import { callService } from './call.service';
+import { backfillCallPrescriptionStatus } from '../../DB/backfillCallPrescriptionStatus';
 import { runCallSweep } from './call.sweep';
 import { PlatformSetting } from '../platformSetting/platformSetting.model';
 import { AgoraCallEvent } from '../agoraCallEvent/agoraCallEvent.model';
@@ -370,7 +371,7 @@ describe('Phase 6A: call lifecycle', () => {
       const { patient, doc, callId } = await ringing();
       expect((await request(app).post(`/api/v1/calls/${callId}/reject`).set(doc.auth)).status).toBe(200);
       const call = (await reload(callId))!;
-      expect(call).toMatchObject({ status: 'rejected', endReason: 'doctor_rejected' });
+      expect(call).toMatchObject({ status: 'rejected', endReason: 'doctor_rejected', prescriptionStatus: 'not_required' });
       expect(d.realtime.to(String(patient.user._id), 'call:rejected')).toHaveLength(1);
       d.redis.advance(60);
       expect((await request(app).post('/api/v1/calls').set(patient.auth).set('Idempotency-Key', 'again').send({ doctorId: String(doc.doctor._id) })).status).toBe(201);
@@ -380,13 +381,39 @@ describe('Phase 6A: call lifecycle', () => {
       const { doc, callId } = await ringing();
       expect(await callService.markMissed(callId)).toBe(true);
       expect(await callService.markMissed(callId)).toBe(false);
-      expect((await reload(callId))).toMatchObject({ status: 'missed', endReason: 'doctor_missed' });
+      expect((await reload(callId))).toMatchObject({ status: 'missed', endReason: 'doctor_missed', prescriptionStatus: 'not_required' });
       expect((await request(app).post(`/api/v1/calls/${callId}/accept`).set(doc.auth)).status).toBe(409);
 
       const second = await ringing();
       await request(app).post(`/api/v1/calls/${second.callId}/accept`).set(second.doc.auth);
       expect(await callService.markMissed(second.callId)).toBe(false); // already active: untouched
       expect((await reload(second.callId))!.status).toBe('active');
+    });
+
+    it('ringing and active calls stay pending until they end; the backfill fixes only never-connected calls (gap 14)', async () => {
+      const { doc, callId } = await ringing();
+      expect((await reload(callId))!.prescriptionStatus).toBe('pending'); // not known until the call ends
+      const answered = await ringing();
+      await request(app).post(`/api/v1/calls/${answered.callId}/accept`).set(answered.doc.auth);
+
+      // Rows written before the fix: never connected but still "pending".
+      const ch = () => `old-${Math.random()}`;
+      const base = { patientId: new mongoose.Types.ObjectId(), doctorId: doc.doctor._id, prescriptionStatus: 'pending', createdAt: new Date() };
+      const old = await Call.collection.insertMany([
+        { ...base, agoraChannelName: ch(), status: 'missed' },
+        { ...base, agoraChannelName: ch(), status: 'rejected' },
+        { ...base, agoraChannelName: ch(), status: 'failed', grossPaise: 0 },
+        { ...base, agoraChannelName: ch(), status: 'completed', grossPaise: 2000, prescriptionDeadlineAt: new Date() }, // a paid call: untouched
+      ]);
+      expect(await backfillCallPrescriptionStatus()).toBe(3);
+      expect(await backfillCallPrescriptionStatus()).toBe(0); // idempotent
+      const ids = Object.values(old.insertedIds);
+      const after = await Call.find({ _id: { $in: ids } }).select('status prescriptionStatus').lean();
+      expect(after.map((c) => [c.status, c.prescriptionStatus]).sort()).toEqual([
+        ['completed', 'pending'], ['failed', 'not_required'], ['missed', 'not_required'], ['rejected', 'not_required'],
+      ]);
+      expect((await reload(callId))!.prescriptionStatus).toBe('pending'); // still ringing: untouched
+      expect((await reload(answered.callId))!.prescriptionStatus).toBe('pending'); // active: untouched
     });
 
     it('"I ended the call" is only a hint: no state change, no duration, and only for a party', async () => {

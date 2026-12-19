@@ -71,6 +71,11 @@ withdrawals untouched (they never read approvalStatus). Admin doctor list carrie
 /doctor/me `suspension { suspendedAt, reason }`. CLAUDE.md: table 2 row, decision 45, suspended vs
 blocked table.
 
+**Dashboard gap 14 (2026-12-19).** Rejected, missed and failed (token error) calls set `prescriptionStatus: not_required`
+when they end, like free and unbilled calls already did; ringing / active calls stay `pending` (the schema default)
+until the end decides. `DB/backfillCallPrescriptionStatus.ts` fixes older rows (status rejected / missed / failed,
+pending, no charge), at API startup and by `npm run migrate:call-prescription-status`; idempotent.
+
 **Local storage driver for development (2026-12-19).** `STORAGE_DRIVER=local` (default `s3`): `LocalDiskStorage`
 in `shared/storage.ts`, same `ObjectStorage` interface. Objects in `LOCAL_STORAGE_DIR` (default `.local-storage/`,
 git-ignored; a root inside `public/` is refused), content type in a `.meta.json` sidecar, keys restricted to plain

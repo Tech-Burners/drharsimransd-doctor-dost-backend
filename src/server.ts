@@ -8,6 +8,7 @@ import colors from 'colors'; // Ensure correct import
 import config from './app/config';
 import createDefaultAdmin from './app/DB/createDefaultAdmin';
 import { migrateUserPhoneIndex } from './app/DB/migrateUserPhoneIndex';
+import { backfillCallPrescriptionStatus } from './app/DB/backfillCallPrescriptionStatus';
 import { initSocketIO } from './socket';
 import { logger } from './shared/logger';
 import { connectMongo } from './shared/db';
@@ -61,6 +62,10 @@ async function main() {
 
     // Idempotent: the doctor phone index now covers verified phones only.
     await migrateUserPhoneIndex().catch((err) => logger.error({ err }, 'phone index migration failed'));
+    // Idempotent: never-connected calls no longer read as "prescription pending" (dashboard gap 14).
+    await backfillCallPrescriptionStatus()
+      .then((n) => n && logger.info({ calls: n }, 'calls set to prescriptionStatus not_required'))
+      .catch((err) => logger.error({ err }, 'call prescription status backfill failed'));
 
 
     // Start HTTP server

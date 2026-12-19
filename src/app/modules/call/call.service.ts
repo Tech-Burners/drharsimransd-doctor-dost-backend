@@ -233,7 +233,8 @@ const start = async (actor: Actor, input: StartInput, opts: { now?: Date } = {})
     // Without a token the call is unusable. Release the in-flight slot or the doctor is blocked.
     await Call.updateOne(
       { _id: call._id, status: CALL_STATUS.RINGING },
-      { $set: { status: CALL_STATUS.FAILED, endReason: CALL_END_REASON.SYSTEM_ERROR, endedAt: new Date() } },
+      // Never connected: no charge, so no prescription is due (dashboard gap 14).
+      { $set: { status: CALL_STATUS.FAILED, endReason: CALL_END_REASON.SYSTEM_ERROR, endedAt: new Date(), prescriptionStatus: PRESCRIPTION_STATUS.NOT_REQUIRED } },
     );
     throw err;
   }
@@ -349,7 +350,7 @@ const reject = async (actor: Actor, callId: string) => {
   const doctor = await doctorOf(actor);
   const call = await Call.findOneAndUpdate(
     { _id: callId, doctorId: doctor._id, status: CALL_STATUS.RINGING },
-    { $set: { status: CALL_STATUS.REJECTED, endReason: CALL_END_REASON.DOCTOR_REJECTED, endedAt: new Date() } },
+    { $set: { status: CALL_STATUS.REJECTED, endReason: CALL_END_REASON.DOCTOR_REJECTED, endedAt: new Date(), prescriptionStatus: PRESCRIPTION_STATUS.NOT_REQUIRED } },
     { new: true },
   );
   if (!call) {
@@ -367,7 +368,7 @@ const markMissed = async (callId: string): Promise<boolean> => {
   setCallId(callId);
   const call = await Call.findOneAndUpdate(
     { _id: callId, status: CALL_STATUS.RINGING },
-    { $set: { status: CALL_STATUS.MISSED, endReason: CALL_END_REASON.DOCTOR_MISSED, endedAt: new Date() } },
+    { $set: { status: CALL_STATUS.MISSED, endReason: CALL_END_REASON.DOCTOR_MISSED, endedAt: new Date(), prescriptionStatus: PRESCRIPTION_STATUS.NOT_REQUIRED } },
     { new: true },
   );
   if (!call) return false; // it moved on; nothing to do
