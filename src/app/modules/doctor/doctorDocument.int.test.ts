@@ -161,7 +161,7 @@ describe('doctor documents are private', () => {
     expect((await Doctor.findById(d.doctor._id).lean())!.certificatePath).toBe('/uploads/profile/gone.pdf');
   });
 
-  it('GET /admin/verifications: the certificate by short-lived signed URL', async () => {
+  it('GET /admin/verifications: certificate and signature URLs, email, phone, approved and proposed rates (gap 3)', async () => {
     const d = await makeDoctor({ online: false, approved: false });
     await upload(d.auth, { certificate: [PDF, 'cert.pdf'], signature: [PNG, 'sig.png'] });
     const doc = (await Doctor.findById(d.doctor._id).lean())!;
@@ -173,6 +173,13 @@ describe('doctor documents are private', () => {
     const row = res.body.data[0];
     expect(row.certificateUrl).toMatch(/^https:\/\/storage\.test\/doctor-documents\/.+certificate-/);
     expect(row.documentUrlExpiresInSeconds).toBe(300);
+    expect(row.doctor).toMatchObject({
+      email: d.user.email,
+      phone: d.user.phone,
+      signatureUrl: expect.stringMatching(/signature-/),
+      pendingRateRequest: { status: 'pending', requested: { consultationRateDayPaise: 2500, consultationRateNightPaise: 3500 } },
+    });
+    expect(row.doctor).toHaveProperty('approvedRates');
     expect(JSON.stringify(res.body)).not.toContain('password');
   });
 });

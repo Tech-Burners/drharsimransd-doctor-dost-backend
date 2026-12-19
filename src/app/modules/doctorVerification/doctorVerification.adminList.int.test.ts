@@ -170,8 +170,9 @@ describe('Phase 8: GET /admin/verifications', () => {
     expect(raw).not.toMatch(/"pan"/);
     expect(raw).not.toMatch(/"bankAccountNumber"/);
     expect(raw).not.toMatch(/"upiId"/);
-    expect(raw).not.toMatch(/"email"/);
-    expect(raw).not.toMatch(/"phone"/);
+    // Email and phone ARE listed since dashboard gap 3 (the admin contacts the doctor); no password.
+    expect(res.body.data[0].doctor).toMatchObject({ email: unverified.user.email, phone: unverified.user.phone });
+    expect(raw).not.toMatch(/password/);
     expect(raw).not.toMatch(/"commissionPercent"/);
   });
 

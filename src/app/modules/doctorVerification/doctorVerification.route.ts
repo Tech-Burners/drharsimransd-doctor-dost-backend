@@ -67,7 +67,7 @@ registerRoute({
   path: '/admin/verifications',
   tags: ['admin'],
   summary:
-    'Admin only. Verification queue: pending first, then oldest submittedAt. Includes waitingSeconds for pending rows and doctor.phoneVerified. Optional status filter; paginated',
+    'Admin only. Verification queue: pending first, then oldest submittedAt. Includes waitingSeconds for pending rows. Each row: certificateUrl (the certificate submitted with that attempt) and doctor { name, email, phone, phoneVerified, signatureUrl, approvedRates, pendingRateRequest (the proposed day / night rates, the GET /admin/rate-requests shape; approve it with this verification by deciding with optional edited rates), … }. Document URLs are short-lived signed URLs (documentUrlExpiresInSeconds, 300): refetch for fresh ones; null when there is no document, it was uploaded before private storage and is not yet migrated, or storage is unavailable. Optional status filter; paginated',
   security: bearer,
   request: { query: doctorVerificationBodies.adminListQuery },
   responses: {

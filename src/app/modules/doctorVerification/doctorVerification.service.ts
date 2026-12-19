@@ -16,6 +16,9 @@ import { rateRequestService } from '../rateRequest/rateRequest.service';
 import { RATE_REQUEST_DECIDED_VIA } from '../rateRequest/rateRequest.constants';
 import { applyRates } from '../doctor/doctor.service';
 import { DOCTOR_DOCUMENT_URL_TTL_SECONDS, doctorDocumentService } from '../doctor/doctorDocument.service';
+import { RateRequest } from '../rateRequest/rateRequest.model';
+import { RATE_REQUEST_STATUS } from '../rateRequest/rateRequest.constants';
+import { toRateRequestView } from '../rateRequest/rateRequest.view';
 
 type Actor = { userId: string; role?: string };
 
@@ -164,6 +167,11 @@ const listForAdmin = async (query: AdminListInput) => {
     ]),
   ]);
 
+  // The proposed rates: each listed doctor's pending rate request (at most one per doctor).
+  const doctorIds = found.map((r) => (r._doctor as { _id?: unknown } | undefined)?._id).filter(Boolean);
+  const pendingRates = await RateRequest.find({ doctorId: { $in: doctorIds }, status: RATE_REQUEST_STATUS.PENDING }).lean();
+  const pendingByDoctor = new Map(pendingRates.map((r) => [String(r.doctorId), r]));
+
   const rows = await Promise.all(found.map(async (row) => {
     const submittedAt = row.submittedAt ? new Date(row.submittedAt) : null;
     const isPending = row.status === VERIFICATION_STATUS.PENDING;
@@ -181,11 +189,17 @@ const listForAdmin = async (query: AdminListInput) => {
           medicalCouncil?: string;
           experienceYears?: number;
           approvalStatus?: string;
+          signaturePath?: string;
+          consultationRateDayPaise?: number | null;
+          consultationRateNightPaise?: number | null;
         }
       | undefined;
     const user = row._user as
-      | { name?: string; phoneVerified?: boolean; profileImage?: string }
+      | { name?: string; email?: string; phone?: string; phoneVerified?: boolean; profileImage?: string }
       | undefined;
+    const pendingRate = doctor ? pendingByDoctor.get(String(doctor._id)) : undefined;
+    const day = doctor?.consultationRateDayPaise ?? null;
+    const night = doctor?.consultationRateNightPaise ?? null;
 
     return {
       id: String(row._id),
@@ -213,7 +227,14 @@ const listForAdmin = async (query: AdminListInput) => {
             medicalCouncil: doctor.medicalCouncil ?? '',
             experienceYears: doctor.experienceYears ?? 0,
             approvalStatus: doctor.approvalStatus ?? null,
+            email: user?.email ?? null,
+            phone: user?.phone || null,
             phoneVerified: Boolean(user?.phoneVerified),
+            // The doctor's current signature (it is drawn on prescriptions).
+            signatureUrl: await doctorDocumentService.signedUrl(doctor.signaturePath),
+            approvedRates:
+              day == null || night == null ? null : { consultationRateDayPaise: day, consultationRateNightPaise: night },
+            pendingRateRequest: pendingRate ? toRateRequestView(pendingRate) : null,
           }
         : null,
     };
