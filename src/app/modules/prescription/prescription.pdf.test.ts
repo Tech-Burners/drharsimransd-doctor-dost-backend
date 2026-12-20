@@ -1,5 +1,6 @@
 // UNIT tests (no database): the prescription PDF.
-import { CALL_ENDED_EARLY_LINE, PrescriptionPdfData, loadSignatureImage, renderPrescriptionPdf } from './prescription.pdf';
+import PDFDocument from 'pdfkit';
+import { CALL_ENDED_EARLY_LINE, PrescriptionPdfData, findUnprintableText, isPrintableChar, loadSignatureImage, renderPrescriptionPdf } from './prescription.pdf';
 
 // PDFKit writes standard-font text as hex strings; decode them so the content can be asserted.
 const textOf = (pdf: Buffer): string => {
@@ -60,5 +61,43 @@ describe('loadSignatureImage', () => {
     expect(loadSignatureImage('../package.json')).toBeNull(); // path traversal is refused, not read
     expect(loadSignatureImage('/../../package.json')).toBeNull();
     expect(loadSignatureImage('/etc/passwd')).toBeNull();
+  });
+});
+
+describe('printable text (the PDF font: built-in Helvetica)', () => {
+  // PDFKit's own glyph lookup for the font the PDF uses: '.notdef' means it prints nothing.
+  const glyphOf = (() => {
+    const doc = new PDFDocument();
+    doc.font('Helvetica');
+    const font = (doc as unknown as { _font: { font: { characterToGlyph: (c: number) => string } } })._font.font;
+    return (cp: number) => font.characterToGlyph(cp);
+  })();
+
+  it('accepts exactly the characters Helvetica has a glyph for (the BMP, checked one by one), plus newline', () => {
+    const mismatches: string[] = [];
+    for (let cp = 0; cp <= 0xffff; cp++) {
+      if (cp === 0x0a) continue;
+      // PDFKit indexes its table by WinAnsi byte, so a raw C1 control (0x80-0x9f) would print the
+      // WinAnsi glyph at that byte (0x80 = €), not itself: those are not printable as typed.
+      const hasGlyph = glyphOf(cp) !== '.notdef' && cp !== 0x7f && !(cp >= 0x80 && cp < 0xa0);
+      if (hasGlyph !== isPrintableChar(cp)) mismatches.push(cp.toString(16));
+    }
+    expect(mismatches).toEqual([]);
+    expect(isPrintableChar(0x0a)).toBe(true);
+  });
+
+  const input = (over: object = {}) => ({
+    chiefComplaint: 'Fever', comorbidities: ['Diabetes'], advice: 'Rest',
+    medicines: [{ name: 'Paracetamol', dosage: '', frequency: '', duration: '', instructions: '' }], ...over,
+  });
+
+  it('names the first field that cannot be printed, or null', () => {
+    expect(findUnprintableText(input())).toBeNull();
+    expect(findUnprintableText(input({ advice: 'Café – “ok” €5 ±2°\nline two' }))).toBeNull();
+    expect(findUnprintableText(input({ chiefComplaint: 'জ্বর' }))).toEqual({ path: 'chiefComplaint' });
+    expect(findUnprintableText(input({ comorbidities: ['ok', 'मधुमेह'] }))).toEqual({ path: 'comorbidities.1' });
+    expect(findUnprintableText(input({ medicines: [{ name: 'Pan', dosage: '1', frequency: '', duration: '', instructions: '😀' }] })))
+      .toEqual({ path: 'medicines.0.instructions' });
+    expect(findUnprintableText(input({ advice: 'tab\there' }))).toEqual({ path: 'advice' }); // the route turns tabs into spaces first
   });
 });

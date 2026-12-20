@@ -14,7 +14,10 @@ describe('openapi.json', () => {
   it('documents the error codes in the error envelope', () => {
     const committed = JSON.parse(readFileSync(resolve(__dirname, '../../openapi.json'), 'utf8'));
     const code = committed.components.schemas.ErrorEnvelope.properties.meta.properties.code;
-    expect(code.enum).toEqual(['account_inactive', 'suspended', 'phone_not_verified', 'not_approved', 'consent_required', 'rates_not_approved']);
+    expect(code.enum).toEqual(['account_inactive', 'suspended', 'phone_not_verified', 'not_approved', 'consent_required', 'rates_not_approved',
+      'already_submitted', 'deadline_passed', 'not_allowed', 'unsupported_script',
+    ]);
+    expect(code.description).toContain('unsupported_script');
     expect(code.description).toContain('consent_required');
   });
 });

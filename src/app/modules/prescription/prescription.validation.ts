@@ -3,21 +3,26 @@ import { RECORDING_ACCESS_REASON } from '../recordingAccessLog/recordingAccessLo
 
 const objectId = z.string().regex(/^[a-f0-9]{24}$/, { message: 'Invalid id' });
 
+// Windows line endings become plain newlines and tabs spaces: the PDF prints neither \r nor \t.
+// (Characters the PDF font cannot print at all are refused by the service: 422 unsupported_script.)
+const lineEnds = (s: string) => s.replace(/\r\n?/g, '\n').replace(/\t/g, ' ');
+const text = (max: number) => z.string().trim().max(max).transform(lineEnds);
+
 const medicine = z.object({
-  name: z.string().trim().min(1, { message: 'Medicine name is required' }).max(120),
-  dosage: z.string().trim().max(80).default(''),
-  frequency: z.string().trim().max(80).default(''),
-  duration: z.string().trim().max(80).default(''),
-  instructions: z.string().trim().max(300).default(''),
+  name: z.string().trim().min(1, { message: 'Medicine name is required' }).max(120).transform(lineEnds),
+  dosage: text(80).default(''),
+  frequency: text(80).default(''),
+  duration: text(80).default(''),
+  instructions: text(300).default(''),
 });
 
 // The server decides everything that is not clinical: who the doctor is (the token), the
 // snapshots (the Doctor record), and callEndedEarly (Call.endReason). None of those is accepted here.
 const submitBody = z
   .object({
-    chiefComplaint: z.string().trim().max(1000).default(''),
-    comorbidities: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
-    advice: z.string().trim().max(2000).default(''),
+    chiefComplaint: text(1000).default(''),
+    comorbidities: z.array(z.string().trim().min(1).max(100).transform(lineEnds)).max(20).default([]),
+    advice: text(2000).default(''),
     medicines: z.array(medicine).max(30).default([]),
   })
   // An empty submission would release the earning for nothing.

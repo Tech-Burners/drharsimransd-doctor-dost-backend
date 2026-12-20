@@ -9,6 +9,11 @@ export const ERROR_CODE = {
   NOT_APPROVED: 'not_approved',
   CONSENT_REQUIRED: 'consent_required',
   RATES_NOT_APPROVED: 'rates_not_approved',
+  // Prescription submit (POST /calls/:id/prescription) 409s, and the 422 for text the PDF cannot print.
+  ALREADY_SUBMITTED: 'already_submitted',
+  DEADLINE_PASSED: 'deadline_passed',
+  NOT_ALLOWED: 'not_allowed',
+  UNSUPPORTED_SCRIPT: 'unsupported_script',
 } as const;
 export type TErrorCode = (typeof ERROR_CODE)[keyof typeof ERROR_CODE];
 export const ERROR_CODES = Object.values(ERROR_CODE) as [TErrorCode, ...TErrorCode[]];

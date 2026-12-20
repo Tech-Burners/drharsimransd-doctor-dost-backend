@@ -175,6 +175,7 @@ describe('Phase 7: prescriptions', () => {
       const res = await submit(doc.auth, call._id);
       expect(res.status).toBe(409);
       expect(res.body.message).toMatch(/no prescription is required/i);
+      expect(res.body.meta.code).toBe('not_allowed');
       expect(await Prescription.countDocuments({})).toBe(0);
       expect(storage.objects.size).toBe(0);
     });
@@ -185,6 +186,7 @@ describe('Phase 7: prescriptions', () => {
       const res = await submit(doc.auth, call._id);
       expect(res.status).toBe(409);
       expect(res.body.message).toMatch(/window.*closed/i);
+      expect(res.body.meta.code).toBe('deadline_passed');
       expect(await Prescription.countDocuments({})).toBe(0);
       expect((await earningOf(call._id))!.status).toBe('held');
       expect(storage.objects.size).toBe(0);
@@ -201,6 +203,8 @@ describe('Phase 7: prescriptions', () => {
       const results = await Promise.all(Array.from({ length: 4 }, () => submit(doc.auth, call._id)));
       expect(results.filter((r) => r.status === 201)).toHaveLength(1);
       expect(results.filter((r) => r.status === 409)).toHaveLength(3);
+      for (const r of results.filter((x) => x.status === 409)) expect(r.body.meta.code).toBe('already_submitted');
+      expect((await submit(doc.auth, call._id)).body.meta.code).toBe('already_submitted'); // and a later one
       expect(await Prescription.countDocuments({ callId: call._id })).toBe(1);
       expect(storage.objects.size).toBe(1); // the losers deleted their own objects only
       const rx = (await Prescription.findOne({ callId: call._id }).lean())!;
@@ -230,6 +234,7 @@ describe('Phase 7: prescriptions', () => {
       const res = await submit(doc.auth, out.callId);
       expect(res.status).toBe(409); // active
       expect(res.body.message).toMatch(/not ended/i);
+      expect(res.body.meta.code).toBe('not_allowed');
     });
 
     it('refuses without a registration number on file (422) and stores nothing', async () => {
@@ -237,6 +242,7 @@ describe('Phase 7: prescriptions', () => {
       const res = await submit(doc.auth, call._id);
       expect(res.status).toBe(422);
       expect(res.body.message).toMatch(/registration number/i);
+      expect(res.body.meta.code).toBeUndefined();
       expect(await Prescription.countDocuments({})).toBe(0);
       expect(storage.objects.size).toBe(0);
       expect((await earningOf(call._id))!.status).toBe('held');
@@ -247,6 +253,7 @@ describe('Phase 7: prescriptions', () => {
       await refundService.refundCall({ userId: String(new mongoose.Types.ObjectId()) }, { callId: String(call._id), reason: 'Poor audio quality' });
       const res = await submit(doc.auth, call._id);
       expect(res.status).toBe(409);
+      expect(res.body.meta.code).toBe('not_allowed');
       expect(await Prescription.countDocuments({})).toBe(0);
       expect(storage.objects.size).toBe(0);
       expect((await earningOf(call._id))!.status).toBe('forfeited'); // the refund's result, not undone
@@ -258,7 +265,38 @@ describe('Phase 7: prescriptions', () => {
       await prescriptionService.expire(String(call._id));
       const res = await submit(doc.auth, call._id);
       expect(res.status).toBe(409);
+      expect(res.body.meta.code).toBe('deadline_passed');
       expect(await Prescription.countDocuments({})).toBe(0);
+    });
+
+    it('refuses text the PDF font cannot print (422 unsupported_script, the field in the path) and stores nothing', async () => {
+      const { doc, call } = await finishedCall();
+      const cases: Array<[object, string]> = [
+        [{ ...BODY, chiefComplaint: 'জ্বর তিন দিন' }, 'chiefComplaint'], // Bengali
+        [{ ...BODY, comorbidities: ['Diabetes', 'मधुमेह'] }, 'comorbidities.1'], // Hindi
+        [{ ...BODY, medicines: [BODY.medicines[0], { name: 'Pan 40', instructions: 'খাওয়ার আগে' }] }, 'medicines.1.instructions'],
+        [{ ...BODY, advice: 'Rest 🙂' }, 'advice'], // emoji
+      ];
+      for (const [body, path] of cases) {
+        const res = await submit(doc.auth, call._id, body);
+        expect(res.status).toBe(422);
+        expect(res.body.meta.code).toBe('unsupported_script');
+        expect(res.body.meta.errorSources[0].path).toBe(path);
+      }
+      expect(await Prescription.countDocuments({})).toBe(0);
+      expect(storage.objects.size).toBe(0);
+      expect((await earningOf(call._id))!.status).toBe('held');
+    });
+
+    it('accepts English with Latin-1 / typographic punctuation, Windows line endings and tabs', async () => {
+      const { doc, call } = await finishedCall();
+      const res = await submit(doc.auth, call._id, {
+        ...BODY,
+        advice: 'Rest \u2013 drink fluids \u201cdaily\u201d.\r\nTemp \u00b0C, caf\u00e9 \u20ac5\tok',
+      });
+      expect(res.status).toBe(201);
+      const rx = (await Prescription.findOne({ callId: call._id }).lean())!;
+      expect(rx.advice).toBe('Rest \u2013 drink fluids \u201cdaily\u201d.\nTemp \u00b0C, caf\u00e9 \u20ac5 ok');
     });
 
     it('validates the body: empty, too many medicines, and an unnamed medicine are 400', async () => {

@@ -72,9 +72,13 @@
                   "phone_not_verified",
                   "not_approved",
                   "consent_required",
-                  "rates_not_approved"
+                  "rates_not_approved",
+                  "already_submitted",
+                  "deadline_passed",
+                  "not_allowed",
+                  "unsupported_script"
                 ],
-                "description": "Stable machine-readable reason, for the apps to branch on (never the message). Present only on errors that carry one. Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required."
+                "description": "Stable machine-readable reason, for the apps to branch on (never the message). Present only on errors that carry one. Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required. Prescription submit (POST /calls/{id}/prescription): 409 already_submitted, deadline_passed or not_allowed; 422 unsupported_script (text the PDF cannot print, English only)."
               },
               "errorSources": {
                 "type": "array",
@@ -7168,7 +7172,7 @@
             }
           },
           "409": {
-            "description": "Not required (free call), already submitted, window closed, call not ended, or the call was refunded",
+            "description": "Cannot submit. meta.code: already_submitted (a prescription exists for this call), deadline_passed (the window closed or the call expired), or not_allowed (free call needing none, call not ended, call refunded, or the state changed: refresh)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7178,7 +7182,7 @@
             }
           },
           "422": {
-            "description": "The doctor has no registration number on file",
+            "description": "The doctor has no registration number on file, or (meta.code = unsupported_script) a text field holds characters the prescription PDF cannot print: English only for now. meta.errorSources[0].path names the field, e.g. \"advice\" or \"medicines.0.name\"",
             "content": {
               "application/json": {
                 "schema": {

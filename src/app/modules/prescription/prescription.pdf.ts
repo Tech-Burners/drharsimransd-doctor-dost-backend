@@ -25,6 +25,44 @@ export interface PrescriptionPdfData {
   signature?: Buffer | null;
 }
 
+// ---------------------------------------------------------------- printable text
+// The PDF uses PDFKit's built-in Helvetica (WinAnsi encoding): printable ASCII, Latin-1, and the
+// Windows-1252 extras below. Anything else (Bengali, Hindi, emoji, ...) prints as a blank glyph, so
+// the submit refuses it (English only for the MVP). Newlines are line breaks. The unit test checks
+// this set against PDFKit's own glyph table, so it cannot drift from the font.
+const WIN_ANSI_EXTRAS = new Set([
+  0x0152, 0x0153, 0x0160, 0x0161, 0x0178, 0x017d, 0x017e, 0x0192, 0x02c6, 0x02dc, 0x2013, 0x2014,
+  0x2018, 0x2019, 0x201a, 0x201c, 0x201d, 0x201e, 0x2020, 0x2021, 0x2022, 0x2026, 0x2030, 0x2039,
+  0x203a, 0x20ac, 0x2122,
+]);
+
+export const isPrintableChar = (cp: number): boolean =>
+  cp === 0x0a || (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff) || WIN_ANSI_EXTRAS.has(cp);
+
+const isPrintable = (s: string): boolean => {
+  for (const ch of s) if (!isPrintableChar(ch.codePointAt(0)!)) return false;
+  return true;
+};
+
+/** The first free-text field the PDF font cannot print, as a body path (`medicines.0.name`), or null. */
+export const findUnprintableText = (input: {
+  chiefComplaint: string;
+  comorbidities: string[];
+  advice: string;
+  medicines: TMedicine[];
+}): { path: string } | null => {
+  if (!isPrintable(input.chiefComplaint)) return { path: 'chiefComplaint' };
+  const c = input.comorbidities.findIndex((s) => !isPrintable(s));
+  if (c >= 0) return { path: `comorbidities.${c}` };
+  for (let i = 0; i < input.medicines.length; i++) {
+    for (const f of ['name', 'dosage', 'frequency', 'duration', 'instructions'] as const) {
+      if (!isPrintable(input.medicines[i][f] ?? '')) return { path: `medicines.${i}.${f}` };
+    }
+  }
+  if (!isPrintable(input.advice)) return { path: 'advice' };
+  return null;
+};
+
 export const CALL_ENDED_EARLY_LINE =
   'Note: this consultation ended early because the patient\'s wallet balance ran out.';
 

@@ -17,6 +17,7 @@ import httpStatus from 'http-status';
 import { Types } from 'mongoose';
 import config from '../../config';
 import AppError from '../../error/AppError';
+import { ERROR_CODE } from '../../error/errorCodes';
 import { logger } from '../../../shared/logger';
 import { setCallId } from '../../../shared/requestContext';
 import { runInTransaction } from '../../../shared/transaction';
@@ -34,7 +35,7 @@ import { refundKey, refundService } from '../refund/refund.service';
 import { User } from '../user/user.model';
 import { WalletLedger } from '../wallet/walletLedger.model';
 import { Prescription } from './prescription.model';
-import { renderPrescriptionPdf } from './prescription.pdf';
+import { findUnprintableText, renderPrescriptionPdf } from './prescription.pdf';
 import { doctorDocumentService } from '../doctor/doctorDocument.service';
 import { SubmitPrescriptionInput } from './prescription.validation';
 import { PrescriptionAccessLog } from './prescriptionAccessLog.model';
@@ -53,20 +54,20 @@ interface CallState {
 /** Throws the business error that applies, or returns when a prescription may be submitted now. */
 const assertSubmittable = (call: CallState, now: Date) => {
   if (call.prescriptionStatus === PRESCRIPTION_STATUS.NOT_REQUIRED) {
-    throw new AppError(httpStatus.CONFLICT, 'No prescription is required for this call');
+    throw new AppError(httpStatus.CONFLICT, 'No prescription is required for this call', '', undefined, ERROR_CODE.NOT_ALLOWED);
   }
   if (call.prescriptionStatus === PRESCRIPTION_STATUS.SUBMITTED) {
-    throw new AppError(httpStatus.CONFLICT, 'A prescription was already submitted for this call');
+    throw new AppError(httpStatus.CONFLICT, 'A prescription was already submitted for this call', '', undefined, ERROR_CODE.ALREADY_SUBMITTED);
   }
   if (call.prescriptionStatus === PRESCRIPTION_STATUS.EXPIRED) {
-    throw new AppError(httpStatus.CONFLICT, 'The prescription window for this call has closed');
+    throw new AppError(httpStatus.CONFLICT, 'The prescription window for this call has closed', '', undefined, ERROR_CODE.DEADLINE_PASSED);
   }
   // `pending` is also the default on a call that is still ringing or in progress.
   if (!(ENDED as readonly string[]).includes(call.status) || !call.prescriptionDeadlineAt) {
-    throw new AppError(httpStatus.CONFLICT, 'This call has not ended yet');
+    throw new AppError(httpStatus.CONFLICT, 'This call has not ended yet', '', undefined, ERROR_CODE.NOT_ALLOWED);
   }
   if (now.getTime() > call.prescriptionDeadlineAt.getTime()) {
-    throw new AppError(httpStatus.CONFLICT, 'The prescription window for this call has closed');
+    throw new AppError(httpStatus.CONFLICT, 'The prescription window for this call has closed', '', undefined, ERROR_CODE.DEADLINE_PASSED);
   }
 };
 
@@ -98,6 +99,19 @@ const submit = async (actor: Actor, callId: string, input: SubmitPrescriptionInp
   // The registration number is legally required on a prescription. No number, no prescription.
   if (!doctor.registrationNumber || !doctor.registrationNumber.trim()) {
     throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Your medical registration number is missing. Add it to your profile first.');
+  }
+
+  // Every free-text field must be printable in the PDF's font (English only for the MVP), or the
+  // document would show blanks where the doctor wrote something.
+  const unprintable = findUnprintableText(input);
+  if (unprintable) {
+    throw new AppError(
+      httpStatus.UNPROCESSABLE_ENTITY,
+      'Prescriptions can only be written in English for now. Remove the characters the prescription cannot print.',
+      '',
+      unprintable.path,
+      ERROR_CODE.UNSUPPORTED_SCRIPT,
+    );
   }
 
   const [doctorUser, patientUser] = await Promise.all([
@@ -150,12 +164,12 @@ const submit = async (actor: Actor, callId: string, input: SubmitPrescriptionInp
 
       // A refunded call can never be prescribed. (An admin refund leaves the prescription `pending`.)
       if (await WalletLedger.exists({ idempotencyKey: refundKey(callId) }).session(session)) {
-        throw new AppError(httpStatus.CONFLICT, 'This call was refunded, so a prescription can no longer be submitted');
+        throw new AppError(httpStatus.CONFLICT, 'This call was refunded, so a prescription can no longer be submitted', '', undefined, ERROR_CODE.NOT_ALLOWED);
       }
 
       const earning = await DoctorEarning.findOne({ callId }).session(session);
       if (earning && earning.status !== DOCTOR_EARNING_STATUS.HELD) {
-        throw new AppError(httpStatus.CONFLICT, 'The earning for this call is no longer held, so the prescription cannot be submitted');
+        throw new AppError(httpStatus.CONFLICT, 'The earning for this call is no longer held, so the prescription cannot be submitted', '', undefined, ERROR_CODE.NOT_ALLOWED);
       }
 
       const [created] = await Prescription.create(
@@ -182,7 +196,7 @@ const submit = async (actor: Actor, callId: string, input: SubmitPrescriptionInp
         { $set: { prescriptionStatus: PRESCRIPTION_STATUS.SUBMITTED, prescriptionSubmittedAt: now } },
         { session },
       );
-      if (callUpdate.modifiedCount !== 1) throw new AppError(httpStatus.CONFLICT, 'The prescription state changed. Please refresh.');
+      if (callUpdate.modifiedCount !== 1) throw new AppError(httpStatus.CONFLICT, 'The prescription state changed. Please refresh.', '', undefined, ERROR_CODE.NOT_ALLOWED);
 
       // held -> released. The filter is the lock against a concurrent expiry refund.
       let earningReleased = false;
@@ -192,7 +206,7 @@ const submit = async (actor: Actor, callId: string, input: SubmitPrescriptionInp
           { $set: { status: DOCTOR_EARNING_STATUS.RELEASED, releasedAt: now } },
           { session },
         );
-        if (r.modifiedCount !== 1) throw new AppError(httpStatus.CONFLICT, 'The earning changed while the prescription was submitted');
+        if (r.modifiedCount !== 1) throw new AppError(httpStatus.CONFLICT, 'The earning changed while the prescription was submitted', '', undefined, ERROR_CODE.NOT_ALLOWED);
         earningReleased = true;
       }
       return { prescriptionId: String(created._id), earningReleased, submittedAt: now };
@@ -203,7 +217,7 @@ const submit = async (actor: Actor, callId: string, input: SubmitPrescriptionInp
     if (err instanceof AppError || (err as { code?: number })?.code === 11000) {
       await tryDeleteObject(pdfObjectKey);
       if ((err as { code?: number }).code === 11000) {
-        throw new AppError(httpStatus.CONFLICT, 'A prescription was already submitted for this call');
+        throw new AppError(httpStatus.CONFLICT, 'A prescription was already submitted for this call', '', undefined, ERROR_CODE.ALREADY_SUBMITTED);
       }
     }
     throw err;

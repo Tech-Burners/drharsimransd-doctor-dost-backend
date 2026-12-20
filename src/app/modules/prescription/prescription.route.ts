@@ -93,8 +93,14 @@ registerRoute({
   responses: {
     201: { description: '{ prescriptionId, callId, submittedAt, callEndedEarly, earningReleased }' },
     404: { description: 'Not found, or not your call' },
-    409: { description: 'Not required (free call), already submitted, window closed, call not ended, or the call was refunded' },
-    422: { description: 'The doctor has no registration number on file' },
+    409: {
+      description:
+        'Cannot submit. meta.code: already_submitted (a prescription exists for this call), deadline_passed (the window closed or the call expired), or not_allowed (free call needing none, call not ended, call refunded, or the state changed: refresh)',
+    },
+    422: {
+      description:
+        'The doctor has no registration number on file, or (meta.code = unsupported_script) a text field holds characters the prescription PDF cannot print: English only for now. meta.errorSources[0].path names the field, e.g. "advice" or "medicines.0.name"',
+    },
     503: { description: 'Document storage unavailable' },
   },
 });
