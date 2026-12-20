@@ -3,7 +3,8 @@
 // Patient: the counterpart doctor (name, avatar, specialty), the patient's own rating, and
 // only what the patient was charged (chargedPaise) plus any refund from the ledger. Never
 // the commission or the doctor's net: those are between the platform and the doctor.
-// Doctor: the counterpart patient (name, avatar, age, gender), the money split of the call,
+// Doctor: the counterpart patient (name, avatar, age, gender), the call's payoutMode snapshot,
+// the money split of the call (null commission and net for a retainer-mode call),
 // and the rating left on it (as the doctor's own review list shows it: not hidden, first
 // name or "Patient"). Admin: everything, both parties.
 import { Types } from 'mongoose';
@@ -39,6 +40,7 @@ export interface CallRow {
   grossPaise: number;
   commissionPaise: number;
   netPaise: number;
+  payoutModeSnapshot?: 'commission' | 'retainer' | null;
   prescriptionStatus: string;
   prescriptionDeadlineAt: Date | null;
   photoCount?: number;
@@ -156,11 +158,18 @@ export const buildCallViews = async (viewer: CallViewer, rows: CallRow[], now: D
     if (isDoctor) {
       const patient = userMap.get(String(c.patientId));
       const visible = rating && rating.isPublic && !rating.hiddenAt ? rating : null;
+      // Decision 52: the call's payout mode snapshot decides the split. A retainer-mode call
+      // has no doctor share (the platform keeps 100%, decision 42), so the split is null; the
+      // patient was still charged, so grossPaise stays. A call from before the snapshot
+      // existed reads as commission, as in adminStats.
+      const payoutMode = c.payoutModeSnapshot ?? 'commission';
+      const isRetainer = payoutMode === 'retainer';
       return {
         ...base(c),
+        payoutMode,
         grossPaise: c.grossPaise,
-        commissionPaise: c.commissionPaise,
-        netPaise: c.netPaise,
+        commissionPaise: isRetainer ? null : c.commissionPaise,
+        netPaise: isRetainer ? null : c.netPaise,
         prescriptionDeadlineAt: c.prescriptionDeadlineAt ?? null,
         photosAccessible: (c.photoCount ?? 0) > 0 && doctorCanSeePhotos(c, photoAccessMode!, now),
         patient: patientParty(patient, c.patientId, now),

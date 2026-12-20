@@ -588,17 +588,27 @@
             "type": "string",
             "format": "date-time"
           },
+          "payoutMode": {
+            "type": "string",
+            "enum": [
+              "commission",
+              "retainer"
+            ],
+            "description": "The doctor's payout mode snapshotted at call start (decision 52). A call from before the snapshot existed reads as commission"
+          },
           "grossPaise": {
             "type": "integer",
-            "description": "Integer paise"
+            "description": "What the patient was charged, in either mode"
           },
           "commissionPaise": {
             "type": "integer",
-            "description": "Integer paise"
+            "nullable": true,
+            "description": "null for a retainer-mode call (no doctor share; the platform keeps 100%)"
           },
           "netPaise": {
             "type": "integer",
-            "description": "Integer paise"
+            "nullable": true,
+            "description": "The doctor's net for this call. null for a retainer-mode call"
           },
           "prescriptionDeadlineAt": {
             "type": "string",
@@ -697,6 +707,7 @@
           "prescriptionStatus",
           "photoCount",
           "createdAt",
+          "payoutMode",
           "grossPaise",
           "commissionPaise",
           "netPaise",

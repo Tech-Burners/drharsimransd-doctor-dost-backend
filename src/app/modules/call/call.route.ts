@@ -87,9 +87,12 @@ export const CallPatientViewSchema = z
 export const CallDoctorViewSchema = z
   .object({
     ...callBase,
-    grossPaise: paise,
-    commissionPaise: paise,
-    netPaise: paise,
+    payoutMode: z.enum(['commission', 'retainer']).openapi({
+      description: "The doctor's payout mode snapshotted at call start (decision 52). A call from before the snapshot existed reads as commission",
+    }),
+    grossPaise: paise.openapi({ description: 'What the patient was charged, in either mode' }),
+    commissionPaise: paise.nullable().openapi({ description: 'null for a retainer-mode call (no doctor share; the platform keeps 100%)' }),
+    netPaise: paise.nullable().openapi({ description: "The doctor's net for this call. null for a retainer-mode call" }),
     prescriptionDeadlineAt: ts,
     photosAccessible: z.boolean().openapi({ description: 'Whether GET /calls/{id}/photos is open to the doctor now (PlatformSetting.callPhotoDoctorAccess)' }),
     patient: patientParty,

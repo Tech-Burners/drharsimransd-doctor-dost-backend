@@ -675,7 +675,7 @@ const closeNoEndEvent = async (callId: string): Promise<boolean> => {
 // ---------------------------------------------------------------------- reads
 
 const publicFields =
-  'patientId doctorId status endReason timeSlot isUrgent ratePaisePerMin maxAffordableSeconds startedAt answeredAt endedAt durationSeconds billedMinutes isFreeShortCall grossPaise commissionPaise netPaise prescriptionStatus prescriptionDeadlineAt photoCount createdAt';
+  'patientId doctorId status endReason timeSlot isUrgent ratePaisePerMin maxAffordableSeconds startedAt answeredAt endedAt durationSeconds billedMinutes isFreeShortCall grossPaise commissionPaise netPaise payoutModeSnapshot prescriptionStatus prescriptionDeadlineAt photoCount createdAt';
 
 const scopeFor = async (actor: Actor): Promise<Record<string, unknown> | null> => {
   if (actor.role === 'admin') return {};

@@ -240,6 +240,7 @@ describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () 
       const res = await request(app).get('/api/v1/calls').set(doc.auth);
       const row = res.body.data[0];
       expect(row).toMatchObject({
+        payoutMode: 'commission',
         grossPaise: 4500,
         commissionPaise: 900,
         netPaise: 3600,
@@ -254,6 +255,34 @@ describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () 
       // A rating an admin hid is not shown to the doctor.
       await Rating.updateOne({ callId: call._id }, { $set: { hiddenAt: new Date() } });
       expect((await request(app).get(`/api/v1/calls/${call._id}`).set(doc.auth)).body.data.rating).toBeNull();
+    });
+
+    it('doctor: a retainer-mode call shows payoutMode retainer, grossPaise, and null commission and net', async () => {
+      const doc = await makeDoctor();
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { payoutMode: 'retainer' } });
+      const patient = await makePatient(100000);
+      const call = await billedCall(patient, doc, 130);
+      expect(call.payoutModeSnapshot).toBe('retainer');
+
+      // The snapshot decides, not the current mode: switch back before reading.
+      await Doctor.updateOne({ _id: doc.doctor._id }, { $set: { payoutMode: 'commission' } });
+      const commissionCall = await billedCall(await makePatient(100000), doc, 70);
+
+      const list = await request(app).get('/api/v1/calls').set(doc.auth);
+      const byId = new Map(list.body.data.map((r: { id: string }) => [r.id, r]));
+      expect(byId.get(String(call._id))).toMatchObject({ payoutMode: 'retainer', grossPaise: 4500, commissionPaise: null, netPaise: null });
+      expect(byId.get(String(commissionCall._id))).toMatchObject({ payoutMode: 'commission', grossPaise: 3000, commissionPaise: 600, netPaise: 2400 });
+
+      const one = await request(app).get(`/api/v1/calls/${call._id}`).set(doc.auth);
+      expect(one.body.data).toMatchObject({ payoutMode: 'retainer', grossPaise: 4500, commissionPaise: null, netPaise: null });
+
+      // Admin view unchanged: the stored split, no payoutMode field.
+      const admin = await User.create({ name: 'Admin', email: 'call-view-admin@example.com', password: 'Str0ng-Passw0rd', role: 'admin' });
+      const adminAuth = { Authorization: `Bearer ${(await issueTokenPair(admin)).accessToken}` };
+      const adminView = await request(app).get(`/api/v1/calls/${call._id}`).set(adminAuth);
+      expect(adminView.status).toBe(200);
+      expect(adminView.body.data).toMatchObject({ grossPaise: 4500, commissionPaise: call.commissionPaise, netPaise: call.netPaise });
+      expect(adminView.body.data).not.toHaveProperty('payoutMode');
     });
 
     it('a party who is not on the call cannot read it; an unrated call has myRating null', async () => {
