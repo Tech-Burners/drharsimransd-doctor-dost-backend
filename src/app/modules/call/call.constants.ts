@@ -2,6 +2,8 @@ export const CALL_STATUS = {
   RINGING: 'ringing',
   REJECTED: 'rejected',
   MISSED: 'missed',
+  // The patient hung up while it was still ringing (POST /calls/:id/cancel). No charge.
+  CANCELLED: 'cancelled',
   ACTIVE: 'active',
   COMPLETED: 'completed',
   ENDED_LOW_BALANCE: 'ended_low_balance',
@@ -13,6 +15,7 @@ export const CALL_END_REASON = {
   DOCTOR_ENDED: 'doctor_ended',
   LOW_BALANCE: 'low_balance',
   DOCTOR_REJECTED: 'doctor_rejected',
+  PATIENT_CANCELLED: 'patient_cancelled',
   PATIENT_MISSED: 'patient_missed',
   DOCTOR_MISSED: 'doctor_missed',
   SYSTEM_TIMEOUT: 'system_timeout',

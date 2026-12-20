@@ -64,6 +64,18 @@
               "requestId": {
                 "type": "string"
               },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "account_inactive",
+                  "suspended",
+                  "phone_not_verified",
+                  "not_approved",
+                  "consent_required",
+                  "rates_not_approved"
+                ],
+                "description": "Stable machine-readable reason, for the apps to branch on (never the message). Present only on errors that carry one. Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required."
+              },
               "errorSources": {
                 "type": "array",
                 "items": {
@@ -341,6 +353,7 @@
               "ringing",
               "rejected",
               "missed",
+              "cancelled",
               "active",
               "completed",
               "ended_low_balance",
@@ -515,6 +528,7 @@
               "ringing",
               "rejected",
               "missed",
+              "cancelled",
               "active",
               "completed",
               "ended_low_balance",
@@ -704,6 +718,7 @@
               "ringing",
               "rejected",
               "missed",
+              "cancelled",
               "active",
               "completed",
               "ended_low_balance",
@@ -5423,6 +5438,16 @@
               }
             }
           },
+          "403": {
+            "description": "Recording consent not accepted or stale (meta.code = consent_required, meta.errorSources[0].path = \"recordingConsent\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Doctor not found or not approved, or a photo not found (expired, or not yours)",
             "content": {
@@ -5720,6 +5745,100 @@
           },
           "409": {
             "description": "No longer ringing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/calls/{id}/cancel": {
+      "post": {
+        "tags": [
+          "calls"
+        ],
+        "summary": "Patient only, own call only. Hang up before the doctor answers: ringing -> cancelled (endReason patient_cancelled). No charge, no prescription (prescriptionStatus not_required). The doctor gets call:cancelled { callId } so the incoming screen closes; a later accept answers 409. Idempotent: an already cancelled call answers 200 the same",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled (or already cancelled)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "callId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "cancelled"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "callId",
+                        "status"
+                      ]
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not your call",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No longer ringing (answered, rejected, missed or ended)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8652,7 +8771,7 @@
             }
           },
           "403": {
-            "description": "Not a doctor, phone not verified, suspended, or recording consent not accepted (meta.errorSources[0].path = \"recordingConsent\")",
+            "description": "Cannot go online. meta.code: account_inactive, suspended, phone_not_verified, not_approved, or consent_required (also meta.errorSources[0].path = \"recordingConsent\")",
             "content": {
               "application/json": {
                 "schema": {
@@ -8672,7 +8791,7 @@
             }
           },
           "422": {
-            "description": "Rates not approved yet",
+            "description": "Rates not approved yet (meta.code = rates_not_approved)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12007,6 +12126,7 @@
                 "ringing",
                 "rejected",
                 "missed",
+                "cancelled",
                 "active",
                 "completed",
                 "ended_low_balance",
@@ -12025,6 +12145,7 @@
                 "doctor_ended",
                 "low_balance",
                 "doctor_rejected",
+                "patient_cancelled",
                 "patient_missed",
                 "doctor_missed",
                 "system_timeout",

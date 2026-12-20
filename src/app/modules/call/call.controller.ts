@@ -22,6 +22,11 @@ const reject = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Call rejected', data });
 });
 
+const cancel = catchAsync(async (req: Request, res: Response) => {
+  const data = await callService.cancel(actorOf(req), req.params.id);
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Call cancelled', data });
+});
+
 const end = catchAsync(async (req: Request, res: Response) => {
   const data = await callService.requestEnd(actorOf(req), req.params.id);
   sendResponse(res, { statusCode: httpStatus.ACCEPTED, success: true, message: 'End noted; the call is closed from the server-side events', data });
@@ -37,4 +42,4 @@ const getOne = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Call fetched successfully', data });
 });
 
-export const callController = { start, accept, reject, end, list, getOne };
+export const callController = { start, accept, reject, cancel, end, list, getOne };

@@ -20,6 +20,7 @@ callRoutes
   .get('/:id', authenticate, requireRole(PATIENT, DOCTOR, ADMIN), validateRequest(callValidation.idSchema), callController.getOne)
   .post('/:id/accept', authenticate, requireRole(DOCTOR), validateRequest(callValidation.idSchema), callController.accept)
   .post('/:id/reject', authenticate, requireRole(DOCTOR), validateRequest(callValidation.idSchema), callController.reject)
+  .post('/:id/cancel', authenticate, requireRole(PATIENT), validateRequest(callValidation.idSchema), callController.cancel)
   .post('/:id/end', authenticate, requireRole(PATIENT, DOCTOR), validateRequest(callValidation.idSchema), callController.end);
 
 const bearer = [{ bearerAuth: [] }];
@@ -48,7 +49,7 @@ const paise = z.number().int().openapi({ description: 'Integer paise' });
 const ts = z.string().datetime().nullable();
 const callBase = {
   id: z.string(),
-  status: z.enum(['ringing', 'rejected', 'missed', 'active', 'completed', 'ended_low_balance', 'failed']),
+  status: z.enum(['ringing', 'rejected', 'missed', 'cancelled', 'active', 'completed', 'ended_low_balance', 'failed']),
   endReason: z.string().nullable(),
   timeSlot: z.enum(['day', 'night']),
   isUrgent: z.boolean(),
@@ -137,4 +138,18 @@ registerRoute({ method: 'get', path: '/calls', tags: ['calls'], summary: 'Own ca
 registerRoute({ method: 'get', path: '/calls/{id}', tags: ['calls'], summary: 'One call, in the same per-role shape as the history. Only a party to the call (or an admin) can read it', security: bearer, request: { params: callBodies.idParams }, responses: { 200: ok('The call', CallViewSchema), 404: { description: 'Not found, or not yours' } } });
 registerRoute({ method: 'post', path: '/calls/{id}/accept', tags: ['calls'], summary: 'Doctor only, own call only. ringing -> active; returns the doctor\'s Agora token', security: bearer, request: { params: callBodies.idParams }, responses: { 200: { description: '{ channelName, agoraUid, agoraToken, ... }' }, 404: { description: 'Not found / not yours' }, 409: { description: 'No longer ringing' } } });
 registerRoute({ method: 'post', path: '/calls/{id}/reject', tags: ['calls'], summary: 'Doctor only, own call only. ringing -> rejected', security: bearer, request: { params: callBodies.idParams }, responses: { 200: { description: 'Rejected' }, 409: { description: 'No longer ringing' } } });
+registerRoute({
+  method: 'post',
+  path: '/calls/{id}/cancel',
+  tags: ['calls'],
+  summary:
+    'Patient only, own call only. Hang up before the doctor answers: ringing -> cancelled (endReason patient_cancelled). No charge, no prescription (prescriptionStatus not_required). The doctor gets call:cancelled { callId } so the incoming screen closes; a later accept answers 409. Idempotent: an already cancelled call answers 200 the same',
+  security: bearer,
+  request: { params: callBodies.idParams },
+  responses: {
+    200: ok('Cancelled (or already cancelled)', z.object({ callId: z.string(), status: z.literal('cancelled') })),
+    404: { description: 'Not found, or not your call' },
+    409: { description: 'No longer ringing (answered, rejected, missed or ended)' },
+  },
+});
 registerRoute({ method: 'post', path: '/calls/{id}/end', tags: ['calls'], summary: 'A hint that this party ended the call. Changes no state and carries no duration: the call is closed and billed from the Agora events', security: bearer, request: { params: callBodies.idParams }, responses: { 202: { description: 'Noted' }, 404: { description: 'Not found / not yours' } } });

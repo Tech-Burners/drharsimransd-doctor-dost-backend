@@ -378,6 +378,52 @@ describe('Phase 6A: call lifecycle', () => {
       expect((await request(app).post('/api/v1/calls').set(patient.auth).set('Idempotency-Key', 'again').send({ doctorId: String(doc.doctor._id) })).status).toBe(201);
     });
 
+    it('the patient cancels while ringing: no charge, no prescription, the doctor is told, accept then 409, idempotent', async () => {
+      const { patient, doc, callId } = await ringing();
+      const balanceBefore = await WalletLedger.countDocuments();
+      const res = await request(app).post(`/api/v1/calls/${callId}/cancel`).set(patient.auth);
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({ callId, status: 'cancelled' });
+      const call = (await reload(callId))!;
+      expect(call).toMatchObject({ status: 'cancelled', endReason: 'patient_cancelled', prescriptionStatus: 'not_required', grossPaise: 0 });
+      expect(call.endedAt).toBeTruthy();
+      expect(d.realtime.to(String(doc.user._id), 'call:cancelled').map((e) => e.payload)).toEqual([{ callId }]);
+      expect(await WalletLedger.countDocuments()).toBe(balanceBefore);
+      expect(await DoctorEarning.countDocuments({ callId })).toBe(0);
+
+      // A later accept fails, the ring timeout does nothing, and a repeat cancel answers the same.
+      expect((await request(app).post(`/api/v1/calls/${callId}/accept`).set(doc.auth)).status).toBe(409);
+      expect(await callService.markMissed(callId)).toBe(false);
+      const again = await request(app).post(`/api/v1/calls/${callId}/cancel`).set(patient.auth);
+      expect(again.status).toBe(200);
+      expect(again.body.data).toEqual({ callId, status: 'cancelled' });
+      expect(d.realtime.to(String(doc.user._id), 'call:cancelled')).toHaveLength(1); // told once
+      expect((await reload(callId))!.status).toBe('cancelled');
+
+      // Both parties are free again.
+      d.redis.advance(60);
+      expect((await startVia(patient.auth, 'after-cancel', { doctorId: String(doc.doctor._id) })).status).toBe(201);
+    });
+
+    it('cancel: only the calling patient, only while ringing', async () => {
+      const { patient, doc, callId } = await ringing();
+      const stranger = await makePatient();
+      expect((await request(app).post(`/api/v1/calls/${callId}/cancel`).set(doc.auth)).status).toBe(403); // role
+      expect((await request(app).post(`/api/v1/calls/${callId}/cancel`).set(stranger.auth)).status).toBe(404); // not theirs
+      expect((await request(app).post(`/api/v1/calls/${new mongoose.Types.ObjectId()}/cancel`).set(patient.auth)).status).toBe(404);
+      expect((await request(app).post('/api/v1/calls/not-an-id/cancel').set(patient.auth)).status).toBe(400);
+      expect((await reload(callId))!.status).toBe('ringing');
+
+      await request(app).post(`/api/v1/calls/${callId}/accept`).set(doc.auth);
+      expect((await request(app).post(`/api/v1/calls/${callId}/cancel`).set(patient.auth)).status).toBe(409);
+      expect((await reload(callId))!.status).toBe('active');
+      expect(d.realtime.to(String(doc.user._id), 'call:cancelled')).toHaveLength(0);
+
+      const rejected = await ringing();
+      await request(app).post(`/api/v1/calls/${rejected.callId}/reject`).set(rejected.doc.auth);
+      expect((await request(app).post(`/api/v1/calls/${rejected.callId}/cancel`).set(rejected.patient.auth)).status).toBe(409);
+    });
+
     it('a call nobody answers becomes missed, safely repeatable, and does nothing once answered', async () => {
       const { doc, callId } = await ringing();
       expect(await callService.markMissed(callId)).toBe(true);

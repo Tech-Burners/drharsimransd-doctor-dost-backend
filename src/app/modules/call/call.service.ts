@@ -3,6 +3,7 @@
 //   start    patient   one session: checks, rate snapshot, balance read INSIDE it, insert `ringing`
 //   accept   doctor    ringing -> active, mints the doctor's token, arms the cut-off timers
 //   reject   doctor    ringing -> rejected
+//   cancel   patient   ringing -> cancelled (idempotent)
 //   missed   system    ringing -> missed (30 s job, with a sweep as the safety net)
 //   finalize system    active -> completed / ended_low_balance. THE billing path (6B)
 //   cutOff   system    affordable duration reached: set endReason, close the channel
@@ -363,6 +364,32 @@ const reject = async (actor: Actor, callId: string) => {
   return { callId, status: call.status };
 };
 
+/**
+ * The patient hangs up before the doctor answers: ringing -> cancelled. No money moves (the call
+ * never went active, so nothing is billed), no prescription is due, and the doctor's incoming
+ * screen is closed by call:cancelled. A later accept finds it no longer ringing (409). Idempotent:
+ * cancelling an already cancelled call answers the same. Ownership by the token subject.
+ */
+const cancel = async (actor: Actor, callId: string) => {
+  if (!Types.ObjectId.isValid(callId)) throw new AppError(httpStatus.BAD_REQUEST, 'Invalid call id');
+  setCallId(callId);
+  const call = await Call.findOneAndUpdate(
+    { _id: callId, patientId: actor.userId, status: CALL_STATUS.RINGING },
+    { $set: { status: CALL_STATUS.CANCELLED, endReason: CALL_END_REASON.PATIENT_CANCELLED, endedAt: new Date(), prescriptionStatus: PRESCRIPTION_STATUS.NOT_REQUIRED } },
+    { new: true },
+  );
+  if (!call) {
+    const current = await Call.findOne({ _id: callId, patientId: actor.userId }).select('status').lean();
+    if (!current) throw new AppError(httpStatus.NOT_FOUND, 'Call not found');
+    if (current.status === CALL_STATUS.CANCELLED) return { callId, status: current.status };
+    throw new AppError(httpStatus.CONFLICT, 'This call is no longer ringing');
+  }
+  const doctor = await Doctor.findById(call.doctorId).select('userId').lean();
+  if (doctor) emitToUser(String(doctor.userId), 'call:cancelled', { callId });
+  emitToUser(String(call.patientId), 'call:cancelled', { callId }); // the patient's other devices
+  return { callId, status: call.status };
+};
+
 /** ringing -> missed. Idempotent; the job and the sweep both call it. */
 const markMissed = async (callId: string): Promise<boolean> => {
   setCallId(callId);
@@ -690,6 +717,7 @@ export const callService = {
   start,
   accept,
   reject,
+  cancel,
   markMissed,
   requestEnd,
   finalize,

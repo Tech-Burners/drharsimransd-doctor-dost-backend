@@ -260,7 +260,7 @@ Implemented with the safest reading; the client should confirm or correct each (
 | A call whose two parties never met in the channel fails with no money and no allowance consumed | `callService.finalize` |
 | A rejoin within 3 s of a leave continues the call | `FINALIZE_DELAY_MS` |
 | `providerEventId` = `channel:uid:eventType:clientSeq` | Agora webhook |
-| Added endpoints beyond the plan: accept, reject, end (hint), history | `call.route.ts` |
+| Added endpoints beyond the plan: accept, reject, cancel (patient, while ringing), end (hint), history | `call.route.ts` |
 
 ---
 
