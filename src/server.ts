@@ -10,6 +10,7 @@ import createDefaultAdmin from './app/DB/createDefaultAdmin';
 import { migrateUserPhoneIndex } from './app/DB/migrateUserPhoneIndex';
 import { backfillCallPrescriptionStatus } from './app/DB/backfillCallPrescriptionStatus';
 import { initSocketIO } from './socket';
+import { checkCallingReadiness } from './app/modules/call/callReadiness';
 import { logger } from './shared/logger';
 import { connectMongo } from './shared/db';
 import { captureException, flushSentry, initSentry } from './shared/sentry';
@@ -66,6 +67,15 @@ async function main() {
     await backfillCallPrescriptionStatus()
       .then((n) => n && logger.info({ calls: n }, 'calls set to prescriptionStatus not_required'))
       .catch((err) => logger.error({ err }, 'call prescription status backfill failed'));
+
+    // Names only, never values: whether POST /calls can work on this instance.
+    await checkCallingReadiness()
+      .then((r) =>
+        r.configured
+          ? logger.info({ warnings: r.warnings }, `calling configured${r.warnings.length ? ' (with warnings)' : ''}`)
+          : logger.warn({ missing: r.missing, warnings: r.warnings }, 'calling NOT configured: POST /calls will answer 503'),
+      )
+      .catch((err) => logger.error({ err }, 'calling readiness check failed'));
 
 
     // Start HTTP server
