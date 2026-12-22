@@ -953,6 +953,57 @@ describe('Phase 6A: call lifecycle', () => {
       expect(stats.errors).toBe(1);
       expect((await runCallSweep()).closedNoEndEvent).toBe(1);
     });
+
+    it('WORKER DOWN, then back: calls left ringing or active are finalized ONCE, with correct billing', async () => {
+      // While the worker was down: one call kept ringing (its 30 s job never ran), one call ended
+      // (finalize job never ran), one ended after running past what the patient could afford.
+      await makeSettings();
+      const ringer = await makePatient(50000);
+      const ringDoc = await makeDoctor();
+      const ringing = await callService.start(actorOf(ringer.user), { doctorId: String(ringDoc.doctor._id) }, { now: NOON_IST });
+      await Call.collection.updateOne({ _id: new mongoose.Types.ObjectId(ringing.callId) }, { $set: { createdAt: new Date(Date.now() - 10 * 60_000) } });
+      const ended = await activeCall(50000);
+      await talk(ended.call, 150);
+      const over = await activeCall(10000); // 1500/min -> 6 minutes affordable
+      expect(over.call.maxAffordableSeconds).toBe(360);
+      await talk(over.call, 500);
+      const balanceBefore = async (userId: unknown) => (await Wallet.findOne({ userId }).lean())!.balancePaise;
+      const [endedBefore, overBefore] = [await balanceBefore(ended.patient.user._id), await balanceBefore(over.patient.user._id)];
+
+      // The worker is back: its first sweep runs while the delayed jobs Redis kept fire too.
+      await Promise.all([
+        runCallSweep(),
+        callService.markMissed(ringing.callId),
+        callService.finalize(String(ended.call._id)),
+        callService.finalize(String(over.call._id)),
+        runCallSweep(),
+      ]);
+      const again = await runCallSweep(); // and the next 30 s sweep finds nothing left
+      expect(again).toEqual({ missed: 0, finalized: 0, cutOff: 0, closedNoEndEvent: 0, errors: 0 });
+
+      // ringing -> missed, no money
+      expect((await reload(ringing.callId))!.status).toBe('missed');
+      expect(await WalletLedger.countDocuments({ idempotencyKey: `call:${ringing.callId}:charge` })).toBe(0);
+      expect((await Wallet.findOne({ userId: ringer.user._id }).lean())!.balancePaise).toBe(50000);
+
+      // 150 s -> 3 minutes at the snapshot rate, charged once, one earning
+      const e = (await reload(ended.call._id))!;
+      const eGross = 3 * e.ratePaisePerMin;
+      expect(e).toMatchObject({ status: 'completed', durationSeconds: 150, billedMinutes: 3, grossPaise: eGross });
+      expect(e.netPaise).toBe(eGross - e.commissionPaise);
+      expect(await WalletLedger.countDocuments({ idempotencyKey: `call:${ended.call._id}:charge` })).toBe(1);
+      expect((await DoctorEarning.find({ callId: ended.call._id }).lean()).map((x) => x.netPaise)).toEqual([e.netPaise]);
+      expect((await Wallet.findOne({ userId: ended.patient.user._id }).lean())!.balancePaise).toBe(endedBefore - eGross);
+
+      // 500 s on a 360 s balance -> billed only the affordable 6 minutes, never overdrawn
+      const o = (await reload(over.call._id))!;
+      expect(o).toMatchObject({ durationSeconds: 500, billedMinutes: 6, grossPaise: 9000 });
+      expect(['completed', 'ended_low_balance']).toContain(o.status);
+      expect(await WalletLedger.countDocuments({ idempotencyKey: `call:${over.call._id}:charge` })).toBe(1);
+      expect(await DoctorEarning.countDocuments({ callId: over.call._id })).toBe(1);
+      expect((await Wallet.findOne({ userId: over.patient.user._id }).lean())!.balancePaise).toBe(overBefore - 9000);
+      expect(overBefore - 9000).toBeGreaterThanOrEqual(0);
+    });
   });
 
   // not used elsewhere in this file but part of the shared fixture contract

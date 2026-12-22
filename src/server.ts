@@ -12,6 +12,7 @@ import { backfillCallPrescriptionStatus } from './app/DB/backfillCallPrescriptio
 import { initSocketIO } from './socket';
 import { checkCallingReadiness } from './app/modules/call/callReadiness';
 import { logger } from './shared/logger';
+import { startWorkerHeartbeatMonitor, WORKER_STARTUP_GRACE_MS } from './shared/workerHeartbeat';
 import { connectMongo } from './shared/db';
 import { captureException, flushSentry, initSentry } from './shared/sentry';
 // import { startSubscriptionCronJobs } from './app/modules/payment/payment.cron';
@@ -77,6 +78,11 @@ async function main() {
       )
       .catch((err) => logger.error({ err }, 'calling readiness check failed'));
 
+
+    // Read-only watch on the worker heartbeat: a warning after the startup grace if the worker is
+    // not running, then once per outage. The API never runs the sweep itself.
+    startWorkerHeartbeatMonitor();
+    logger.info({ graceSeconds: WORKER_STARTUP_GRACE_MS / 1000 }, 'worker heartbeat check armed');
 
     // Start HTTP server
     server = createServer(app);

@@ -4607,13 +4607,13 @@
     },
     "/health": {
       "get": {
-        "summary": "Mongo and Redis reachability",
+        "summary": "Mongo and Redis reachability, and whether the worker is running",
         "tags": [
           "system"
         ],
         "responses": {
           "200": {
-            "description": "Both dependencies reachable",
+            "description": "Mongo and Redis reachable (worker up or down)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4640,6 +4640,14 @@
                         "down"
                       ]
                     },
+                    "worker": {
+                      "type": "string",
+                      "enum": [
+                        "up",
+                        "down"
+                      ],
+                      "description": "Worker heartbeat (written every 15 s, 60 s TTL). Informational: never changes status or the HTTP code"
+                    },
                     "uptimeSeconds": {
                       "type": "number"
                     }
@@ -4648,6 +4656,7 @@
                     "status",
                     "mongo",
                     "redis",
+                    "worker",
                     "uptimeSeconds"
                   ]
                 }
@@ -4655,7 +4664,7 @@
             }
           },
           "503": {
-            "description": "A dependency is down",
+            "description": "Mongo or Redis is down (a down worker alone never gives 503)",
             "content": {
               "application/json": {
                 "schema": {

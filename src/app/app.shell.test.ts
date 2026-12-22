@@ -54,6 +54,20 @@ describe('application shell', () => {
     expect(half.body.data).toMatchObject({ mongo: 'up', redis: 'down' });
   });
 
+  it('reports the worker heartbeat, but a down worker never fails the health check', async () => {
+    const mk = (worker: boolean) => {
+      const a = express();
+      a.use('/h', createHealthRoutes({ mongo: async () => true, redis: async () => true, worker: async () => worker }));
+      return a;
+    };
+    const down = await request(mk(false)).get('/h');
+    expect(down.status).toBe(200);
+    expect(down.body.data).toMatchObject({ status: 'ok', worker: 'down' });
+    const up = await request(mk(true)).get('/h');
+    expect(up.status).toBe(200);
+    expect(up.body.data).toMatchObject({ status: 'ok', worker: 'up' });
+  });
+
   it('treats a hanging dependency as down instead of hanging the endpoint', async () => {
     const a = express();
     a.use('/h', createHealthRoutes({ mongo: () => new Promise<boolean>(() => undefined), redis: async () => true }));

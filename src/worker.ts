@@ -20,10 +20,12 @@ import { startPresenceWorkers } from './app/modules/presence/presence.worker';
 import { startReconciliationWorkers } from './app/modules/reconciliation/reconciliation.worker';
 import { startRetainerWorkers } from './app/modules/doctor/retainer.worker';
 import { startMediaRetentionWorkers } from './app/modules/callPhoto/callPhoto.worker';
+import { startWorkerHeartbeat } from './shared/workerHeartbeat';
 
 initSentry('worker');
 
 const workers: Worker[] = [];
+let stopHeartbeat: (() => void) | undefined;
 
 // Later phases register their queue workers here via createWorker() from shared/queue.
 const startWorkers = async (): Promise<Worker[]> => [
@@ -38,6 +40,7 @@ const startWorkers = async (): Promise<Worker[]> => [
 
 const shutdown = async (signal: string, code = 0) => {
   logger.info({ signal }, 'worker shutting down');
+  stopHeartbeat?.();
   await Promise.allSettled(workers.map((w) => w.close()));
   await closeRedis();
   await mongoose.disconnect().catch(() => undefined);
@@ -57,6 +60,8 @@ const main = async () => {
     ),
   ]);
   workers.push(...(await startWorkers()));
+  // Liveness for the API's /health and its missing-worker warning (shared/workerHeartbeat.ts).
+  stopHeartbeat = startWorkerHeartbeat();
   logger.info({ workers: workers.length }, 'worker started');
 };
 
