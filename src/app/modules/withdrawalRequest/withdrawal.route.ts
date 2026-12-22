@@ -4,7 +4,8 @@ import { authenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
 import { requireIdempotency } from '../../middleware/requireIdempotency';
 import { USER_ROLE } from '../user/user.constants';
-import { registerRoute } from '../../../shared/openapi';
+import { okPage, registerRoute } from '../../../shared/openapi';
+import { WITHDRAWAL_REQUEST_STATUS } from './withdrawalRequest.constants';
 import { withdrawalBodies, withdrawalValidation } from './withdrawal.validation';
 import { withdrawalController } from './withdrawal.controller';
 
@@ -18,6 +19,13 @@ doctorFinanceRoutes
     requireRole(USER_ROLE.DOCTOR),
     validateRequest(withdrawalValidation.earningsSchema),
     withdrawalController.earnings,
+  )
+  .get(
+    '/withdrawals',
+    authenticate,
+    requireRole(USER_ROLE.DOCTOR),
+    validateRequest(withdrawalValidation.mineSchema),
+    withdrawalController.mine,
   )
   .post(
     '/withdrawals',
@@ -58,7 +66,38 @@ registerRoute({
     'Doctor only. Earnings by status (held, released, forfeited, reversed, withdrawn) and what is withdrawable: released, unclaimed net earnings minus what is still owed after refunds',
   security: bearer,
   request: { query: withdrawalBodies.earningsQuery },
-  responses: { 200: { description: '{ summary, earnings[], recentWithdrawals[] } with pagination in meta' }, 403: { description: 'Not a doctor' } },
+  responses: { 200: { description: '{ summary, earnings[], recentWithdrawals[] } with pagination in meta. Each earnings row carries patientName: the patient\'s name as the doctor\'s call history gives it (\'\' when unknown)' }, 403: { description: 'Not a doctor' } },
+});
+registerRoute({
+  method: 'get',
+  path: '/doctor/withdrawals',
+  tags: ['earnings'],
+  summary:
+    'Doctor only. The token\'s doctor\'s own withdrawal requests, newest first (requestedAt), paged like /doctor/earnings, optional status filter. The destination is masked: a bank account number shows only its last 4 digits',
+  security: bearer,
+  request: { query: withdrawalBodies.mineQuery },
+  responses: {
+    200: okPage(
+      'Withdrawal requests, newest first',
+        z.object({
+          id: z.string(),
+          amountPaise: z.number().int().openapi({ description: 'Payout, integer paise' }),
+          status: z.enum(Object.values(WITHDRAWAL_REQUEST_STATUS) as [string, ...string[]]),
+          destination: z
+            .union([
+              z.object({ type: z.literal('bank'), accountName: z.string(), accountNumber: z.string().openapi({ description: 'Masked: only the last 4 digits' }), bankName: z.string(), ifsc: z.string() }),
+              z.object({ type: z.literal('upi'), upiId: z.string() }),
+            ])
+            .nullable(),
+          referenceNo: z.string().nullable().openapi({ description: 'Payment reference, set when paid' }),
+          rejectionReason: z.string().nullable().openapi({ description: 'Set when rejected, or the system reason when cancelled' }),
+          requestedAt: z.string().datetime(),
+          decidedAt: z.string().datetime().nullable(),
+        }),
+    ),
+    400: { description: 'Invalid query' },
+    403: { description: 'Not a doctor' },
+  },
 });
 registerRoute({
   method: 'post',
@@ -74,9 +113,9 @@ registerRoute({
   responses: {
     201: { description: '{ withdrawalId, requestedPaise, amountPaise (payout), recoverySettledPaise, earningsClaimed, status }' },
     200: { description: 'Retainer doctor: { created: false, message }' },
-    400: { description: 'Below the minimum or above the available balance' },
-    409: { description: 'Earnings changed during the request (retry)' },
-    422: { description: 'No payout destination on the profile' },
+    400: { description: 'meta.code below_minimum (amountPaise under the minimum) or insufficient_balance (more than the withdrawable balance), errorSources[0].path = "amountPaise". Other 400s (body validation, missing Idempotency-Key) carry no code' },
+    409: { description: 'meta.code balance_changed: the earnings changed during the request, retry. idempotency_key_reused: this key was used with a different body (use a new key). request_in_progress: the same request is still running' },
+    422: { description: 'meta.code payout_details_missing: no bank / UPI details for the chosen (or preferred) method, errorSources[0].path = "destinationType"' },
   },
 });
 registerRoute({

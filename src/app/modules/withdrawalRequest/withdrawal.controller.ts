@@ -16,6 +16,11 @@ const earnings = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Earnings fetched successfully', data, meta });
 });
 
+const mine = catchAsync(async (req: Request, res: Response) => {
+  const { rows, meta } = await withdrawalService.mine(actorOf(req), withdrawalBodies.mineQuery.parse(req.query));
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Withdrawals fetched successfully', data: rows, meta });
+});
+
 const request = catchAsync(async (req: Request, res: Response) => {
   const data = await withdrawalService.request(actorOf(req), {
     amountPaise: req.body.amountPaise,
@@ -40,4 +45,4 @@ const decide = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: `Withdrawal ${data.status}`, data });
 });
 
-export const withdrawalController = { earnings, request, list, decide };
+export const withdrawalController = { earnings, mine, request, list, decide };

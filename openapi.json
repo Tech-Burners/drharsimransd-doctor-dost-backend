@@ -76,9 +76,15 @@
                   "already_submitted",
                   "deadline_passed",
                   "not_allowed",
-                  "unsupported_script"
+                  "unsupported_script",
+                  "below_minimum",
+                  "insufficient_balance",
+                  "payout_details_missing",
+                  "balance_changed",
+                  "idempotency_key_reused",
+                  "request_in_progress"
                 ],
-                "description": "Stable machine-readable reason, for the apps to branch on (never the message). Present only on errors that carry one. Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required. Prescription submit (POST /calls/{id}/prescription): 409 already_submitted, deadline_passed or not_allowed; 422 unsupported_script (text the PDF cannot print, English only). Names (POST /auth/register, PATCH /users/complete-patient-profile, /users/complete-doctor-profile, /users/update-my-profile): 422 unsupported_script, path name."
+                "description": "Stable machine-readable reason, for the apps to branch on (never the message). Present only on errors that carry one. Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required. Prescription submit (POST /calls/{id}/prescription): 409 already_submitted, deadline_passed or not_allowed; 422 unsupported_script (text the PDF cannot print, English only). Names (POST /auth/register, PATCH /users/complete-patient-profile, /users/complete-doctor-profile, /users/update-my-profile): 422 unsupported_script, path name. Withdrawal request (POST /doctor/withdrawals): 400 below_minimum or insufficient_balance, 422 payout_details_missing, 409 balance_changed (retry). Idempotency-Key (every money POST): 409 idempotency_key_reused or request_in_progress."
               },
               "errorSources": {
                 "type": "array",
@@ -7352,7 +7358,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{ summary, earnings[], recentWithdrawals[] } with pagination in meta",
+            "description": "{ summary, earnings[], recentWithdrawals[] } with pagination in meta. Each earnings row carries patientName: the patient's name as the doctor's call history gives it ('' when unknown)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7375,6 +7381,215 @@
       }
     },
     "/doctor/withdrawals": {
+      "get": {
+        "tags": [
+          "earnings"
+        ],
+        "summary": "Doctor only. The token's doctor's own withdrawal requests, newest first (requestedAt), paged like /doctor/earnings, optional status filter. The destination is masked: a bank account number shows only its last 4 digits",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "paid",
+                "rejected",
+                "cancelled"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Withdrawal requests, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "amountPaise": {
+                            "type": "integer",
+                            "description": "Payout, integer paise"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "paid",
+                              "rejected",
+                              "cancelled"
+                            ]
+                          },
+                          "destination": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "bank"
+                                    ]
+                                  },
+                                  "accountName": {
+                                    "type": "string"
+                                  },
+                                  "accountNumber": {
+                                    "type": "string",
+                                    "description": "Masked: only the last 4 digits"
+                                  },
+                                  "bankName": {
+                                    "type": "string"
+                                  },
+                                  "ifsc": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "accountName",
+                                  "accountNumber",
+                                  "bankName",
+                                  "ifsc"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "upi"
+                                    ]
+                                  },
+                                  "upiId": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "upiId"
+                                ]
+                              },
+                              {
+                                "nullable": true
+                              }
+                            ]
+                          },
+                          "referenceNo": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Payment reference, set when paid"
+                          },
+                          "rejectionReason": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Set when rejected, or the system reason when cancelled"
+                          },
+                          "requestedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "decidedAt": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "amountPaise",
+                          "status",
+                          "destination",
+                          "referenceNo",
+                          "rejectionReason",
+                          "requestedAt",
+                          "decidedAt"
+                        ]
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a doctor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "earnings"
@@ -7447,7 +7662,7 @@
             }
           },
           "400": {
-            "description": "Below the minimum or above the available balance",
+            "description": "meta.code below_minimum (amountPaise under the minimum) or insufficient_balance (more than the withdrawable balance), errorSources[0].path = \"amountPaise\". Other 400s (body validation, missing Idempotency-Key) carry no code",
             "content": {
               "application/json": {
                 "schema": {
@@ -7457,7 +7672,7 @@
             }
           },
           "409": {
-            "description": "Earnings changed during the request (retry)",
+            "description": "meta.code balance_changed: the earnings changed during the request, retry. idempotency_key_reused: this key was used with a different body (use a new key). request_in_progress: the same request is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -7467,7 +7682,7 @@
             }
           },
           "422": {
-            "description": "No payout destination on the profile",
+            "description": "meta.code payout_details_missing: no bank / UPI details for the chosen (or preferred) method, errorSources[0].path = \"destinationType\"",
             "content": {
               "application/json": {
                 "schema": {

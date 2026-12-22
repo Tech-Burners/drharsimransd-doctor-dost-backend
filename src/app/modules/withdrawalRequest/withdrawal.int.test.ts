@@ -129,6 +129,18 @@ describe('Phase 7: earnings and withdrawals', () => {
       expect((await request(app).get('/api/v1/doctor/earnings').set(b.auth)).body.data.summary.releasedPaise).toBe(999);
     });
 
+    it('each row carries patientName, the same value the doctor\'s call history shows; \'\' when unknown', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      const patient = await makePatient(0);
+      const known = await earn(doctor._id, 800);
+      await Call.collection.insertOne({ _id: known.callId, patientId: patient.user._id, doctorId: doctor._id });
+      const orphan = await earn(doctor._id, 700); // no call document
+      const rows = (await request(app).get('/api/v1/doctor/earnings').set(auth)).body.data.earnings;
+      const byId = new Map(rows.map((r: { _id: string; patientName: string }) => [String(r._id), r.patientName]));
+      expect(byId.get(String(known._id))).toBe(patient.user.name);
+      expect(byId.get(String(orphan._id))).toBe('');
+    });
+
     it('doctors only', async () => {
       const patient = await makePatient();
       expect((await request(app).get('/api/v1/doctor/earnings').set(patient.auth)).status).toBe(403);
@@ -325,6 +337,142 @@ describe('Phase 7: earnings and withdrawals', () => {
       expect((await recoveryService.getWithdrawable(doctor._id)).outstandingRecoveryPaise).toBe(0);
       // and the next request is no longer reduced by that debt
       expect((await withdraw(auth, { amountPaise: 12000 })).status).toBe(201);
+    });
+  });
+
+  // ======================================================== error meta.code
+  describe('POST /doctor/withdrawals: meta.code on every case the app tells apart', () => {
+    const expectCode = (res: request.Response, status: number, code: string, path?: string) => {
+      expect(res.status).toBe(status);
+      expect(res.body.meta.code).toBe(code);
+      if (path !== undefined) expect(res.body.meta.errorSources[0].path).toBe(path);
+    };
+
+    it('400 below_minimum and insufficient_balance (path amountPaise); body validation stays code-less', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      await earn(doctor._id, 15000);
+      expectCode(await withdraw(auth, { amountPaise: 9999 }), 400, 'below_minimum', 'amountPaise');
+      expectCode(await withdraw(auth, { amountPaise: 15001 }), 400, 'insufficient_balance', 'amountPaise');
+      const invalid = await withdraw(auth, { amountPaise: 100.5 });
+      expect(invalid.status).toBe(400);
+      expect(invalid.body.meta.code).toBeUndefined();
+      expect(await WithdrawalRequest.countDocuments({})).toBe(0);
+    });
+
+    it('422 payout_details_missing (path destinationType): bank chosen without bank details, UPI without an id, no method at all', async () => {
+      const noBank = await payoutDoctor({ preferred: 'bank', bank: false });
+      await earn(noBank.doctor._id, 15000);
+      expectCode(await withdraw(noBank.auth, { amountPaise: 10000 }), 422, 'payout_details_missing', 'destinationType');
+      const noUpi = await payoutDoctor({ preferred: 'upi', upi: false });
+      await earn(noUpi.doctor._id, 15000);
+      expectCode(await withdraw(noUpi.auth, { amountPaise: 10000 }), 422, 'payout_details_missing', 'destinationType');
+      const none = await payoutDoctor({ preferred: null });
+      await earn(none.doctor._id, 15000);
+      expectCode(await withdraw(none.auth, { amountPaise: 10000 }), 422, 'payout_details_missing', 'destinationType');
+      expect(await WithdrawalRequest.countDocuments({})).toBe(0);
+    });
+
+    it('409 balance_changed when the balance moves inside the request; nothing is created', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      await earn(doctor._id, 15000);
+      const spy = jest.spyOn(recoveryService, 'applyToWithdrawal').mockResolvedValueOnce(1);
+      try {
+        expectCode(await withdraw(auth, { amountPaise: 10000 }), 409, 'balance_changed');
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await WithdrawalRequest.countDocuments({})).toBe(0);
+      expect(await DoctorEarning.countDocuments({ withdrawalRequestId: { $ne: null } })).toBe(0);
+    });
+
+    it('409 idempotency_key_reused (same key, different body) and request_in_progress (same request still running)', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      await earn(doctor._id, 12000);
+      await earn(doctor._id, 12000);
+      expect((await withdraw(auth, { amountPaise: 12000 }, 'k-1')).status).toBe(201);
+      expectCode(await withdraw(auth, { amountPaise: 10000 }, 'k-1'), 409, 'idempotency_key_reused');
+      // the stored key with no response yet is a request still in flight
+      await IdempotencyKey.updateOne({ key: 'k-1' }, { $unset: { statusCode: 1, responseBody: 1 } });
+      expectCode(await withdraw(auth, { amountPaise: 12000 }, 'k-1'), 409, 'request_in_progress');
+      expect(await WithdrawalRequest.countDocuments({})).toBe(1);
+    });
+
+    it('CONCURRENCY: the losing request carries insufficient_balance or balance_changed', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      await earn(doctor._id, 10000);
+      await earn(doctor._id, 10000);
+      const results = await Promise.all([withdraw(auth, { amountPaise: 20000 }), withdraw(auth, { amountPaise: 20000 })]);
+      const lost = results.filter((r) => r.status !== 201);
+      expect(lost).toHaveLength(1);
+      expect(
+        (lost[0].status === 400 && lost[0].body.meta.code === 'insufficient_balance') ||
+          (lost[0].status === 409 && lost[0].body.meta.code === 'balance_changed'),
+      ).toBe(true);
+    });
+  });
+
+  // ================================================================= own list
+  describe('GET /doctor/withdrawals', () => {
+    const mine = (auth: Record<string, string>, qs = '') => request(app).get(`/api/v1/doctor/withdrawals${qs}`).set(auth);
+    const seedRequests = async (doctorId: unknown, n: number, statuses: string[] = []) => {
+      const ids = [];
+      for (let i = 0; i < n; i += 1) {
+        const w = await WithdrawalRequest.create({
+          doctorId, amountPaise: 10000 + i, destinationType: 'bank', status: statuses[i] ?? 'pending',
+          destinationSnapshot: { type: 'bank', accountName: 'Asha Rao', accountNumber: '123456789012', bankName: 'SBI', ifsc: 'SBIN0000123' },
+          requestedAt: new Date(Date.UTC(2026, 5, 1 + i)),
+          ...(statuses[i] === 'paid' ? { referenceNo: `UTR-${i}`, decidedAt: new Date(Date.UTC(2026, 5, 2 + i)) } : {}),
+          ...(statuses[i] === 'rejected' ? { rejectionReason: 'Wrong IFSC', decidedAt: new Date(Date.UTC(2026, 5, 2 + i)) } : {}),
+        });
+        ids.push(String(w._id));
+      }
+      return ids;
+    };
+
+    it('only the token\'s doctor: another doctor sees none of them', async () => {
+      const a = await payoutDoctor();
+      const b = await payoutDoctor();
+      await seedRequests(a.doctor._id, 3);
+      const ofB = await mine(b.auth);
+      expect(ofB.status).toBe(200);
+      expect(ofB.body.data).toEqual([]);
+      expect(ofB.body.meta.total).toBe(0);
+      expect((await mine(a.auth)).body.meta.total).toBe(3);
+    });
+
+    it('newest first, paged like the other lists, with a status filter', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      const ids = await seedRequests(doctor._id, 5, ['paid', 'rejected', 'pending', 'pending', 'cancelled']);
+      const p1 = await mine(auth, '?limit=2');
+      expect(p1.body.data.map((w: { id: string }) => w.id)).toEqual([ids[4], ids[3]]);
+      expect(p1.body.meta).toMatchObject({ page: 1, limit: 2, total: 5, totalPage: 3 });
+      const p3 = await mine(auth, '?limit=2&page=3');
+      expect(p3.body.data.map((w: { id: string }) => w.id)).toEqual([ids[0]]);
+      const pending = await mine(auth, '?status=pending');
+      expect(pending.body.data.map((w: { id: string }) => w.id)).toEqual([ids[3], ids[2]]);
+      expect((await mine(auth, '?status=bogus')).status).toBe(400);
+      expect((await mine(auth, '?limit=51')).status).toBe(400);
+    });
+
+    it('amount, status, dates, reference, reject reason, and a MASKED destination: never the full account number', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      await seedRequests(doctor._id, 2, ['paid', 'rejected']);
+      const res = await mine(auth);
+      expect(JSON.stringify(res.body)).not.toContain('123456789012');
+      const [rejected, paid] = res.body.data;
+      expect(paid).toMatchObject({
+        amountPaise: 10000, status: 'paid', referenceNo: 'UTR-0', rejectionReason: null,
+        destination: { type: 'bank', accountName: 'Asha Rao', accountNumber: '********9012', bankName: 'SBI', ifsc: 'SBIN0000123' },
+      });
+      expect(paid.requestedAt).toBeTruthy();
+      expect(paid.decidedAt).toBeTruthy();
+      expect(rejected).toMatchObject({ status: 'rejected', rejectionReason: 'Wrong IFSC', referenceNo: null });
+    });
+
+    it('doctor only', async () => {
+      const p = await makePatient(0);
+      expect((await mine(p.auth)).status).toBe(403);
+      expect((await request(app).get('/api/v1/doctor/withdrawals')).status).toBe(401);
     });
   });
 

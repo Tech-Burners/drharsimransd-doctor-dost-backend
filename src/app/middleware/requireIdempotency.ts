@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { NextFunction, Request, RequestHandler, Response } from 'express';
 import httpStatus from 'http-status';
 import AppError from '../error/AppError';
+import { ERROR_CODE } from '../error/errorCodes';
 import catchAsync from '../utils/catchAsync';
 import { logger } from '../../shared/logger';
 import { IdempotencyKey } from '../modules/idempotencyKey/idempotencyKey.model';
@@ -83,12 +84,18 @@ export const requireIdempotency = (): RequestHandler =>
         throw new AppError(
           httpStatus.CONFLICT,
           'Idempotency-Key was already used with a different request',
+          '',
+          undefined,
+          ERROR_CODE.IDEMPOTENCY_KEY_REUSED,
         );
       }
       if (existing.statusCode === undefined || existing.statusCode === null) {
         throw new AppError(
           httpStatus.CONFLICT,
           'A request with this Idempotency-Key is still being processed',
+          '',
+          undefined,
+          ERROR_CODE.REQUEST_IN_PROGRESS,
         );
       }
       res.setHeader('Idempotent-Replayed', 'true');
@@ -107,6 +114,9 @@ export const requireIdempotency = (): RequestHandler =>
         throw new AppError(
           httpStatus.CONFLICT,
           'A request with this Idempotency-Key is still being processed',
+          '',
+          undefined,
+          ERROR_CODE.REQUEST_IN_PROGRESS,
         );
       }
       throw err;

@@ -1,6 +1,7 @@
 // Doctor earnings and withdrawals (Phase 7).
 //
 //   earnings   GET  /doctor/earnings            held / released / forfeited ... and what is withdrawable
+//   mine       GET  /doctor/withdrawals         the doctor's own requests, newest first, masked destination
 //   request    POST /doctor/withdrawals         ONE session: the request, the recovery it settles, and the
 //                                               claim stamped on the funding earnings
 //   list       GET  /admin/withdrawals          the admin's queue (read only)
@@ -12,6 +13,8 @@
 import httpStatus from 'http-status';
 import { Types } from 'mongoose';
 import AppError from '../../error/AppError';
+import { ERROR_CODE } from '../../error/errorCodes';
+import { Call } from '../call/call.model';
 import { runInTransaction } from '../../../shared/transaction';
 import { Doctor } from '../doctor/doctor.model';
 import { DoctorEarning } from '../doctorEarning/doctorEarning.model';
@@ -37,6 +40,21 @@ const publicDestination = (snap: Record<string, unknown> | undefined) => {
     ? { type: 'bank', accountName: snap.accountName, accountNumber: mask(snap.accountNumber as string), bankName: snap.bankName, ifsc: snap.ifsc }
     : { type: 'upi', upiId: snap.upiId };
 };
+
+/** A withdrawal as its doctor sees it (masked destination). */
+const publicWithdrawal = (w: {
+  _id: unknown; amountPaise: number; status: string; destinationSnapshot?: unknown;
+  referenceNo?: string | null; rejectionReason?: string | null; requestedAt: Date; decidedAt?: Date | null;
+}) => ({
+  id: String(w._id),
+  amountPaise: w.amountPaise,
+  status: w.status,
+  destination: publicDestination(w.destinationSnapshot as Record<string, unknown>),
+  referenceNo: w.referenceNo ?? null,
+  rejectionReason: w.rejectionReason ?? null,
+  requestedAt: w.requestedAt,
+  decidedAt: w.decidedAt ?? null,
+});
 
 const doctorOf = async (actor: Actor) => {
   const doctor = await Doctor.findOne({ userId: actor.userId });
@@ -70,6 +88,12 @@ const earnings = async (actor: Actor, query: { status?: string; page: number; li
     PlatformSetting.findOne(),
   ]);
 
+  // The patient's name, exactly as the doctor's call history gives it (call.view.ts: User.name, '' if unknown).
+  const calls = await Call.find({ _id: { $in: rows.map((r) => r.callId) } }).select('patientId').lean();
+  const patients = await User.find({ _id: { $in: calls.map((c) => c.patientId) } }).select('name').lean();
+  const nameOfUser = new Map(patients.map((u) => [String(u._id), u.name ?? '']));
+  const patientOfCall = new Map(calls.map((c) => [String(c._id), nameOfUser.get(String(c.patientId)) ?? '']));
+
   const sum = (s: string) => byStatus.find((x) => x._id === s)?.netPaise ?? 0;
   return {
     summary: {
@@ -87,17 +111,28 @@ const earnings = async (actor: Actor, query: { status?: string; page: number; li
       minWithdrawalPaise: settings?.minWithdrawalPaise ?? null,
       isRetainer: doctor.payoutMode === 'retainer',
     },
-    earnings: rows,
-    recentWithdrawals: recent.map((w) => ({
-      id: String(w._id),
-      amountPaise: w.amountPaise,
-      status: w.status,
-      destination: publicDestination(w.destinationSnapshot as Record<string, unknown>),
-      referenceNo: w.referenceNo,
-      rejectionReason: w.rejectionReason,
-      requestedAt: w.requestedAt,
-      decidedAt: w.decidedAt,
-    })),
+    earnings: rows.map((r) => ({ ...r, patientName: patientOfCall.get(String(r.callId)) ?? '' })),
+    recentWithdrawals: recent.map(publicWithdrawal),
+    meta: { page: query.page, limit: query.limit, total, totalPage: Math.max(1, Math.ceil(total / query.limit)) },
+  };
+};
+
+// --------------------------------------------------------------------- mine
+
+/** GET /doctor/withdrawals: the token's doctor only, newest first, paged like /doctor/earnings. */
+const mine = async (actor: Actor, query: { status?: string; page: number; limit: number }) => {
+  const doctor = await doctorOf(actor);
+  const filter = { doctorId: doctor._id, ...(query.status ? { status: query.status } : {}) };
+  const [total, rows] = await Promise.all([
+    WithdrawalRequest.countDocuments(filter),
+    WithdrawalRequest.find(filter)
+      .sort({ requestedAt: -1, _id: -1 })
+      .skip((query.page - 1) * query.limit)
+      .limit(query.limit)
+      .lean(),
+  ]);
+  return {
+    rows: rows.map(publicWithdrawal),
     meta: { page: query.page, limit: query.limit, total, totalPage: Math.max(1, Math.ceil(total / query.limit)) },
   };
 };
@@ -118,15 +153,15 @@ const destinationFor = (doctor: DoctorPayoutFields, wanted?: string): Record<str
   const type = wanted ?? doctor.preferredPayout;
   if (type === WITHDRAWAL_DESTINATION_TYPE.BANK) {
     if (!doctor.bankAccountName || !doctor.bankAccountNumber || !doctor.bankIfsc) {
-      throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Add your bank account name, number and IFSC to your profile first');
+      throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Add your bank account name, number and IFSC to your profile first', '', 'destinationType', ERROR_CODE.PAYOUT_DETAILS_MISSING);
     }
     return { type: 'bank', accountName: doctor.bankAccountName, accountNumber: doctor.bankAccountNumber, bankName: doctor.bankName ?? '', ifsc: doctor.bankIfsc };
   }
   if (type === WITHDRAWAL_DESTINATION_TYPE.UPI) {
-    if (!doctor.upiId) throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Add your UPI id to your profile first');
+    if (!doctor.upiId) throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Add your UPI id to your profile first', '', 'destinationType', ERROR_CODE.PAYOUT_DETAILS_MISSING);
     return { type: 'upi', upiId: doctor.upiId };
   }
-  throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Choose bank transfer or UPI and add the details to your profile first');
+  throw new AppError(httpStatus.UNPROCESSABLE_ENTITY, 'Choose bank transfer or UPI and add the details to your profile first', '', 'destinationType', ERROR_CODE.PAYOUT_DETAILS_MISSING);
 };
 
 /**
@@ -188,10 +223,10 @@ const requestInSession = async (actor: Actor, input: WithdrawalRequestInput) =>
     // Recomputed SERVER-SIDE, inside the session; the app's view of the balance is never trusted.
     const wd = await recoveryService.getWithdrawable(doctor._id, session);
     if (input.amountPaise < settings.minWithdrawalPaise) {
-      throw new AppError(httpStatus.BAD_REQUEST, `The minimum withdrawal is ${settings.minWithdrawalPaise} paise`);
+      throw new AppError(httpStatus.BAD_REQUEST, `The minimum withdrawal is ${settings.minWithdrawalPaise} paise`, '', 'amountPaise', ERROR_CODE.BELOW_MINIMUM);
     }
     if (input.amountPaise > wd.withdrawablePaise) {
-      throw new AppError(httpStatus.BAD_REQUEST, 'The amount is more than your available balance');
+      throw new AppError(httpStatus.BAD_REQUEST, 'The amount is more than your available balance', '', 'amountPaise', ERROR_CODE.INSUFFICIENT_BALANCE);
     }
 
     // The debt from refunded calls is settled by this request: the claim funds payout PLUS that recovery.
@@ -202,7 +237,7 @@ const requestInSession = async (actor: Actor, input: WithdrawalRequestInput) =>
       maxPaise: wd.outstandingRecoveryPaise,
     });
     if (applied !== wd.outstandingRecoveryPaise) {
-      throw new AppError(httpStatus.CONFLICT, 'Your balance changed. Please try again.');
+      throw new AppError(httpStatus.CONFLICT, 'Your balance changed. Please try again.', '', '', ERROR_CODE.BALANCE_CHANGED);
     }
     const funding = input.amountPaise + applied;
 
@@ -218,7 +253,7 @@ const requestInSession = async (actor: Actor, input: WithdrawalRequestInput) =>
       chosen.push(r);
       covered += r.netPaise;
     }
-    if (covered < funding) throw new AppError(httpStatus.BAD_REQUEST, 'The amount is more than your available balance');
+    if (covered < funding) throw new AppError(httpStatus.BAD_REQUEST, 'The amount is more than your available balance', '', 'amountPaise', ERROR_CODE.INSUFFICIENT_BALANCE);
 
     // Earnings are claimed whole, so the payout is the claimed total less the debt settled. That can be a
     // little MORE than asked (by less than one earning); it is the doctor's own released money.
@@ -251,7 +286,7 @@ const requestInSession = async (actor: Actor, input: WithdrawalRequestInput) =>
       stamped += res.modifiedCount;
     }
     if (stamped !== chosen.length) {
-      throw new AppError(httpStatus.CONFLICT, 'Your earnings changed while the request was made. Please try again.');
+      throw new AppError(httpStatus.CONFLICT, 'Your earnings changed while the request was made. Please try again.', '', '', ERROR_CODE.BALANCE_CHANGED);
     }
 
     return {
@@ -396,4 +431,4 @@ const decide = async (actor: Actor, requestId: string, input: WithdrawalDecision
   });
 };
 
-export const withdrawalService = { earnings, request, list, decide };
+export const withdrawalService = { earnings, mine, request, list, decide };

@@ -57,7 +57,9 @@ export const ErrorEnvelopeSchema = registry.register(
           'Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. ' +
           'Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required. ' +
           'Prescription submit (POST /calls/{id}/prescription): 409 already_submitted, deadline_passed or not_allowed; 422 unsupported_script (text the PDF cannot print, English only). ' +
-          'Names (POST /auth/register, PATCH /users/complete-patient-profile, /users/complete-doctor-profile, /users/update-my-profile): 422 unsupported_script, path name.',
+          'Names (POST /auth/register, PATCH /users/complete-patient-profile, /users/complete-doctor-profile, /users/update-my-profile): 422 unsupported_script, path name. ' +
+          'Withdrawal request (POST /doctor/withdrawals): 400 below_minimum or insufficient_balance, 422 payout_details_missing, 409 balance_changed (retry). ' +
+          'Idempotency-Key (every money POST): 409 idempotency_key_reused or request_in_progress.',
       }),
       errorSources: z.array(z.object({ path: z.union([z.string(), z.number()]), message: z.string() })),
     }),

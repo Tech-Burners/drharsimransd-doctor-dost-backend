@@ -33,6 +33,13 @@ const earningsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });
 
+// GET /doctor/withdrawals: paged like /doctor/earnings.
+const mineQuery = z.object({
+  status: z.enum(Object.values(WITHDRAWAL_REQUEST_STATUS) as [string, ...string[]]).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+
 const adminListQuery = z
   .object({
     status: z.enum(Object.values(WITHDRAWAL_REQUEST_STATUS) as [string, ...string[]]).optional(),
@@ -48,12 +55,13 @@ const adminListQuery = z
     path: ['from'],
   });
 
-export const withdrawalBodies = { requestBody, decideBody, idParams, earningsQuery, adminListQuery };
+export const withdrawalBodies = { requestBody, decideBody, idParams, earningsQuery, mineQuery, adminListQuery };
 
 export const withdrawalValidation = {
   requestSchema: z.object({ body: requestBody }),
   decideSchema: z.object({ params: idParams, body: decideBody }),
   earningsSchema: z.object({ query: earningsQuery }),
+  mineSchema: z.object({ query: mineQuery }),
   adminListSchema: z.object({ query: adminListQuery }),
 };
 
