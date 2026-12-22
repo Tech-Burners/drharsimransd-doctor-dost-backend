@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { USER_ROLE } from '../user/user.constants';
 import { PASSWORD_MAX, PASSWORD_MIN, PHONE_REGEX } from './auth.constants';
+import { personName } from '../../../shared/personName';
 
 const email = z
   .string({ required_error: 'Email is required!' })
@@ -26,7 +27,7 @@ const refreshToken = z.string({ required_error: 'Refresh token is required!' }).
 // and verifies it later through /auth/phone/send-otp + /auth/phone/verify, and a verified
 // phone is required before the doctor can submit verification, be approved or go online.
 const registerBody = z.object({
-  name: z.string().trim().min(1).max(100).optional(),
+  name: personName.optional(),
   email,
   password: newPassword,
   role: z.enum([USER_ROLE.PATIENT, USER_ROLE.DOCTOR]).optional(),

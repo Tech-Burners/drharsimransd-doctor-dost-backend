@@ -253,7 +253,9 @@ const updateUser = async (id: string, payload: Partial<TUser>) => {
 
 const completePatientProfile = async (
   userId: string,
-  payload: Pick<TUser, 'name' | 'gender' | 'dateOfBirth'> & {
+  payload: Pick<TUser, 'gender' | 'dateOfBirth'> & {
+    /** Absent when the account keeps its stored name (keepStoredName). */
+    name?: string;
     profileImage?: string;
   },
 ) => {
@@ -261,7 +263,7 @@ const completePatientProfile = async (
 
   const user = await User.findByIdAndUpdate(
     userId,
-    { name, gender, dateOfBirth, ...(profileImage && { profileImage }) },
+    { ...(name !== undefined && { name }), gender, dateOfBirth, ...(profileImage && { profileImage }) },
     { new: true },
   );
 
@@ -274,7 +276,8 @@ const completePatientProfile = async (
 
 
 export interface TCompleteDoctorProfile {
-  name: string;
+  /** Absent when the account keeps its stored name (keepStoredName). */
+  name?: string;
   about: string;
   qualification: string;
   speciality: TDoctorSpecialty;
@@ -340,7 +343,7 @@ const writeDoctorProfile = async (
   const updatedUser = await User.findByIdAndUpdate(
     userId,
     {
-      name: payload.name,
+      ...(payload.name !== undefined && { name: payload.name }),
       ...phoneFields,
       ...(payload.profileImage && { profileImage: payload.profileImage }),
     },

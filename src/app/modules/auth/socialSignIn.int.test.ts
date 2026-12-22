@@ -215,6 +215,24 @@ describe('Social sign-in (Google / Apple)', () => {
     }
   });
 
+  it('a provider name the prescription PDF cannot print never blocks the sign-in: the name is left empty', async () => {
+    const g = await google({ idToken: googleToken(`sub-${uniq()}`, `g${uniq()}@gmail.com`, { name: 'আশা দেববর্মা' }), role: 'patient' });
+    expect(g.status).toBe(201);
+    expect(g.body.data.user.name).toBe('');
+
+    const a = await apple({
+      identityToken: appleToken(`apple-${uniq()}`, `a${uniq()}@icloud.com`),
+      fullName: { givenName: 'आशा', familyName: 'Rao' },
+      role: 'doctor',
+    });
+    expect(a.status).toBe(201);
+    expect(a.body.data.user.name).toBe('');
+
+    // Latin with accents prints in the PDF font, so it is kept.
+    const ok = await google({ idToken: googleToken(`sub-${uniq()}`, `g${uniq()}@gmail.com`, { name: 'José Müller' }), role: 'patient' });
+    expect(ok.body.data.user.name).toBe('José Müller');
+  });
+
   it('Apple: private relay email, name only on the first sign-in, then kept', async () => {
     const sub = `apple-${uniq()}`;
     const relay = `${uniq()}@privaterelay.appleid.com`;

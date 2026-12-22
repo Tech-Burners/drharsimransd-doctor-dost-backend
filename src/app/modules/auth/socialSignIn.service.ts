@@ -14,6 +14,7 @@ import {
 import { AUTH_LIMITS as L } from './auth.constants';
 import { issueTokenPair, revokeEverything } from './auth.tokens';
 import type { RequestMeta } from './auth.service';
+import { isPrintableName, PERSON_NAME_MAX } from '../../../shared/personName';
 
 // Sign in with Google / Apple (POST /auth/google, POST /auth/apple).
 //
@@ -42,12 +43,19 @@ const PROVIDER_LABEL: Record<TAuthProviderName, string> = { google: 'Google', ap
 /** A password nobody knows. A social-only account can set its own through forgot-password. */
 const unusablePassword = () => randomBytes(32).toString('base64url');
 
+// A provider name the prescription PDF cannot print (shared/personName.ts) never blocks the
+// sign-in: the account gets an empty name, and the profile step asks for one.
 const nameFrom = (provider: TAuthProviderName, claims: Record<string, unknown>, input: SocialSignInInput) => {
-  if (provider === 'google') return typeof claims.name === 'string' ? claims.name.trim().slice(0, 100) : '';
-  const parts = [input.fullName?.givenName, input.fullName?.familyName]
-    .map((p) => (typeof p === 'string' ? p.trim() : ''))
-    .filter(Boolean);
-  return parts.join(' ').slice(0, 100);
+  let name: string;
+  if (provider === 'google') {
+    name = typeof claims.name === 'string' ? claims.name.trim().slice(0, PERSON_NAME_MAX) : '';
+  } else {
+    const parts = [input.fullName?.givenName, input.fullName?.familyName]
+      .map((p) => (typeof p === 'string' ? p.trim() : ''))
+      .filter(Boolean);
+    name = parts.join(' ').slice(0, PERSON_NAME_MAX);
+  }
+  return isPrintableName(name) ? name : '';
 };
 
 const assertMaySignIn = (user: { role: string; status: string }) => {

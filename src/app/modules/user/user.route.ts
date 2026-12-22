@@ -5,6 +5,7 @@ import parseData from '../../middleware/parseData';
 import validateRequest from '../../middleware/validateRequest';
 import { otpValidation } from '../otp/otp.validation';
 import { userController } from './user.controller';
+import { keepStoredName } from './keepStoredName';
 import { userBodies, userValidation } from './user.validation';
 import { z } from 'zod';
 import { ok, registerRoute } from '../../../shared/openapi';
@@ -45,6 +46,7 @@ userRoutes
     auth(USER_ROLE.PATIENT,USER_ROLE.DOCTOR, USER_ROLE.ADMIN),
     upload.single('image'),
     parseData(),
+    keepStoredName(),
     validateRequest(userValidation.updateMyProfileSchema),
     userController.updateMyProfile
   )
@@ -55,6 +57,7 @@ userRoutes
     auth(USER_ROLE.PATIENT),
     upload.fields([{ name: 'image', maxCount: 1 }]),
     parseData(),
+    keepStoredName({ required: true }),
     validateRequest(userValidation.completePatientProfileSchema),
     userController.completePatientProfile,
   )
@@ -68,6 +71,7 @@ userRoutes
       { name: 'certificate', maxCount: 1 },
     ]),
     parseData(),
+    keepStoredName({ required: true }),
     validateRequest(userValidation.completeDoctorProfileSchema),
     userController.completeDoctorProfile,
   )
@@ -161,6 +165,7 @@ registerRoute({
     200: ok('The updated account', UserProfileSchema),
     400: { description: 'Validation error' },
     409: { description: 'The phone number is in use by another doctor' },
+    422: { description: 'meta.code = unsupported_script: a new name holds characters the prescription PDF cannot print (English / Latin only). errorSources[0].path = "name". An unchanged name already on the account is accepted' },
     ...authErrors,
   },
 });
@@ -174,8 +179,9 @@ registerRoute({
   request: jsonOrMultipart(userBodies.completePatientProfileBody, { image: 'Profile image' }),
   responses: {
     200: ok('The updated account', UserProfileSchema),
-    400: { description: 'Validation error' },
+    400: { description: 'Validation error, or no name in the body and none on the account (path name)' },
     404: { description: 'User not found' },
+    422: { description: 'meta.code = unsupported_script: a new name holds characters the prescription PDF cannot print (English / Latin only). errorSources[0].path = "name". An unchanged name already on the account is accepted' },
     ...authErrors,
   },
 });
@@ -194,7 +200,8 @@ registerRoute({
   }),
   responses: {
     200: ok('The account and the doctor profile', z.object({ user: UserProfileSchema, doctor: z.record(z.unknown()) })),
-    400: { description: 'Validation error, or dayRate / nightRate sent (use POST /doctor/rate-requests)' },
+    400: { description: 'Validation error, dayRate / nightRate sent (use POST /doctor/rate-requests), or no name in the body and none on the account (path name)' },
+    422: { description: 'meta.code = unsupported_script: a new name holds characters the prescription PDF cannot print (English / Latin only). errorSources[0].path = "name". An unchanged name already on the account is accepted' },
     403: { description: 'Not a doctor' },
     404: { description: 'User not found' },
     409: { description: 'The phone number is verified or claimed by another doctor' },

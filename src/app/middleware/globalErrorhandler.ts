@@ -25,10 +25,11 @@ const globalErrorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   let errorSources: TErrorSources = [{ path: '', message: 'Something went wrong' }];
   let code: string | undefined;
 
-  const apply = (s: { statusCode: number; message: string; errorSources: TErrorSources }) => {
+  const apply = (s: { statusCode: number; message: string; errorSources: TErrorSources; code?: string }) => {
     statusCode = s.statusCode;
     message = s.message;
     errorSources = s.errorSources;
+    code = s.code;
   };
 
   if (err instanceof ZodError) {

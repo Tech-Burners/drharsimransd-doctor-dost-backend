@@ -3,13 +3,17 @@ import { GENDER, USER_ROLE } from './user.constants';
 import { DOCTOR_SPECIALTY } from '../doctor/doctor.constants';
 import { TDoctorSpecialty } from '../doctor/doctor.interface';
 import { PHONE_REGEX } from '../auth/auth.constants';
+import { personName } from '../../../shared/personName';
+
+// Profile names: the shared personName rule. Optional in the schema because an UNCHANGED name is
+// removed before validation (keepStoredName in user.route.ts), so an account holding an older
+// name the rule no longer accepts can still update its other fields; keepStoredName also answers
+// "Name is required" when there is neither a name in the body nor one on the account.
+const profileName = personName.optional();
 
 const userValidationSchema = z.object({
   body: z.object({
-    name: z
-      .string()
-      .min(1, { message: 'Full name is required' })
-      .optional(),
+    name: personName.optional(),
     email: z.string().email({ message: 'Invalid email format' }),
     password: z
       .string()
@@ -21,7 +25,7 @@ const userValidationSchema = z.object({
 });
 
 const completePatientProfileBody = z.object({
-    name: z.string().trim().min(1, { message: 'Name is required' }),
+    name: profileName.describe('Required unless the account already has this name'),
     gender: z.enum([GENDER.MALE, GENDER.FEMALE, GENDER.OTHER], {
       message: 'Gender must be male, female or other',
     }),
@@ -32,7 +36,7 @@ const completePatientProfileBody = z.object({
 const completePatientProfileSchema = z.object({ body: completePatientProfileBody });
 
 const completeDoctorProfileBody = z.object({
-    name: z.string().trim().min(1, { message: 'Name is required' }),
+    name: profileName.describe('Required unless the account already has this name'),
     about: z.string().trim().min(1, { message: 'About is required' }),
     qualification: z
       .string()
@@ -76,7 +80,7 @@ const completeDoctorProfileSchema = z.object({
 
 // PATCH /users/update-my-profile. Not strict: the service drops protected fields itself.
 const updateMyProfileBody = z.object({
-  name: z.string().trim().min(1).max(100).optional(),
+  name: profileName,
   // Not format-checked here (patients may store any number). A changed number is stored
   // unverified; a doctor's must match the country-code format to receive the OTP.
   phone: z.string().trim().max(20).optional(),

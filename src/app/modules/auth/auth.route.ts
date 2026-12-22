@@ -55,7 +55,7 @@ const common = {
   503: { description: 'Rate limiter (Redis) unavailable' },
 };
 
-registerRoute({ method: 'post', path: '/auth/register', tags: ['auth'], summary: 'Register a patient (default) or doctor. Identical response whether or not the email exists. phone is optional for every role: a doctor adds and verifies it later (POST /auth/phone/send-otp, then /auth/phone/verify) and needs it verified before POST /doctor/verification', request: body(authBodies.registerBody), responses: { 201: { description: 'Verification code sent if registrable' }, ...common } });
+registerRoute({ method: 'post', path: '/auth/register', tags: ['auth'], summary: 'Register a patient (default) or doctor. Identical response whether or not the email exists. phone is optional for every role: a doctor adds and verifies it later (POST /auth/phone/send-otp, then /auth/phone/verify) and needs it verified before POST /doctor/verification', request: body(authBodies.registerBody), responses: { 201: { description: 'Verification code sent if registrable' }, 422: { description: 'meta.code = unsupported_script: the name holds characters the prescription PDF cannot print (English / Latin only), errorSources[0].path = "name"' }, ...common } });
 registerRoute({ method: 'post', path: '/auth/login', tags: ['auth'], summary: 'Email + password, all roles', request: body(authBodies.loginBody), responses: { 200: { description: '{ user, accessToken, refreshToken }' }, 401: { description: 'Invalid email or password' }, 403: { description: 'Account blocked' }, ...common } });
 const socialResponses = {
   200: { description: 'Signed in to an existing account (linked now if it matched by verified email). data: { user, accessToken, refreshToken, isNewUser: false }' },

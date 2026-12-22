@@ -78,7 +78,7 @@
                   "not_allowed",
                   "unsupported_script"
                 ],
-                "description": "Stable machine-readable reason, for the apps to branch on (never the message). Present only on errors that carry one. Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required. Prescription submit (POST /calls/{id}/prescription): 409 already_submitted, deadline_passed or not_allowed; 422 unsupported_script (text the PDF cannot print, English only)."
+                "description": "Stable machine-readable reason, for the apps to branch on (never the message). Present only on errors that carry one. Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required. Prescription submit (POST /calls/{id}/prescription): 409 already_submitted, deadline_passed or not_allowed; 422 unsupported_script (text the PDF cannot print, English only). Names (POST /auth/register, PATCH /users/complete-patient-profile, /users/complete-doctor-profile, /users/update-my-profile): 422 unsupported_script, path name."
               },
               "errorSources": {
                 "type": "array",
@@ -1948,6 +1948,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "meta.code = unsupported_script: a new name holds characters the prescription PDF cannot print (English / Latin only). errorSources[0].path = \"name\". An unchanged name already on the account is accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -1972,7 +1982,9 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "description": "Required unless the account already has this name"
                   },
                   "gender": {
                     "type": "string",
@@ -1988,7 +2000,6 @@
                   }
                 },
                 "required": [
-                  "name",
                   "gender",
                   "dateOfBirth"
                 ]
@@ -2050,7 +2061,7 @@
             }
           },
           "400": {
-            "description": "Validation error",
+            "description": "Validation error, or no name in the body and none on the account (path name)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2088,6 +2099,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "meta.code = unsupported_script: a new name holds characters the prescription PDF cannot print (English / Latin only). errorSources[0].path = \"name\". An unchanged name already on the account is accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -2112,7 +2133,9 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "description": "Required unless the account already has this name"
                   },
                   "about": {
                     "type": "string",
@@ -2159,7 +2182,6 @@
                   }
                 },
                 "required": [
-                  "name",
                   "about",
                   "qualification",
                   "speciality",
@@ -2250,7 +2272,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or dayRate / nightRate sent (use POST /doctor/rate-requests)",
+            "description": "Validation error, dayRate / nightRate sent (use POST /doctor/rate-requests), or no name in the body and none on the account (path name)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2311,6 +2333,16 @@
           },
           "415": {
             "description": "The certificate or signature is not an accepted type (read from the file bytes)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "meta.code = unsupported_script: a new name holds characters the prescription PDF cannot print (English / Latin only). errorSources[0].path = \"name\". An unchanged name already on the account is accepted",
             "content": {
               "application/json": {
                 "schema": {
@@ -3123,6 +3155,16 @@
           },
           "400": {
             "description": "Validation error or invalid / expired code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "meta.code = unsupported_script: the name holds characters the prescription PDF cannot print (English / Latin only), errorSources[0].path = \"name\"",
             "content": {
               "application/json": {
                 "schema": {
