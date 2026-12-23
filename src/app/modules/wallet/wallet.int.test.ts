@@ -14,7 +14,8 @@ import globalErrorHandler from '../../middleware/globalErrorhandler';
 import { rawBodyParser, webhookRouter } from '../../routes/webhook.route';
 import { walletRoutes } from './wallet.route';
 import { refundRoutes } from '../refund/refund.route';
-import { setPaymentGateway, PaymentGateway } from '../../../shared/razorpay';
+import { setPaymentGateway } from '../../../shared/razorpay';
+import { FakeRazorpayGateway } from '../../../test/helpers/fakeRazorpay';
 import { FakeRedis } from '../../../test/helpers/fakeRedis';
 import { setRateLimitStore } from '../../../shared/rateLimit';
 import { runInTransaction } from '../../../shared/transaction';
@@ -43,7 +44,7 @@ const buildApp = () => {
   return app;
 };
 
-class FakeGateway implements PaymentGateway {
+class FakeGateway extends FakeRazorpayGateway {
   calls: Array<{ amountPaise: number; notes: Record<string, string> }> = [];
   failWith: Error | null = null;
   async createOrder(input: { amountPaise: number; notes: Record<string, string> }) {

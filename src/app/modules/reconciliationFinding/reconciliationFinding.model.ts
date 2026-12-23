@@ -33,6 +33,7 @@ const reconciliationFindingSchema = new Schema<
     conditionOpen: { type: Boolean, default: false },
     lastSeenAt: { type: Date, default: null },
     occurrences: { type: Number, default: 1, min: 1 },
+    dedupeKey: { type: String, default: null },
     resolvedAt: { type: Date, default: null },
     resolvedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },
@@ -48,6 +49,12 @@ reconciliationFindingSchema.index({ resolvedAt: 1, notifiedAt: 1, severity: 1 })
 reconciliationFindingSchema.index(
   { conditionKey: 1 },
   { unique: true, partialFilterExpression: { conditionOpen: true } },
+);
+
+// One finding per observed Razorpay reconciliation fact, ever (resolved or not): re-run safe.
+reconciliationFindingSchema.index(
+  { dedupeKey: 1 },
+  { unique: true, partialFilterExpression: { dedupeKey: { $type: 'string' } } },
 );
 
 export const ReconciliationFinding = model<

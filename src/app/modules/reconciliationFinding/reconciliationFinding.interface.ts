@@ -26,6 +26,13 @@ export interface TReconciliationFinding {
   conditionOpen: boolean;
   lastSeenAt: Date | null;
   occurrences: number;
+  /**
+   * One finding per observed fact (Task 9.12): the Razorpay reconciliation writes
+   * rzp:<source>:<type>:<reason>:<paymentId>:<what Razorpay showed>. Re-runs and overlapping
+   * windows hit the unique index instead of writing (and alerting) again; a different observation
+   * of the same payment is a new key, so a new finding. null for every other writer.
+   */
+  dedupeKey: string | null;
   resolvedAt: Date | null;
   resolvedBy: Types.ObjectId | null;
 }

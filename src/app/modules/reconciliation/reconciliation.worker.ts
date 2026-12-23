@@ -11,6 +11,7 @@ import {
 } from './reconciliation.constants';
 import { reconciliationService } from './reconciliation.service';
 import { alertService } from './alert.service';
+import { razorpayReconService } from './razorpayRecon.service';
 
 export const startReconciliationWorkers = async (): Promise<Worker[]> => {
   const queue = createQueue(RECONCILIATION_QUEUE);
@@ -25,6 +26,14 @@ export const startReconciliationWorkers = async (): Promise<Worker[]> => {
     async () => {
       const stats = await reconciliationService.runNightlyReconciliation();
       logger.info(stats, 'nightly reconciliation completed');
+      // Task 9.12: Razorpay payments + settlements for the previous IST day (and missed days), before
+      // the alert run so its findings go in tonight's digest. A failure here never blocks the alerts.
+      try {
+        const rzp = await razorpayReconService.run();
+        logger.info(rzp, 'razorpay reconciliation completed');
+      } catch (err) {
+        logger.error({ err }, 'razorpay reconciliation failed');
+      }
       // Task 9.11: email + in-app digest of the unalerted critical / warning findings. Never throws.
       const alerts = await alertService.runAlerts();
       logger.info(alerts, 'alert run completed');

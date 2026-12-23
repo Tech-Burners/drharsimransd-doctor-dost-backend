@@ -73,6 +73,31 @@ export const istDayBounds = (fromDay?: string, toDay?: string): { start?: Date; 
   ...(toDay ? { end: istDayRange(fromZonedTime(`${toDay}T00:00:00`, IST_TIMEZONE)).end } : {}),
 });
 
+const DAY_LABEL = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** The IST calendar day labelled `day` (yyyy-MM-dd), as real UTC instants [start, end). */
+export const istDay = (day: string): { start: Date; end: Date; day: string } => {
+  if (!DAY_LABEL.test(day)) throw new Error(`Not an IST day label: ${day}`);
+  return istDayRange(fromZonedTime(`${day}T00:00:00`, IST_TIMEZONE));
+};
+
+/** The calendar day label `n` days after `day` (n may be negative). Pure calendar arithmetic on the label. */
+export const addIstDays = (day: string, n: number): string => {
+  const m = DAY_LABEL.exec(day);
+  if (!m) throw new Error(`Not an IST day label: ${day}`);
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + n)).toISOString().slice(0, 10);
+};
+
+/** The IST day before the one containing `now`. */
+export const previousIstDay = (now: Date): string => addIstDays(istDayRange(now).day, -1);
+
+/** Every IST day label from `from` to `to`, inclusive, oldest first. Empty when from > to. */
+export const istDaysBetween = (from: string, to: string): string[] => {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addIstDays(d, 1)) out.push(d);
+  return out;
+};
+
 /** Whole years from a date of birth to `now`, by IST calendar date. null without a dob. */
 export const ageInYears = (dateOfBirth: Date | null | undefined, now: Date): number | null => {
   if (!dateOfBirth) return null;

@@ -7,7 +7,8 @@ import request from 'supertest';
 import app from '../../../app';
 import { useTestDb } from '../../../test/helpers/db';
 import config from '../../config';
-import { setPaymentGateway, PaymentGateway } from '../../../shared/razorpay';
+import { setPaymentGateway } from '../../../shared/razorpay';
+import { FakeRazorpayGateway } from '../../../test/helpers/fakeRazorpay';
 import { FakeRedis } from '../../../test/helpers/fakeRedis';
 import { setRateLimitStore } from '../../../shared/rateLimit';
 import { runInTransaction } from '../../../shared/transaction';
@@ -25,7 +26,7 @@ const SECRET = 'whsec_audit';
 const sign = (raw: string, secret = SECRET) => createHmac('sha256', secret).update(raw).digest('hex');
 let seq = 0;
 
-class FakeGateway implements PaymentGateway {
+class FakeGateway extends FakeRazorpayGateway {
   n = 0;
   async createOrder(input: { amountPaise: number }) {
     this.n += 1;

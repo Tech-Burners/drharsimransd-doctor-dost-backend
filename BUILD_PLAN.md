@@ -801,13 +801,24 @@ Alerting (9.11)                                                  [DONE 2026-12-1
   razorpay_api_unavailable for "Razorpay down: ONE warning")
 - GET /admin/findings, /admin/findings/:id, /admin/alert-digests
 
-Razorpay settlement (9.12): follow decision 39 exactly
-- IST day window via src/shared/time.ts; payment success time
-- Previous day + earlier pending orders completed later
-- Match on razorpayPaymentId; compare id + amount + status; three CRITICAL mismatch types
-- Never auto-credit or auto-refund. New notification each run; history kept
-- Razorpay API down: ONE warning (deduplicated), no repeats
-- RazorpayClient interface with a fixture-backed fake until access is given
+Razorpay reconciliation (9.12): decision 39            [CODE DONE 2026-12-23, real-key check pending]
+- reconciliation/razorpayRecon.service.ts in the nightly job, before the alert run; RazorpayReconDay
+  per IST day (payments / settlements stamped separately, completedAt when both succeeded)
+- PaymentGateway: listPayments, getPayment, listSettlementRecon (RazorpayGateway: retries 5xx / 429 /
+  network, never 401/403); FakeRazorpayGateway (src/test/helpers/fakeRazorpay.ts) for the tests
+- Findings: razorpay_payment_missing_in_db (a), _missing_at_razorpay (b), _mismatch (c), CRITICAL,
+  dedupeKey per observed difference; razorpay_recon_days_skipped (warning); conditions
+  razorpay_api_unavailable / razorpay_keys_rejected (one open warning each)
+- Only verifiable with real Razorpay test keys:
+  - GET /v1/payments from/to really filter on created_at (stated only in the generic pagination
+    docs), `to` inclusive or not, result order, and whether count/skip paging is stable
+  - Capture lag on this account (auto-capture setting): is the 3-day lookback enough?
+  - Real payment JSON vs the fixtures: refunded / partial refund (amount_refunded), amount_captured,
+    authorized-then-auto-refunded payments, method-specific fields
+  - Settlement recon: what `day` selects (settlement date?), data in test mode at all, default
+    count, has_more, payment rows with payment_id null and entity_id = pay_…, gross `amount`
+  - Real 429 limits, error body shape, 401 vs 403 on bad keys, X-Razorpay-Account need
+  - End to end: a real test payment captured by webhook reconciles clean the next night
 
 Recordings
 - Composite recording (decision 37); retention 3 years (decision 36)
@@ -896,5 +907,5 @@ Updated 2026-12-15. The client's final decisions are recorded as decisions 30–
 | Retainer: does the patient pay for a retainer call? | **Closed (decision 42):** yes, the platform keeps 100% |
 | Retainer: counters restart on a new period? | **Closed (decision 42):** they accumulate; an admin settle starts a new period; inactivity alert after 7 days |
 | Retainer: rates on a switch to commission | **Pending confirmation.** Default implemented: admin-set rates stay, the doctor may edit them (decision 43) |
-| Razorpay API access for 9.12 | **Open.** Build against fixtures |
+| Razorpay API access for 9.12 | **Open.** Code done on the fake gateway; real-key checks listed in 9.12 |
 | `LEGACY_SIGNUP_MODE` flip release | **Open** |
