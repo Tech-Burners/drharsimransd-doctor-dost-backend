@@ -119,7 +119,7 @@ kind of financial adjustment; the seventh, the admin withdrawal decision, was ap
 | Call start | The call document, with the balance read inside the session |
 | Call end | Ledger debit, wallet cache, call final fields, `DoctorEarning` row, and the `ShortCallAllowance` insert when the call is free |
 | Top-up credit | Ledger credit, wallet cache, `PaymentOrder` status + `ledgerEntryId` |
-| Prescription submit | Prescription, call `prescriptionStatus`, earning → `released` |
+| Prescription submit | Prescription, call `prescriptionStatus`, earning → `released`, and the patient's `OutboxEvent` notice (`call:<callId>:prescription_submitted`, 2026-12-23) |
 | Withdrawal request | The request, plus the claim stamped on the funding earnings rows, and any recovery it settles |
 | Withdrawal decision (admin paid / rejected) | The request status, the claim cleared from the funding earnings on rejection (that money is available again), and the doctor's `OutboxEvent` notice |
 | Refund (admin, or prescription expiry) | Ledger credit `call:<callId>:refund`, wallet cache, the call's `DoctorEarning` (forfeited, or reversed with any recovery recorded), a pending withdrawal request reduced or cancelled, the `DoctorLedgerAdjustment` rows, `prescriptionStatus` on the expiry path, and the `OutboxEvent` rows for notifications. The admin recovery write-off and the admin manual clawback (decision 32) use the same pattern |

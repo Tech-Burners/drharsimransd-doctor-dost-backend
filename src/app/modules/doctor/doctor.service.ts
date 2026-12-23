@@ -623,6 +623,8 @@ const getMe = async (actor: Actor, now: Date = new Date()) => {
       doctor.approvalStatus === DOCTOR_APPROVAL_STATUS.SUSPENDED
         ? { suspendedAt: doctor.suspension?.suspendedAt ?? null, reason: doctor.suspension?.reason ?? null }
         : null,
+    // The current retainer period (null on commission), as the admin usage computes it.
+    retainerUsage: await retainerService.getOwnUsage(doctor._id, now),
     isOnline: doctor.isOnline,
     ratingAvg: doctor.ratingAvg,
     ratingCount: doctor.ratingCount,

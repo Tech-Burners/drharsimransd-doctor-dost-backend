@@ -1580,6 +1580,41 @@
             ],
             "description": "While suspended: when and why (POST /admin/doctors/{id}/suspend). null otherwise. A suspended doctor can sign in, see history and earnings, submit pending prescriptions and withdraw, but cannot go online"
           },
+          "retainerUsage": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "periodStartedAt": {
+                "type": "string",
+                "nullable": true,
+                "format": "date-time",
+                "description": "Start of the current settlement period (the switch to retainer, then the last settle)"
+              },
+              "callSeconds": {
+                "type": "integer",
+                "description": "Talk time of the period, retainer-mode calls, free short calls included"
+              },
+              "callMinutes": {
+                "type": "integer",
+                "description": "floor(callSeconds / 60)"
+              },
+              "onlineSeconds": {
+                "type": "integer"
+              },
+              "onlineHours": {
+                "type": "number",
+                "description": "onlineSeconds in hours, rounded down to 2 decimals"
+              }
+            },
+            "required": [
+              "periodStartedAt",
+              "callSeconds",
+              "callMinutes",
+              "onlineSeconds",
+              "onlineHours"
+            ],
+            "description": "While on retainer: the current settlement period, computed like GET /admin/doctors/{id}/usage. null on commission. No thresholds or admin notes"
+          },
           "isOnline": {
             "type": "boolean"
           },
@@ -1643,6 +1678,7 @@
           "lockedFields",
           "suspended",
           "suspension",
+          "retainerUsage",
           "isOnline",
           "ratingAvg",
           "ratingCount",
@@ -12241,7 +12277,7 @@
         "tags": [
           "notifications"
         ],
-        "summary": "Authenticated. Paginated inbox for the caller only, newest first. Uses userId+createdAt index. data.outboxEventId is omitted from the response. meta.unreadCount is the caller's total unread, independent of the page",
+        "summary": "Authenticated. Paginated inbox for the caller only, newest first. Uses userId+createdAt index. data.outboxEventId is omitted from the response. meta.unreadCount is the caller's total unread, independent of the page. data.kind tells the app what a row is about, e.g. prescription_submitted (patient, type prescription, data.callId), call_missed (doctor, type call, data.callId), verification_reopened (doctor, type verification, data.reason, data.resubmissionAllowed). A type turned off in the notification settings is not created",
         "security": [
           {
             "bearerAuth": []

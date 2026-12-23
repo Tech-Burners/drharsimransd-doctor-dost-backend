@@ -251,6 +251,15 @@ const submitOnce = async (actor: Actor, callId: string, input: SubmitPrescriptio
         if (r.modifiedCount !== 1) throw new AppError(httpStatus.CONFLICT, 'The earning changed while the prescription was submitted', '', undefined, ERROR_CODE.NOT_ALLOWED);
         earningReleased = true;
       }
+
+      // The patient's in-app notice, in the same session: one per call (unique dedupeKey).
+      await outboxService.addEvents(session, [
+        {
+          type: OUTBOX_EVENT_TYPE.PRESCRIPTION_SUBMITTED_PATIENT_NOTICE,
+          dedupeKey: `call:${callId}:prescription_submitted`,
+          payload: { userId: String(call.patientId), callId },
+        },
+      ]);
       return { prescriptionId: String(created._id), earningReleased, submittedAt: now };
     });
   } catch (err) {

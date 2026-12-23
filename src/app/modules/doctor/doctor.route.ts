@@ -248,6 +248,16 @@ export const DoctorMeSchema = z
       .object({ suspendedAt: z.string().datetime().nullable(), reason: z.string().nullable() })
       .nullable()
       .openapi({ description: 'While suspended: when and why (POST /admin/doctors/{id}/suspend). null otherwise. A suspended doctor can sign in, see history and earnings, submit pending prescriptions and withdraw, but cannot go online' }),
+    retainerUsage: z
+      .object({
+        periodStartedAt: z.string().datetime().nullable().openapi({ description: 'Start of the current settlement period (the switch to retainer, then the last settle)' }),
+        callSeconds: z.number().int().openapi({ description: 'Talk time of the period, retainer-mode calls, free short calls included' }),
+        callMinutes: z.number().int().openapi({ description: 'floor(callSeconds / 60)' }),
+        onlineSeconds: z.number().int(),
+        onlineHours: z.number().openapi({ description: 'onlineSeconds in hours, rounded down to 2 decimals' }),
+      })
+      .nullable()
+      .openapi({ description: 'While on retainer: the current settlement period, computed like GET /admin/doctors/{id}/usage. null on commission. No thresholds or admin notes' }),
     isOnline: z.boolean(),
     ratingAvg: z.number(),
     ratingCount: z.number().int(),

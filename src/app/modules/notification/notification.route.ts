@@ -39,7 +39,7 @@ registerRoute({
   path: '/notifications',
   tags: ['notifications'],
   summary:
-    'Authenticated. Paginated inbox for the caller only, newest first. Uses userId+createdAt index. data.outboxEventId is omitted from the response. meta.unreadCount is the caller\'s total unread, independent of the page',
+    'Authenticated. Paginated inbox for the caller only, newest first. Uses userId+createdAt index. data.outboxEventId is omitted from the response. meta.unreadCount is the caller\'s total unread, independent of the page. data.kind tells the app what a row is about, e.g. prescription_submitted (patient, type prescription, data.callId), call_missed (doctor, type call, data.callId), verification_reopened (doctor, type verification, data.reason, data.resubmissionAllowed). A type turned off in the notification settings is not created',
   security: bearer,
   request: { query: notificationBodies.listQuery },
   responses: {

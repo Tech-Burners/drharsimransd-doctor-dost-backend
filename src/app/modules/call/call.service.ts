@@ -36,6 +36,8 @@ import {
 import { analyseCallPresence, PresenceEvent } from './deriveCallDuration';
 import { FINALIZE_DELAY_MS, RING_TIMEOUT_SECONDS, tryJob, WARNING_SECONDS_BEFORE_CUTOFF } from './call.jobs';
 import { Doctor } from '../doctor/doctor.model';
+import { outboxService } from '../outbox/outbox.service';
+import { OUTBOX_EVENT_TYPE } from '../outbox/outbox.model';
 import { DOCTOR_APPROVAL_STATUS } from '../doctor/doctor.constants';
 import { DoctorEarning } from '../doctorEarning/doctorEarning.model';
 import { DOCTOR_EARNING_STATUS } from '../doctorEarning/doctorEarning.constants';
@@ -390,7 +392,29 @@ const cancel = async (actor: Actor, callId: string) => {
   return { callId, status: call.status };
 };
 
-/** ringing -> missed. Idempotent; the job and the sweep both call it. */
+/**
+ * The doctor's in-app "missed call" notice. Not in a session (markMissed is one update): the unique
+ * dedupeKey makes it once per call, so it is queued again harmlessly on every retry.
+ */
+const queueMissedNotice = async (callId: string, doctorUserId: string): Promise<void> => {
+  try {
+    await outboxService.addEvents(undefined, [
+      {
+        type: OUTBOX_EVENT_TYPE.CALL_MISSED_DOCTOR_NOTICE,
+        dedupeKey: `call:${callId}:missed_doctor_notice`,
+        payload: { userId: doctorUserId, callId },
+      },
+    ]);
+  } catch (err) {
+    if ((err as { code?: number }).code !== 11000) throw err; // already queued
+  }
+};
+
+/**
+ * ringing -> missed. Idempotent; the job and the sweep both call it. The doctor's notice is queued
+ * after the update; a retry of an already missed call (e.g. the job failed after the update)
+ * queues it again, which the dedupeKey turns into a no-op.
+ */
 const markMissed = async (callId: string): Promise<boolean> => {
   setCallId(callId);
   const call = await Call.findOneAndUpdate(
@@ -398,10 +422,21 @@ const markMissed = async (callId: string): Promise<boolean> => {
     { $set: { status: CALL_STATUS.MISSED, endReason: CALL_END_REASON.DOCTOR_MISSED, endedAt: new Date(), prescriptionStatus: PRESCRIPTION_STATUS.NOT_REQUIRED } },
     { new: true },
   );
-  if (!call) return false; // it moved on; nothing to do
+  if (!call) {
+    // It moved on. If it was missed (by an earlier run), make sure the notice is queued.
+    const missed = await Call.findOne({ _id: callId, status: CALL_STATUS.MISSED }).select('doctorId').lean();
+    if (missed) {
+      const d = await Doctor.findById(missed.doctorId).select('userId').lean();
+      if (d) await queueMissedNotice(callId, String(d.userId));
+    }
+    return false;
+  }
   emitToUser(String(call.patientId), 'call:missed', { callId });
   const doctor = await Doctor.findById(call.doctorId).select('userId').lean();
-  if (doctor) emitToUser(String(doctor.userId), 'call:missed', { callId });
+  if (doctor) {
+    emitToUser(String(doctor.userId), 'call:missed', { callId });
+    await queueMissedNotice(callId, String(doctor.userId));
+  }
   return true;
 };
 

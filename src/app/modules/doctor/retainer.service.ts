@@ -306,6 +306,24 @@ const getUsage = async (doctorId: string, now: Date = new Date()) => {
   };
 };
 
+/**
+ * The doctor's own view (GET /doctor/me): the current settlement period's start, call minutes and
+ * online hours, by the same computeUsage as the admin views. null while on commission. Never the
+ * thresholds, the alert markers or the settle notes: those are the admin's.
+ */
+const getOwnUsage = async (doctorId: Types.ObjectId, now: Date = new Date()) => {
+  const doctor = await Doctor.findById(doctorId).select(USAGE_FIELDS).lean();
+  if (!doctor || doctor.payoutMode !== DOCTOR_PAYOUT_MODE.RETAINER) return null;
+  const usage = await computeUsage(doctor as DoctorForUsage, await loadRetainerSettings(), now);
+  return {
+    periodStartedAt: usage.periodStartedAt,
+    callSeconds: usage.callSeconds,
+    callMinutes: usage.callMinutes,
+    onlineSeconds: usage.onlineSeconds,
+    onlineHours: usage.onlineHours,
+  };
+};
+
 /** Admin: paginated usage list, retainer doctors by default. */
 const listUsage = async (
   query: { payoutMode: 'retainer' | 'commission' | 'all'; page: number; limit: number },
@@ -658,6 +676,7 @@ export const retainerService = {
   computeUsage,
   onModeChange,
   getUsage,
+  getOwnUsage,
   listUsage,
   runThresholdCheck,
   runInactivityCheck,

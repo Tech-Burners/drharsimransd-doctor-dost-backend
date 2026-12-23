@@ -232,6 +232,32 @@ export const outboxHandlers: OutboxHandlers = {
     });
   },
 
+  // Patient: the doctor submitted the prescription. Only the call id; no medical content.
+  [OUTBOX_EVENT_TYPE.PRESCRIPTION_SUBMITTED_PATIENT_NOTICE]: async (event) => {
+    const p = event.payload as { userId: string; callId: string };
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.PRESCRIPTION,
+      title: 'Prescription submitted',
+      body: 'Your doctor has submitted the prescription for your consultation. Open the call to view it.',
+      data: { kind: 'prescription_submitted', callId: p.callId },
+      outboxEventId: String(event._id),
+    });
+  },
+
+  // Doctor: a call rang out unanswered. Only the call id; no patient or medical details.
+  [OUTBOX_EVENT_TYPE.CALL_MISSED_DOCTOR_NOTICE]: async (event) => {
+    const p = event.payload as { userId: string; callId: string };
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.CALL,
+      title: 'Missed call',
+      body: 'You missed a consultation call.',
+      data: { kind: 'call_missed', callId: p.callId },
+      outboxEventId: String(event._id),
+    });
+  },
+
   [OUTBOX_EVENT_TYPE.VERIFICATION_REOPENED_DOCTOR_NOTICE]: async (event) => {
     const p = event.payload as { userId: string; doctorId: string; verificationId: string | null; reason: string; reopenedAt: string };
     await notificationService.send({
