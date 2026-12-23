@@ -71,6 +71,27 @@ const doctorVerificationSchema = new Schema<TDoctorVerification>(
         default: VERIFICATION_STATUS.PENDING,
       },
 
+      // An admin reopened this (approved) attempt; the decision it had before is kept here.
+      reopen: {
+        type: new Schema(
+          {
+            reopenedAt: { type: Date, required: true },
+            reopenedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+            reason: { type: String, required: true, trim: true },
+            previous: {
+              status: { type: String, enum: Object.values(VERIFICATION_STATUS), required: true },
+              reviewedAt: { type: Date, default: null },
+              reviewedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+              rejectionReason: { type: String, default: null },
+              rejectionNote: { type: String, default: null },
+              resubmissionAllowed: { type: Boolean, default: true },
+            },
+          },
+          { _id: false },
+        ),
+        default: null,
+      },
+
       isDeleted: {
         type: Boolean,
         default: false,

@@ -99,6 +99,14 @@ adminDoctorRoutes.patch(
   doctorController.updateIdentity,
 );
 
+adminDoctorRoutes.post(
+  '/:id/reopen-verification',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.reopenVerificationSchema),
+  doctorController.reopenVerification,
+);
+
 // Last, so /usage is never read as an id.
 adminDoctorRoutes.get(
   '/:id',
@@ -430,6 +438,35 @@ registerRoute({
     400: { description: 'Validation failed, or every value equals the current one' },
     403: { description: 'Not an admin' },
     404: { description: 'Doctor not found' },
+  },
+});
+
+registerRoute({
+  method: 'post',
+  path: '/admin/doctors/{id}/reopen-verification',
+  tags: ['admin'],
+  summary:
+    "Admin only. Reopen an APPROVED doctor's verification (e.g. a certificate or signature must change), with a required reason. In ONE session: approvalStatus approved -> rejected, the latest attempt -> rejected with resubmissionAllowed true and the reason as rejectionNote (rejectionReason 'other'; its earlier decision is kept on the attempt), a SettingChangeLog row (reason) and the doctor's in-app notice (data.kind verification_reopened; socket event doctor:verification_reopened). The doctor is taken offline at once, cannot go online and gets no new calls until a new attempt (POST /doctor/verification) is approved; the verified fields unlock. A ringing or active call finishes and is billed normally; prescriptions still due, earnings and withdrawals are not affected. Two admins at once: exactly one succeeds",
+  security: bearer,
+  request: { params: doctorBodies.idParams, body: { required: true, content: { 'application/json': { schema: doctorBodies.reopenVerificationBody } } } },
+  responses: {
+    200: ok(
+      'Reopened',
+      z.object({
+        id: z.string(),
+        approvalStatus: z.literal('rejected'),
+        verificationId: z.string().nullable().openapi({ description: 'The attempt now marked rejected; null for a doctor approved without any attempt on file' }),
+        resubmissionAllowed: z.literal(true),
+        reason: z.string(),
+        reopenedBy: z.string(),
+        reopenedAt: z.string().datetime(),
+        wentOffline: z.boolean().openapi({ description: 'false if presence could not be cleared now (it then expires within the presence TTL)' }),
+      }),
+    ),
+    400: { description: 'Validation failed (reason missing or shorter than 3 characters)' },
+    403: { description: 'Not an admin' },
+    404: { description: 'Doctor not found' },
+    409: { description: 'meta.code = not_approved: the doctor is not approved (pending, rejected, suspended, or another admin reopened it first). meta.code = verification_pending: an attempt is waiting for review; decide it instead. Nothing changes' },
   },
 });
 

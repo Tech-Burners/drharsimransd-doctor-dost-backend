@@ -232,6 +232,25 @@ export const outboxHandlers: OutboxHandlers = {
     });
   },
 
+  [OUTBOX_EVENT_TYPE.VERIFICATION_REOPENED_DOCTOR_NOTICE]: async (event) => {
+    const p = event.payload as { userId: string; doctorId: string; verificationId: string | null; reason: string; reopenedAt: string };
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.VERIFICATION,
+      title: 'Verification reopened',
+      body: `An admin reopened your verification: ${p.reason}. You cannot go online until you submit it again and it is approved. Your earnings, withdrawals and pending prescriptions are not affected.`,
+      data: {
+        kind: 'verification_reopened',
+        doctorId: p.doctorId,
+        verificationId: p.verificationId,
+        reason: p.reason,
+        resubmissionAllowed: true,
+        reopenedAt: p.reopenedAt,
+      },
+      outboxEventId: String(event._id),
+    });
+  },
+
   [OUTBOX_EVENT_TYPE.DOCTOR_IDENTITY_CHANGED_NOTICE]: async (event) => {
     const p = event.payload as { userId: string; doctorId: string; fields: string[]; reason: string; changedAt: string };
     await notificationService.send({

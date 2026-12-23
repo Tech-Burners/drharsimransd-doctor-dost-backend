@@ -148,6 +148,10 @@ const suspendBody = z
   .object({ reason: z.string({ required_error: 'reason is required' }).trim().min(3).max(1000) })
   .strict();
 const unsuspendBody = z.object({ note: z.string().trim().max(1000).optional() }).strict();
+// Admin only. Reopen an approved doctor's verification; the reason is audited and shown to the doctor.
+const reopenVerificationBody = z
+  .object({ reason: z.string({ required_error: 'reason is required' }).trim().min(3).max(1000) })
+  .strict();
 
 // Admin only. Edit a doctor's verified identity; a reason is required (audited, shown to the doctor).
 const identityBody = z
@@ -190,6 +194,7 @@ export const doctorBodies = {
   suspendBody,
   unsuspendBody,
   identityBody,
+  reopenVerificationBody,
 };
 
 export const doctorValidation = {
@@ -208,4 +213,5 @@ export const doctorValidation = {
   suspendSchema: z.object({ params: idParams, body: suspendBody }),
   unsuspendSchema: z.object({ params: idParams, body: unsuspendBody }),
   identitySchema: z.object({ params: idParams, body: identityBody }),
+  reopenVerificationSchema: z.object({ params: idParams, body: reopenVerificationBody }),
 };

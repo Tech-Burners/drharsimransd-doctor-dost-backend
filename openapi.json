@@ -84,7 +84,9 @@
                   "period_changed",
                   "idempotency_key_reused",
                   "request_in_progress",
-                  "verified_field_locked"
+                  "verified_field_locked",
+                  "verification_closed",
+                  "verification_pending"
                 ],
                 "description": "Stable machine-readable reason, for the apps to branch on (never the message). Present only on errors that carry one. Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required. Prescription submit (POST /calls/{id}/prescription): 409 already_submitted, deadline_passed or not_allowed; 422 unsupported_script (text the PDF cannot print, English only). Names (POST /auth/register, PATCH /users/complete-patient-profile, /users/complete-doctor-profile, /users/update-my-profile): 422 unsupported_script, path name. Withdrawal request (POST /doctor/withdrawals): 400 below_minimum or insufficient_balance, 422 payout_details_missing, 409 balance_changed (retry). Idempotency-Key (every money POST): 409 idempotency_key_reused or request_in_progress. Doctor verified identity (PATCH /users/update-my-profile, /users/complete-doctor-profile, PUT /doctor/profile): 409 verified_field_locked, one errorSources entry per locked field."
               },
@@ -9787,6 +9789,172 @@
         }
       }
     },
+    "/admin/doctors/{id}/reopen-verification": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only. Reopen an APPROVED doctor's verification (e.g. a certificate or signature must change), with a required reason. In ONE session: approvalStatus approved -> rejected, the latest attempt -> rejected with resubmissionAllowed true and the reason as rejectionNote (rejectionReason 'other'; its earlier decision is kept on the attempt), a SettingChangeLog row (reason) and the doctor's in-app notice (data.kind verification_reopened; socket event doctor:verification_reopened). The doctor is taken offline at once, cannot go online and gets no new calls until a new attempt (POST /doctor/verification) is approved; the verified fields unlock. A ringing or active call finishes and is billed normally; prescriptions still due, earnings and withdrawals are not affected. Two admins at once: exactly one succeeds",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reopened",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "approvalStatus": {
+                          "type": "string",
+                          "enum": [
+                            "rejected"
+                          ]
+                        },
+                        "verificationId": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The attempt now marked rejected; null for a doctor approved without any attempt on file"
+                        },
+                        "resubmissionAllowed": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "reopenedBy": {
+                          "type": "string"
+                        },
+                        "reopenedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "wentOffline": {
+                          "type": "boolean",
+                          "description": "false if presence could not be cleared now (it then expires within the presence TTL)"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "approvalStatus",
+                        "verificationId",
+                        "resubmissionAllowed",
+                        "reason",
+                        "reopenedBy",
+                        "reopenedAt",
+                        "wentOffline"
+                      ]
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (reason missing or shorter than 3 characters)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Doctor not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "meta.code = not_approved: the doctor is not approved (pending, rejected, suspended, or another admin reopened it first). meta.code = verification_pending: an attempt is waiting for review; decide it instead. Nothing changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/doctors/{id}/suspend": {
       "post": {
         "tags": [
@@ -11024,7 +11192,7 @@
         "tags": [
           "doctor"
         ],
-        "summary": "Doctor only. Submit a verification attempt using the certificate already on the Doctor profile. attemptNo = last + 1. Blocked while a pending attempt exists or resubmission is disallowed. Does not change approvalStatus. Requires a verified phone (403 until POST /auth/phone/verify succeeds); approval checks it again",
+        "summary": "Doctor only. Submit a verification attempt using the certificate already on the Doctor profile. attemptNo = last + 1. Blocked while a pending attempt exists or resubmission is disallowed, and refused (409 verification_closed) while the doctor is approved or suspended. Works for the first submission and after a rejection (also after an admin reopened it). Does not change approvalStatus. Requires a verified phone (403 until POST /auth/phone/verify succeeds); approval checks it again",
         "security": [
           {
             "bearerAuth": []
@@ -11094,7 +11262,7 @@
             }
           },
           "409": {
-            "description": "Pending attempt exists, or concurrent duplicate attemptNo",
+            "description": "meta.code = verification_closed: the doctor is approved or suspended, so there is nothing to submit (only an admin reopens a verification: POST /admin/doctors/{id}/reopen-verification); nothing is created. Without meta.code: a pending attempt exists, or a concurrent duplicate attemptNo",
             "content": {
               "application/json": {
                 "schema": {

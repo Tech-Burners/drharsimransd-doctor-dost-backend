@@ -7,6 +7,7 @@ import { doctorService } from './doctor.service';
 import { retainerService } from './retainer.service';
 import { suspensionService } from './suspension.service';
 import { identityService } from './identity.service';
+import { doctorVerificationService } from '../doctorVerification/doctorVerification.service';
 
 const actorOf = (req: Request) => ({
   userId: req.user.userId as string,
@@ -179,8 +180,14 @@ const updateIdentity = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Doctor identity updated', data });
 });
 
+const reopenVerification = catchAsync(async (req: Request, res: Response) => {
+  const data = await doctorVerificationService.reopen(actorOf(req), req.params.id, req.body.reason);
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Verification reopened', data });
+});
+
 export const doctorController = {
   updateIdentity,
+  reopenVerification,
   getForAdmin,
   getMonthlyEarnings,
   suspend,

@@ -43,7 +43,7 @@ registerRoute({
   path: '/doctor/verification',
   tags: ['doctor'],
   summary:
-    'Doctor only. Submit a verification attempt using the certificate already on the Doctor profile. attemptNo = last + 1. Blocked while a pending attempt exists or resubmission is disallowed. Does not change approvalStatus. Requires a verified phone (403 until POST /auth/phone/verify succeeds); approval checks it again',
+    'Doctor only. Submit a verification attempt using the certificate already on the Doctor profile. attemptNo = last + 1. Blocked while a pending attempt exists or resubmission is disallowed, and refused (409 verification_closed) while the doctor is approved or suspended. Works for the first submission and after a rejection (also after an admin reopened it). Does not change approvalStatus. Requires a verified phone (403 until POST /auth/phone/verify succeeds); approval checks it again',
   security: bearer,
   request: {
     body: {
@@ -57,7 +57,7 @@ registerRoute({
     401: { description: 'Not authenticated' },
     403: { description: 'Not a doctor, phone not verified, or resubmission disallowed' },
     404: { description: 'Doctor profile not found' },
-    409: { description: 'Pending attempt exists, or concurrent duplicate attemptNo' },
+    409: { description: 'meta.code = verification_closed: the doctor is approved or suspended, so there is nothing to submit (only an admin reopens a verification: POST /admin/doctors/{id}/reopen-verification); nothing is created. Without meta.code: a pending attempt exists, or a concurrent duplicate attemptNo' },
     422: { description: 'Doctor has no certificatePath on profile' },
   },
 });

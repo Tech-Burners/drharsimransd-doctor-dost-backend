@@ -12,6 +12,20 @@ export type TVerificationRejectionReason =
   | 'expired_registration'
   | 'other';
 
+export interface TVerificationReopen {
+  reopenedAt: Date;
+  reopenedBy: Types.ObjectId;
+  reason: string;
+  previous: {
+    status: TVerificationStatus;
+    reviewedAt: Date | null;
+    reviewedBy: Types.ObjectId | null;
+    rejectionReason: TVerificationRejectionReason | null;
+    rejectionNote: string | null;
+    resubmissionAllowed: boolean;
+  };
+}
+
 export interface TDoctorVerification {
   doctorId: Types.ObjectId;
 
@@ -31,6 +45,11 @@ export interface TDoctorVerification {
   reviewedAt: Date | null;
 
   status: TVerificationStatus;
+
+  // Set when an admin reopened an approved doctor's verification (POST
+  // /admin/doctors/:id/reopen-verification): the attempt then reads rejected, and this keeps
+  // the decision it had before.
+  reopen?: TVerificationReopen | null;
 
   isDeleted: boolean;
 

@@ -29,6 +29,11 @@ export const ERROR_CODE = {
   // A doctor's verified identity fields while verification is pending or approved, or while
   // suspended (doctor/verifiedFields.ts). errorSources lists one entry per locked field.
   VERIFIED_FIELD_LOCKED: 'verified_field_locked',
+  // POST /doctor/verification by a doctor who is approved or suspended: there is nothing to verify
+  // (an admin reopens it with POST /admin/doctors/:id/reopen-verification).
+  VERIFICATION_CLOSED: 'verification_closed',
+  // POST /admin/doctors/:id/reopen-verification while an attempt of the doctor awaits review.
+  VERIFICATION_PENDING: 'verification_pending',
 } as const;
 export type TErrorCode = (typeof ERROR_CODE)[keyof typeof ERROR_CODE];
 export const ERROR_CODES = Object.values(ERROR_CODE) as [TErrorCode, ...TErrorCode[]];
