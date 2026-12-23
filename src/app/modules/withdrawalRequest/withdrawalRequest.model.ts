@@ -67,6 +67,10 @@ const withdrawalRequestSchema = new Schema<
       default: Date.now,
       required: true,
     },
+    // Saved inside the request's own transaction, so the outcome of a key survives a crash and
+    // the 24 h expiry of its IdempotencyKey record (requireIdempotency recover).
+    idempotencyKey: { type: String },
+    requestHash: { type: String },
   },
   {
     timestamps: true,
@@ -78,6 +82,13 @@ const withdrawalRequestSchema = new Schema<
 
 // Retrieve a doctor's withdrawal history.
 withdrawalRequestSchema.index({ doctorId: 1, requestedAt: -1 });
+
+// One request per doctor and Idempotency-Key. Partial: requests made before the key was stored
+// have none and are not indexed. Ensured at API startup (server.ts).
+withdrawalRequestSchema.index(
+  { doctorId: 1, idempotencyKey: 1 },
+  { unique: true, name: 'doctor_idempotency_key', partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+);
 
 // Retrieve requests by status for admin review.
 withdrawalRequestSchema.index({ status: 1, requestedAt: 1 });

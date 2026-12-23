@@ -9,6 +9,12 @@ import { WITHDRAWAL_REQUEST_STATUS } from './withdrawalRequest.constants';
 import { withdrawalBodies, withdrawalValidation } from './withdrawal.validation';
 import { withdrawalController } from './withdrawal.controller';
 
+// An in-flight key older than this is a crashed request. withTransaction retries for up to 120 s
+// and one attempt may run up to MongoDB's 60 s transaction lifetime, so a commit can land ~3 min
+// after the start: 5 min clears that. The unique (doctorId, idempotencyKey) index still holds if
+// it is ever exceeded.
+export const WITHDRAWAL_STALE_KEY_MS = 5 * 60_000;
+
 // ---- mounted at /doctor -------------------------------------------------------------------------
 export const doctorFinanceRoutes = Router();
 
@@ -32,7 +38,7 @@ doctorFinanceRoutes
     authenticate,
     requireRole(USER_ROLE.DOCTOR),
     validateRequest(withdrawalValidation.requestSchema),
-    requireIdempotency(),
+    requireIdempotency({ recover: withdrawalController.recoverByKey, staleAfterMs: WITHDRAWAL_STALE_KEY_MS }),
     withdrawalController.request,
   );
 
@@ -104,7 +110,7 @@ registerRoute({
   path: '/doctor/withdrawals',
   tags: ['earnings'],
   summary:
-    'Doctor only. Requires Idempotency-Key. Recomputes the balance on the server, then in ONE session inserts the request and claims the oldest funding earnings (filter withdrawalRequestId: null is the lock). A doctor now on retainer can withdraw what commission-mode calls earned (earnings follow the call\'s payout mode snapshot; retainer-mode calls earn nothing here); with none of it, a message (200, created false, reason retainer), not an error',
+    'Doctor only. Requires Idempotency-Key. The key is also stored on the request itself: a retry with the same key and body returns that request (201, its current status, header Idempotent-Replayed) even after the 24 h key record expired or the server crashed mid-request; with a different body, 409 idempotency_key_reused. A request still running answers 409 request_in_progress (for up to 5 min after a crash). Recomputes the balance on the server, then in ONE session inserts the request and claims the oldest funding earnings (filter withdrawalRequestId: null is the lock). A doctor now on retainer can withdraw what commission-mode calls earned (earnings follow the call\'s payout mode snapshot; retainer-mode calls earn nothing here); with none of it, a message (200, created false, reason retainer), not an error',
   security: bearer,
   request: {
     headers: z.object({ 'Idempotency-Key': z.string().min(1).max(255) }),

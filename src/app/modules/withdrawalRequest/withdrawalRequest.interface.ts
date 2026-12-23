@@ -26,6 +26,10 @@ export interface TWithdrawalRequest {
   decidedAt: Date | null;
 
   requestedAt: Date;
+  /** The Idempotency-Key that created it (absent on requests made before it was stored). */
+  idempotencyKey?: string;
+  /** Hash of that request (requireIdempotency hashRequest): a retry must match it. */
+  requestHash?: string;
 
   createdAt?: Date;
   updatedAt?: Date;

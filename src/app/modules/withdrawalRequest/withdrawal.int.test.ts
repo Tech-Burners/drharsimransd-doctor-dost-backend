@@ -20,6 +20,8 @@ import { outboxService } from '../outbox/outbox.service';
 import { outboxHandlers } from '../outbox/outbox.handlers';
 import { Notification } from '../notification/notification.model';
 import { IdempotencyKey } from '../idempotencyKey/idempotencyKey.model';
+import { hashRequest } from '../../middleware/requireIdempotency';
+import { withdrawalService } from './withdrawal.service';
 import { User } from '../user/user.model';
 import { issueTokenPair } from '../auth/auth.tokens';
 import { WALLET_LEDGER_DIRECTION as DIR, WALLET_LEDGER_TYPE as TYPE } from '../wallet/walletLedger.constants';
@@ -408,6 +410,152 @@ describe('Phase 7: earnings and withdrawals', () => {
         (lost[0].status === 400 && lost[0].body.meta.code === 'insufficient_balance') ||
           (lost[0].status === 409 && lost[0].body.meta.code === 'balance_changed'),
       ).toBe(true);
+    });
+  });
+
+  // ============================================ idempotency after a crash / expiry
+  describe('POST /doctor/withdrawals: the key survives a crash and the 24 h expiry', () => {
+    const ENDPOINT = 'POST /api/v1/doctor/withdrawals';
+    const STALE = new Date(Date.now() - 6 * 60_000); // past the 5 min stale limit
+    const keyDoc = (key: string) => IdempotencyKey.findOne({ key }).lean();
+    /** The process died after the key was taken and before anything was answered. */
+    const crashedKey = async (userId: unknown, key: string, body: object, createdAt = STALE) =>
+      IdempotencyKey.create({ key, userId: String(userId), endpoint: ENDPOINT, requestHash: hashRequest(ENDPOINT, body), createdAt });
+    /** The process died after the transaction committed and before the key was settled. */
+    const unsettle = (key: string, createdAt = STALE) =>
+      IdempotencyKey.updateOne({ key }, { $unset: { statusCode: 1, responseBody: 1 }, $set: { createdAt } });
+    const claimedCount = () => DoctorEarning.countDocuments({ withdrawalRequestId: { $ne: null } });
+
+    it('the stored endpoint and hash are the ones these tests rebuild', async () => {
+      const { doctor, auth, user } = await payoutDoctor();
+      await earn(doctor._id, 12000);
+      await withdraw(auth, { amountPaise: 12000 }, 'probe');
+      const probe = (await keyDoc('probe'))!;
+      expect(String(probe.userId)).toBe(String(user._id));
+      expect(probe).toMatchObject({ endpoint: ENDPOINT, requestHash: hashRequest(ENDPOINT, { amountPaise: 12000 }) });
+      expect(await WithdrawalRequest.findOne({}).lean()).toMatchObject({ idempotencyKey: 'probe', requestHash: hashRequest(ENDPOINT, { amountPaise: 12000 }) });
+    });
+
+    it('crash BEFORE commit: request_in_progress for 5 min, then the retry runs once', async () => {
+      const { doctor, auth, user } = await payoutDoctor();
+      await earn(doctor._id, 12000);
+      await crashedKey(user._id, 'k-pre', { amountPaise: 12000 }, new Date(Date.now() - 60_000));
+      const early = await withdraw(auth, { amountPaise: 12000 }, 'k-pre');
+      expect(early.status).toBe(409);
+      expect(early.body.meta.code).toBe('request_in_progress');
+      await IdempotencyKey.updateOne({ key: 'k-pre' }, { $set: { createdAt: STALE } });
+      const retry = await withdraw(auth, { amountPaise: 12000 }, 'k-pre');
+      expect(retry.status).toBe(201);
+      expect(await WithdrawalRequest.countDocuments({})).toBe(1);
+      expect((await keyDoc('k-pre'))!.statusCode).toBe(201);
+      expect((await withdraw(auth, { amountPaise: 12000 }, 'k-pre')).body).toEqual(retry.body);
+    });
+
+    it('crash AFTER commit: under 5 min request_in_progress; then the SAME withdrawal as 201, never a second', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      await earn(doctor._id, 12000);
+      await earn(doctor._id, 12000);
+      const first = await withdraw(auth, { amountPaise: 12000 }, 'k-post');
+      expect(first.status).toBe(201);
+      await unsettle('k-post', new Date());
+      expect((await withdraw(auth, { amountPaise: 12000 }, 'k-post')).body.meta.code).toBe('request_in_progress');
+      await unsettle('k-post');
+      const retry = await withdraw(auth, { amountPaise: 12000 }, 'k-post');
+      expect(retry.status).toBe(201);
+      expect(retry.headers['idempotent-replayed']).toBe('true');
+      expect(retry.body.data).toMatchObject({ created: true, withdrawalId: first.body.data.withdrawalId, amountPaise: first.body.data.amountPaise, requestedPaise: 12000, earningsClaimed: 1, status: 'pending' });
+      expect(await WithdrawalRequest.countDocuments({})).toBe(1);
+      expect(await claimedCount()).toBe(1);
+    });
+
+    it('same key after the 24 h record expired: that withdrawal with its CURRENT status; a different amount is key reuse', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      await earn(doctor._id, 12000);
+      await earn(doctor._id, 12000);
+      const first = await withdraw(auth, { amountPaise: 12000 }, 'k-old');
+      await decide((await adminAuth()).auth, first.body.data.withdrawalId, { decision: 'paid', referenceNo: 'UTR-77' });
+      await IdempotencyKey.deleteOne({ key: 'k-old' }); // the TTL index removed it
+      const again = await withdraw(auth, { amountPaise: 12000 }, 'k-old');
+      expect(again.status).toBe(201);
+      expect(again.body.data).toMatchObject({ withdrawalId: first.body.data.withdrawalId, status: 'paid' });
+      const other = await withdraw(auth, { amountPaise: 10000 }, 'k-old');
+      expect(other.status).toBe(409);
+      expect(other.body.meta.code).toBe('idempotency_key_reused');
+      expect(await WithdrawalRequest.countDocuments({})).toBe(1);
+    });
+
+    it('same key, different amount: idempotency_key_reused while fresh, stale, or expired', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      await earn(doctor._id, 12000);
+      await earn(doctor._id, 12000);
+      await withdraw(auth, { amountPaise: 12000 }, 'k-diff');
+      expect((await withdraw(auth, { amountPaise: 10000 }, 'k-diff')).body.meta.code).toBe('idempotency_key_reused');
+      await unsettle('k-diff');
+      expect((await withdraw(auth, { amountPaise: 10000 }, 'k-diff')).body.meta.code).toBe('idempotency_key_reused');
+      await IdempotencyKey.deleteOne({ key: 'k-diff' });
+      expect((await withdraw(auth, { amountPaise: 10000 }, 'k-diff')).body.meta.code).toBe('idempotency_key_reused');
+      expect(await WithdrawalRequest.countDocuments({})).toBe(1);
+    });
+
+    it('two simultaneous retries of a stale key: one runs, one withdrawal', async () => {
+      const { doctor, auth, user } = await payoutDoctor();
+      await earn(doctor._id, 12000);
+      await earn(doctor._id, 12000);
+      await crashedKey(user._id, 'k-race', { amountPaise: 12000 });
+      const results = await Promise.all([1, 2, 3].map(() => withdraw(auth, { amountPaise: 12000 }, 'k-race')));
+      expect(await WithdrawalRequest.countDocuments({})).toBe(1);
+      expect(await claimedCount()).toBe(1);
+      const id = String((await WithdrawalRequest.findOne({}).lean())!._id);
+      for (const r of results) {
+        if (r.status === 201) expect(r.body.data.withdrawalId).toBe(id);
+        else expect(r.body.meta.code).toBe('request_in_progress');
+      }
+      expect(results.some((r) => r.status === 201)).toBe(true);
+    });
+
+    it('the unique index catches a run that slipped past the lookup: rolled back in full, the existing one returned', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      await earn(doctor._id, 12000);
+      await earn(doctor._id, 12000);
+      const first = await withdraw(auth, { amountPaise: 12000 }, 'k-clash');
+      await unsettle('k-clash');
+      // the lookup misses (as if the first run committed just after it): the retry takes over and runs
+      const spy = jest.spyOn(withdrawalService, 'replayByKey').mockResolvedValueOnce(null);
+      try {
+        const retry = await withdraw(auth, { amountPaise: 12000 }, 'k-clash');
+        expect(retry.status).toBe(201);
+        expect(retry.body.data.withdrawalId).toBe(first.body.data.withdrawalId);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await WithdrawalRequest.countDocuments({})).toBe(1);
+      expect(await claimedCount()).toBe(1); // the second claim was rolled back
+      expect(await DoctorEarning.countDocuments({ withdrawalRequestId: first.body.data.withdrawalId })).toBe(1);
+    });
+
+    it('old requests without a key are untouched by the index; new ones work beside them', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      const legacy = { doctorId: doctor._id, amountPaise: 10000, destinationType: 'upi', destinationSnapshot: { type: 'upi', upiId: 'a@upi' }, status: 'paid' };
+      await WithdrawalRequest.collection.insertMany([{ ...legacy }, { ...legacy }]);
+      await earn(doctor._id, 12000);
+      expect((await withdraw(auth, { amountPaise: 12000 }, 'k-new')).status).toBe(201);
+      expect(await WithdrawalRequest.countDocuments({ doctorId: doctor._id })).toBe(3);
+      const idx = (await WithdrawalRequest.collection.indexes()).find((i) => i.name === 'doctor_idempotency_key');
+      expect(idx).toMatchObject({ unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } });
+    });
+
+    it('a rejected withdrawal, then a new request with a new key: a new withdrawal; the old key still answers the rejected one', async () => {
+      const { doctor, auth } = await payoutDoctor();
+      await earn(doctor._id, 12000);
+      const first = await withdraw(auth, { amountPaise: 12000 }, 'k-a');
+      await decide((await adminAuth()).auth, first.body.data.withdrawalId, { decision: 'rejected', reason: 'Wrong IFSC' });
+      const second = await withdraw(auth, { amountPaise: 12000 }, 'k-b');
+      expect(second.status).toBe(201);
+      expect(second.body.data.withdrawalId).not.toBe(first.body.data.withdrawalId);
+      await IdempotencyKey.deleteOne({ key: 'k-a' });
+      const old = await withdraw(auth, { amountPaise: 12000 }, 'k-a');
+      expect(old.body.data).toMatchObject({ withdrawalId: first.body.data.withdrawalId, status: 'rejected', earningsClaimed: 0 });
+      expect(await WithdrawalRequest.countDocuments({})).toBe(2);
     });
   });
 

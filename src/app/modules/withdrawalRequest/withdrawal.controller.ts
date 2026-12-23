@@ -1,7 +1,8 @@
 import { Request, Response } from 'express';
 import httpStatus from 'http-status';
 import catchAsync from '../../utils/catchAsync';
-import sendResponse from '../../utils/sendResponse';
+import sendResponse, { toEnvelope } from '../../utils/sendResponse';
+import type { IdempotencyLocals, IdempotencyRecovery } from '../../middleware/requireIdempotency';
 import { withdrawalService } from './withdrawal.service';
 import { withdrawalBodies } from './withdrawal.validation';
 
@@ -22,10 +23,11 @@ const mine = catchAsync(async (req: Request, res: Response) => {
 });
 
 const request = catchAsync(async (req: Request, res: Response) => {
-  const data = await withdrawalService.request(actorOf(req), {
-    amountPaise: req.body.amountPaise,
-    destinationType: req.body.destinationType,
-  });
+  const data = await withdrawalService.request(
+    actorOf(req),
+    { amountPaise: req.body.amountPaise, destinationType: req.body.destinationType },
+    res.locals.idempotency as IdempotencyLocals | undefined,
+  );
   // A retainer doctor gets a message (200), not an error.
   sendResponse(res, {
     statusCode: data.created ? httpStatus.CREATED : httpStatus.OK,
@@ -34,6 +36,13 @@ const request = catchAsync(async (req: Request, res: Response) => {
     data,
   });
 });
+
+/** requireIdempotency recover: the request already made under this key, as its 201. */
+const recoverByKey: IdempotencyRecovery = async (req, key, requestHash) => {
+  const found = await withdrawalService.replayByKey(actorOf(req), { key, requestHash }, req.body.amountPaise);
+  if (found === null || found === 'mismatch') return found;
+  return { statusCode: httpStatus.CREATED, body: toEnvelope({ success: true, message: 'Withdrawal requested', data: found }) };
+};
 
 const list = catchAsync(async (req: Request, res: Response) => {
   const { rows, meta } = await withdrawalService.list(withdrawalBodies.adminListQuery.parse(req.query));
@@ -45,4 +54,4 @@ const decide = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: `Withdrawal ${data.status}`, data });
 });
 
-export const withdrawalController = { earnings, mine, request, list, decide };
+export const withdrawalController = { earnings, mine, request, recoverByKey, list, decide };

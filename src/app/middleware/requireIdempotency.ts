@@ -48,6 +48,26 @@ const subjectOf = (req: Request): string => {
   return String(id);
 };
 
+/** The durable outcome of an earlier run of a key, found by the route itself. */
+export type IdempotencyRecovery = (
+  req: Request,
+  key: string,
+  requestHash: string,
+) => Promise<{ statusCode: number; body: unknown } | 'mismatch' | null>;
+
+export interface IdempotencyOptions {
+  /**
+   * Looks up what an earlier run of this key committed (saved inside the route's own
+   * transaction). Used when the IdempotencyKey record is gone (24 h TTL) or abandoned.
+   */
+  recover?: IdempotencyRecovery;
+  /** With `recover`: an in-flight record older than this is treated as abandoned (a crash). */
+  staleAfterMs?: number;
+}
+
+/** Set on res.locals for the handler, so it can store the key with its own record. */
+export type IdempotencyLocals = { key: string; requestHash: string };
+
 /**
  * Per-route idempotency for money-creating POSTs. Sits between validation and the
  * controller.
@@ -61,9 +81,14 @@ const subjectOf = (req: Request): string => {
  *                                              before it is sent, any other outcome
  *                                              releases the key so the client can retry
  *
+ * With `recover` (POST /doctor/withdrawals only): when the record is missing, or in flight
+ * for longer than `staleAfterMs` (the process died), the route's own record decides: found
+ * with the same hash -> replayed; different hash -> 409 reused; none -> the stale record is
+ * taken over by ONE conditional update, so of two simultaneous retries only one runs.
+ *
  * Applied in Phases 5, 6 and 7 only.
  */
-export const requireIdempotency = (): RequestHandler =>
+export const requireIdempotency = (opts: IdempotencyOptions = {}): RequestHandler =>
   catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const key = req.get(IDEMPOTENCY_HEADER);
     if (!key || !key.trim()) {
@@ -77,26 +102,55 @@ export const requireIdempotency = (): RequestHandler =>
     const endpoint = endpointOf(req);
     const requestHash = hashRequest(endpoint, req.body);
 
+    const reused = () =>
+      new AppError(
+        httpStatus.CONFLICT,
+        'Idempotency-Key was already used with a different request',
+        '',
+        undefined,
+        ERROR_CODE.IDEMPOTENCY_KEY_REUSED,
+      );
+    const inProgress = () =>
+      new AppError(
+        httpStatus.CONFLICT,
+        'A request with this Idempotency-Key is still being processed',
+        '',
+        undefined,
+        ERROR_CODE.REQUEST_IN_PROGRESS,
+      );
+
+    /** The route's durable record of this key. true when a response was sent. */
+    const recovered = async (): Promise<boolean> => {
+      if (!opts.recover) return false;
+      const found = await opts.recover(req, key, requestHash);
+      if (found === null) return false;
+      if (found === 'mismatch') throw reused();
+      res.setHeader('Idempotent-Replayed', 'true');
+      res.status(found.statusCode).json(found.body);
+      return true;
+    };
+
+    // createdAt of the record this request holds: only that one is released on failure.
+    let lockedAt: Date | undefined;
+
     const replayOrReject = async (): Promise<boolean> => {
       const existing = await IdempotencyKey.findOne({ key, userId }).lean();
-      if (!existing) return false;
-      if (existing.requestHash !== requestHash) {
-        throw new AppError(
-          httpStatus.CONFLICT,
-          'Idempotency-Key was already used with a different request',
-          '',
-          undefined,
-          ERROR_CODE.IDEMPOTENCY_KEY_REUSED,
-        );
-      }
+      if (!existing) return recovered(); // never used, or expired after 24 h
+      if (existing.requestHash !== requestHash) throw reused();
       if (existing.statusCode === undefined || existing.statusCode === null) {
-        throw new AppError(
-          httpStatus.CONFLICT,
-          'A request with this Idempotency-Key is still being processed',
-          '',
-          undefined,
-          ERROR_CODE.REQUEST_IN_PROGRESS,
+        const age = Date.now() - new Date(existing.createdAt).getTime();
+        if (!opts.recover || !opts.staleAfterMs || age < opts.staleAfterMs) throw inProgress();
+        if (await recovered()) return true;
+        // Abandoned, and nothing was committed under it: take it over. Conditional on the
+        // createdAt just read, so exactly one of several simultaneous retries wins.
+        const now = new Date();
+        const took = await IdempotencyKey.updateOne(
+          { _id: existing._id, createdAt: existing.createdAt, statusCode: null },
+          { $set: { createdAt: now } },
         );
+        if (took.modifiedCount !== 1) throw inProgress();
+        lockedAt = now;
+        return false;
       }
       res.setHeader('Idempotent-Replayed', 'true');
       res.status(existing.statusCode).json(existing.responseBody);
@@ -105,22 +159,23 @@ export const requireIdempotency = (): RequestHandler =>
 
     if (await replayOrReject()) return;
 
-    try {
-      await IdempotencyKey.create({ key, userId, endpoint, requestHash });
-    } catch (err) {
-      // A concurrent request with the same key won the race on the unique index.
-      if ((err as { code?: number }).code === 11000) {
-        if (await replayOrReject()) return;
-        throw new AppError(
-          httpStatus.CONFLICT,
-          'A request with this Idempotency-Key is still being processed',
-          '',
-          undefined,
-          ERROR_CODE.REQUEST_IN_PROGRESS,
-        );
+    if (!lockedAt) {
+      const now = new Date();
+      try {
+        await IdempotencyKey.create({ key, userId, endpoint, requestHash, createdAt: now });
+        lockedAt = now;
+      } catch (err) {
+        // A concurrent request with the same key won the race on the unique index.
+        if ((err as { code?: number }).code === 11000) {
+          if (await replayOrReject()) return;
+          if (!lockedAt) throw inProgress();
+        } else {
+          throw err;
+        }
       }
-      throw err;
     }
+    const heldSince = lockedAt;
+    res.locals.idempotency = { key, requestHash } satisfies IdempotencyLocals;
 
     const originalJson = res.json.bind(res);
     res.json = ((body?: unknown) => {
@@ -136,7 +191,8 @@ export const requireIdempotency = (): RequestHandler =>
                 },
               },
             )
-          : IdempotencyKey.deleteOne({ key, userId });
+          : // only our own hold: a stale one may have been taken over meanwhile
+            IdempotencyKey.deleteOne({ key, userId, createdAt: heldSince });
 
       settle
         .catch((err) => logger.error({ err, key, endpoint }, 'idempotency settle failed'))

@@ -27,6 +27,7 @@ import { WithdrawalRequest } from './withdrawalRequest.model';
 import { WITHDRAWAL_DESTINATION_TYPE, WITHDRAWAL_REQUEST_STATUS as WS } from './withdrawalRequest.constants';
 import { WithdrawalDecisionInput, WithdrawalRequestInput } from './withdrawal.validation';
 import { User } from '../user/user.model';
+import { DoctorLedgerAdjustment, DOCTOR_ADJUSTMENT_TYPE } from '../doctorLedgerAdjustment/doctorLedgerAdjustment.model';
 import { USER_ROLE, USER_STATUS } from '../user/user.constants';
 
 type Actor = { userId: string; role?: string };
@@ -168,8 +169,61 @@ const destinationFor = (doctor: DoctorPayoutFields, wanted?: string): Record<str
  * After the request commits, every active admin gets an in-app notice (dashboard gap 8). Outside the
  * session, like the rate request notice: the request is the record, the pending count is the fallback.
  */
-const request = async (actor: Actor, input: WithdrawalRequestInput) => {
-  const result = await requestInSession(actor, input);
+/** The Idempotency-Key of this request and the hash of its body (requireIdempotency). */
+type IdemRef = { key: string; requestHash: string };
+
+const isKeyClash = (err: unknown) => {
+  const e = err as { code?: number; keyPattern?: Record<string, unknown>; message?: string };
+  return e?.code === 11000 && (Boolean(e.keyPattern?.idempotencyKey) || String(e.message ?? '').includes('doctor_idempotency_key'));
+};
+
+/**
+ * The 201 body for a request already made under this key, with its CURRENT status. null when the
+ * doctor has no request under the key; 'mismatch' when it was made with a different body.
+ * requestedPaise is the retried body's amount: the same hash means the same body.
+ */
+const replayByKey = async (actor: Actor, idem: IdemRef, requestedPaise: number) => {
+  const doctor = await Doctor.findOne({ userId: actor.userId }).select('_id').lean();
+  if (!doctor) return null;
+  const w = await WithdrawalRequest.findOne({ doctorId: doctor._id, idempotencyKey: idem.key }).lean();
+  if (!w) return null;
+  if (w.requestHash !== idem.requestHash) return 'mismatch' as const;
+  const [earningsClaimed, settled] = await Promise.all([
+    DoctorEarning.countDocuments({ withdrawalRequestId: w._id }),
+    DoctorLedgerAdjustment.aggregate([
+      { $match: { withdrawalRequestId: w._id, type: DOCTOR_ADJUSTMENT_TYPE.RECOVERY_SETTLED } },
+      { $group: { _id: null, paise: { $sum: '$amountPaise' } } },
+    ]),
+  ]);
+  return {
+    created: true as const,
+    withdrawalId: String(w._id),
+    requestedPaise,
+    amountPaise: w.amountPaise,
+    recoverySettledPaise: (settled[0]?.paise as number | undefined) ?? 0,
+    earningsClaimed,
+    status: w.status,
+    destination: publicDestination(w.destinationSnapshot as Record<string, unknown>),
+  };
+};
+
+const request = async (actor: Actor, input: WithdrawalRequestInput, idem?: IdemRef) => {
+  let result: Awaited<ReturnType<typeof requestInSession>>;
+  try {
+    result = await requestInSession(actor, input, idem);
+  } catch (err) {
+    // Another run of the same key committed first (a stale key taken over while the first run
+    // was still alive). The transaction was aborted, so nothing of this run was written,
+    // claimed earnings included: answer with the request that exists.
+    if (idem && isKeyClash(err)) {
+      const existing = await replayByKey(actor, idem, input.amountPaise);
+      if (existing === 'mismatch') {
+        throw new AppError(httpStatus.CONFLICT, 'Idempotency-Key was already used with a different request', '', undefined, ERROR_CODE.IDEMPOTENCY_KEY_REUSED);
+      }
+      if (existing) return existing;
+    }
+    throw err;
+  }
   if (result.created) {
     const [doctor, user, admins] = await Promise.all([
       Doctor.findOne({ userId: actor.userId }).select('_id').lean(),
@@ -195,7 +249,7 @@ const request = async (actor: Actor, input: WithdrawalRequestInput) => {
   return result;
 };
 
-const requestInSession = async (actor: Actor, input: WithdrawalRequestInput) =>
+const requestInSession = async (actor: Actor, input: WithdrawalRequestInput, idem?: IdemRef) =>
   runInTransaction(async (session) => {
     const doctor = await Doctor.findOne({ userId: actor.userId }).session(session);
     if (!doctor) throw new AppError(httpStatus.FORBIDDEN, 'Only a doctor can withdraw');
@@ -269,6 +323,7 @@ const requestInSession = async (actor: Actor, input: WithdrawalRequestInput) =>
           destinationSnapshot: destination,
           status: WS.PENDING,
           requestedAt: new Date(),
+          ...(idem && { idempotencyKey: idem.key, requestHash: idem.requestHash }),
         },
       ],
       { session },
@@ -431,4 +486,4 @@ const decide = async (actor: Actor, requestId: string, input: WithdrawalDecision
   });
 };
 
-export const withdrawalService = { earnings, mine, request, list, decide };
+export const withdrawalService = { earnings, mine, request, replayByKey, list, decide };
