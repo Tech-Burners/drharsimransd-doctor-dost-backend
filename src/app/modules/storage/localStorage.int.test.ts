@@ -101,7 +101,7 @@ describe('local storage driver (development)', () => {
     afterAll(removeDoubles);
 
     it('doctor onboarding: certificate and signature stored on disk, viewable by the signed URL on /doctor/me', async () => {
-      const d = await makeDoctor({ online: false });
+      const d = await makeDoctor({ online: false, approved: false });
       const png = await sharp({ create: { width: 40, height: 20, channels: 3, background: '#000' } }).png().toBuffer();
       const req = request(app).patch('/api/v1/users/complete-doctor-profile').set(d.auth);
       const fields = { name: 'Dr Local', about: 'About', qualification: 'MBBS', speciality: 'general_physician', registrationNumber: 'TRIP-L', medicalCouncil: 'TMC', yearOfExperience: '3' };

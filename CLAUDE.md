@@ -136,6 +136,7 @@ change, its audit record and its notification together:
 | Rate request reject | The request status and reason, and the doctor's `OutboxEvent` notice |
 | Retainer period settle | As in the money table (it is also the eighth transaction) |
 | Doctor suspend / unsuspend | `Doctor.approvalStatus` (`suspended`, or back to the status before), the `Doctor.suspension` record (date, reason, admin, previous status; null after a lift), the `SettingChangeLog` rows, and the doctor's `OutboxEvent` notice. Clearing the doctor's Redis presence happens after commit |
+| Doctor identity edit (`PATCH /admin/doctors/:id/identity`, 2026-12-23) | `User.name` and the `Doctor` identity fields (`registrationNumber`, `medicalCouncil`, `specialty`, `qualification`), one `SettingChangeLog` row per changed field (old value, new value, admin, `reason`), and the doctor's `OutboxEvent` notice. Submitted prescriptions keep their snapshot |
 | Doctor reviews visibility toggle | `Doctor.reviewsPublic` and the `SettingChangeLog` row |
 | Platform settings edit | The `PlatformSetting` fields and their `SettingChangeLog` rows |
 | Rating hide | The rating's hidden marker (`hiddenBy`, `hiddenReason`, `hiddenAt`, the audit record), and the doctor's `ratingAvg` / `ratingCount` when the rating was counted |

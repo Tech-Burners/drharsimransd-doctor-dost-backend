@@ -20,6 +20,7 @@ export const OUTBOX_EVENT_TYPE = {
   RATE_REQUEST_DECIDED_DOCTOR_NOTICE: 'rate_request.decided_doctor_notice',
   DOCTOR_SUSPENDED_NOTICE: 'doctor.suspended_notice',
   DOCTOR_UNSUSPENDED_NOTICE: 'doctor.unsuspended_notice',
+  DOCTOR_IDENTITY_CHANGED_NOTICE: 'doctor.identity_changed_notice',
   VERIFICATION_SUBMITTED_ADMIN_NOTICE: 'verification.submitted_admin_notice',
   WITHDRAWAL_REQUESTED_ADMIN_NOTICE: 'withdrawal.requested_admin_notice',
 } as const;

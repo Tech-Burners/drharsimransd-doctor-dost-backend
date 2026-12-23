@@ -42,6 +42,18 @@ export const savePublicImage = async (folderName: string, file: Express.Multer.F
   return storeFile(folderName, filename);
 };
 
+/**
+ * Remove a file this request just wrote under public/ (served path, e.g. /uploads/profile/x.png),
+ * when the request then fails and saves nothing. Never throws: a leftover file is only logged.
+ */
+export const tryRemovePublicUpload = async (servedPath: string | undefined): Promise<void> => {
+  if (!servedPath) return;
+  const root = path.resolve(process.cwd(), 'public');
+  const full = path.resolve(root, servedPath.replace(/^[/\\]+/, ''));
+  if (!full.startsWith(root + path.sep)) return;
+  await fs.promises.unlink(full).catch(() => undefined);
+};
+
 export const storeFile = (folderName: string, filename: string) => {
   return `/uploads/${folderName}/${filename}`;
 };

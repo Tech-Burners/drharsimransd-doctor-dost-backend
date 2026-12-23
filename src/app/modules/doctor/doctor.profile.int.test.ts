@@ -21,7 +21,7 @@ describe('Phase 8: PUT /doctor/profile', () => {
     request(app).put('/api/v1/doctor/profile').set(auth).send(body);
 
   it('updates allowed profile and payout fields', async () => {
-    const { doctor, auth } = await makeDoctor({ online: false });
+    const { doctor, auth } = await makeDoctor({ online: false, approved: false });
     const res = await putProfile(auth, {
       bio: 'General practice in Agartala',
       qualification: 'MBBS, MD',
@@ -112,7 +112,7 @@ describe('Phase 8: PUT /doctor/profile', () => {
   it('completeDoctorProfile (user service path): documents go to private storage, PUT /doctor/profile keeps them', async () => {
     const storage = new InMemoryStorage();
     setStorage(storage);
-    const { user, doctor, auth } = await makeDoctor({ online: false, day: 1500, night: 2500 });
+    const { user, doctor, auth } = await makeDoctor({ online: false, approved: false, day: 1500, night: 2500 });
     await userService.completeDoctorProfile(String(user._id), {
       name: 'Dr Legacy',
       about: 'Legacy about',

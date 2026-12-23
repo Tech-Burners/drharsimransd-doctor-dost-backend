@@ -4,7 +4,7 @@ import sendResponse from '../../utils/sendResponse';
 import { userService } from './user.service';
 
 import httpStatus from 'http-status';
-import { savePublicImage, storeFile } from '../../utils/fileHelper';
+import { savePublicImage, storeFile, tryRemovePublicUpload } from '../../utils/fileHelper';
 import AppError from '../../error/AppError';
 import { otpSendEmail } from '../../utils/emailNotification';
 
@@ -56,7 +56,14 @@ const updateMyProfile = catchAsync(async (req: Request, res: Response) => {
     req.body.profileImage = storeFile('profile', req?.file?.filename);
   }
 
-  const result = await userService.updateUser(req?.user?.userId, req.body);
+  let result;
+  try {
+    result = await userService.updateUser(req?.user?.userId, req.body);
+  } catch (err) {
+    // Nothing was saved (e.g. 409 verified_field_locked): the uploaded image is not kept.
+    if (req?.file) await tryRemovePublicUpload(req.body.profileImage);
+    throw err;
+  }
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -94,12 +101,19 @@ const completeDoctorProfile = catchAsync(async (req: Request, res: Response) => 
   const files = req.files as TUploadedFiles;
   const profileImage = files?.image?.[0] ? await savePublicImage('profile', files.image[0]) : undefined;
 
-  const result = await userService.completeDoctorProfile(req.user.userId, {
-    ...req.body,
-    profileImage,
-    signatureFile: files?.signature?.[0]?.buffer,
-    certificateFile: files?.certificate?.[0]?.buffer,
-  });
+  let result;
+  try {
+    result = await userService.completeDoctorProfile(req.user.userId, {
+      ...req.body,
+      profileImage,
+      signatureFile: files?.signature?.[0]?.buffer,
+      certificateFile: files?.certificate?.[0]?.buffer,
+    });
+  } catch (err) {
+    // Nothing was saved (e.g. 409 verified_field_locked): the image written above is not kept.
+    await tryRemovePublicUpload(profileImage);
+    throw err;
+  }
 
   sendResponse(res, {
     statusCode: httpStatus.OK,

@@ -10,6 +10,7 @@ export interface TSettingChangeLog {
   newValue?: unknown;
   changedBy: Types.ObjectId;
   changedAt: Date;
+  reason?: string;
 }
 
 export type SettingChangeLogModel = Model<TSettingChangeLog>;

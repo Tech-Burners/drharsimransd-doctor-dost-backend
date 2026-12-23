@@ -91,6 +91,14 @@ adminDoctorRoutes.post(
   doctorController.unsuspend,
 );
 
+adminDoctorRoutes.patch(
+  '/:id/identity',
+  authenticate,
+  requireRole(USER_ROLE.ADMIN),
+  validateRequest(doctorValidation.identitySchema),
+  doctorController.updateIdentity,
+);
+
 // Last, so /usage is never read as an id.
 adminDoctorRoutes.get(
   '/:id',
@@ -224,6 +232,9 @@ export const DoctorMeSchema = z
         resubmissionAllowed: z.boolean().nullable().openapi({ description: 'Only when rejected: whether the doctor may reapply' }),
       })
       .openapi({ description: 'Verification status (decision 17: attempts are a history; this is the latest)' }),
+    lockedFields: z
+      .array(z.enum(['name', 'registrationNumber', 'medicalCouncil', 'specialty', 'qualification', 'certificates', 'signature']))
+      .openapi({ description: 'Verified fields the app shows read-only: all seven while verification is pending or approved, or while suspended; [] before the first submission and after a rejection. A change is refused with 409 verified_field_locked; an admin changes them with PATCH /admin/doctors/{id}/identity' }),
     suspended: z.boolean().openapi({ description: 'true when approvalStatus is suspended' }),
     suspension: z
       .object({ suspendedAt: z.string().datetime().nullable(), reason: z.string().nullable() })
@@ -291,6 +302,7 @@ registerRoute({
     401: { description: 'Not authenticated' },
     403: { description: 'Not a doctor' },
     404: { description: 'Doctor profile not found' },
+    409: { description: 'meta.code = verified_field_locked: a doctor tried to change a verified field (name, registrationNumber, medicalCouncil, specialty, qualification, certificates, signature) while verification is pending or approved, or while suspended. One errorSources entry per field (path = field name). Nothing is saved. The same value sent again is not a change' },
   },
 });
 
@@ -393,6 +405,31 @@ registerRoute({
     401: { description: 'Not authenticated' },
     403: { description: 'Not an admin' },
     404: { description: 'Doctor missing or soft-deleted' },
+  },
+});
+
+registerRoute({
+  method: 'patch',
+  path: '/admin/doctors/{id}/identity',
+  tags: ['admin'],
+  summary:
+    "Admin only. Change a doctor's verified identity: name, registrationNumber, medicalCouncil, specialty, qualification (at least one) with a required reason. In ONE session: the new values, one SettingChangeLog row per changed field (oldValue, newValue, changedBy = admin, reason) and the doctor's in-app notice. A field sent with its current value is ignored. Submitted prescriptions keep their doctor snapshot and PDF. Certificates and the signature are not edited here",
+  security: bearer,
+  request: { params: doctorBodies.idParams, body: { required: true, content: { 'application/json': { schema: doctorBodies.identityBody } } } },
+  responses: {
+    200: ok(
+      'Updated',
+      z.object({
+        id: z.string(),
+        changes: z.array(z.object({ field: z.string(), oldValue: z.unknown(), newValue: z.unknown() })),
+        reason: z.string(),
+        changedBy: z.string(),
+        changedAt: z.string().datetime(),
+      }),
+    ),
+    400: { description: 'Validation failed, or every value equals the current one' },
+    403: { description: 'Not an admin' },
+    404: { description: 'Doctor not found' },
   },
 });
 

@@ -341,7 +341,7 @@ describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () 
     };
 
     it('complete-doctor-profile works without a phone or rates and leaves them as they were', async () => {
-      const doc = await makeDoctor({ online: false });
+      const doc = await makeDoctor({ online: false, approved: false });
       const res = await request(app).patch('/api/v1/users/complete-doctor-profile').set(doc.auth).send(profile);
       expect(res.status).toBe(200);
       expect(await User.findById(doc.user._id).lean()).toMatchObject({ name: 'Asha Rao', phone: doc.user.phone, phoneVerified: true });
@@ -350,7 +350,7 @@ describe('App integration: /doctor/me, call views, /config/public, OpenAPI', () 
 
     it('complete-doctor-profile: a changed phone is unverified; one held by another doctor is a 409', async () => {
       const other = await makeDoctor({ online: false });
-      const doc = await makeDoctor({ online: false });
+      const doc = await makeDoctor({ online: false, approved: false });
       const taken = await request(app).patch('/api/v1/users/complete-doctor-profile').set(doc.auth).send({ ...profile, phone: other.user.phone });
       expect(taken.status).toBe(409);
       const ok = await request(app).patch('/api/v1/users/complete-doctor-profile').set(doc.auth).send({ ...profile, phone: '+919800011122' });

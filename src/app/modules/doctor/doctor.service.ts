@@ -26,6 +26,7 @@ import { RATE_REQUEST_STATUS } from '../rateRequest/rateRequest.constants';
 import { toRateRequestView } from '../rateRequest/rateRequest.view';
 import { DoctorVerification } from '../doctorVerification/doctorVerification.model';
 import { DOCTOR_DOCUMENT_URL_TTL_SECONDS, doctorDocumentService } from './doctorDocument.service';
+import { assertVerifiedFieldsUnchanged, lockedFieldsOf } from './verifiedFields';
 
 export { RATES_NOT_APPROVED_MESSAGE, SUSPENDED_MESSAGE } from './doctor.gate';
 
@@ -188,6 +189,13 @@ const toOwnProfileView = async (doctor: InstanceType<typeof Doctor>) => ({
  */
 const updateProfile = async (actor: Actor, input: UpdateProfileInput) => {
   const doctor = await doctorOf(actor);
+  // Verified identity fields (verifiedFields.ts): a real change while locked is 409, nothing saved.
+  await assertVerifiedFieldsUnchanged(actor.userId, {
+    qualification: input.qualification,
+    specialty: input.specialty,
+    registrationNumber: input.registrationNumber,
+    medicalCouncil: input.medicalCouncil,
+  });
 
   if (input.bio !== undefined) doctor.bio = input.bio;
   if (input.qualification !== undefined) doctor.qualification = input.qualification;
@@ -607,6 +615,9 @@ const getMe = async (actor: Actor, now: Date = new Date()) => {
           rejectionNote: null,
           resubmissionAllowed: null,
         },
+    // Verified identity fields the app shows read-only: all of them while verification is pending
+    // or approved, or while suspended; [] otherwise. A change is refused with 409 verified_field_locked.
+    lockedFields: await lockedFieldsOf(doctor),
     suspended: doctor.approvalStatus === DOCTOR_APPROVAL_STATUS.SUSPENDED,
     suspension:
       doctor.approvalStatus === DOCTOR_APPROVAL_STATUS.SUSPENDED

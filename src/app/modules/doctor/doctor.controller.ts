@@ -6,6 +6,7 @@ import type { IdempotencyLocals, IdempotencyRecovery } from '../../middleware/re
 import { doctorService } from './doctor.service';
 import { retainerService } from './retainer.service';
 import { suspensionService } from './suspension.service';
+import { identityService } from './identity.service';
 
 const actorOf = (req: Request) => ({
   userId: req.user.userId as string,
@@ -173,7 +174,13 @@ const unsuspend = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Doctor suspension lifted', data });
 });
 
+const updateIdentity = catchAsync(async (req: Request, res: Response) => {
+  const data = await identityService.updateIdentity(actorOf(req), req.params.id, req.body);
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: 'Doctor identity updated', data });
+});
+
 export const doctorController = {
+  updateIdentity,
   getForAdmin,
   getMonthlyEarnings,
   suspend,

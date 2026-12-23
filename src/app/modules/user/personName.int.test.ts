@@ -79,7 +79,7 @@ describe('person names: printable in the prescription PDF', () => {
     expect(comp.status).toBe(200);
     expect(await User.findById(p.user._id).lean()).toMatchObject({ name: BENGALI, gender: 'male' });
 
-    const d = await makeDoctor({ online: false });
+    const d = await makeDoctor({ online: false, approved: false });
     await User.updateOne({ _id: d.user._id }, { name: HINDI });
     const doc = await request(app).patch('/api/v1/users/complete-doctor-profile').set(d.auth).send({
       name: HINDI, about: 'Family medicine', qualification: 'MBBS', speciality: 'general_physician', registrationNumber: 'TR-9', medicalCouncil: 'Tripura', yearOfExperience: 7,

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DOCTOR_PAYOUT_MODE, DOCTOR_SPECIALTY } from './doctor.constants';
 import { TDoctorPayoutMode, TDoctorSpecialty } from './doctor.interface';
+import { personName } from '../../../shared/personName';
 
 // Whole paise only. Floats, strings and scientific notation are rejected by z.number().int().
 const ratePaise = z
@@ -148,6 +149,21 @@ const suspendBody = z
   .strict();
 const unsuspendBody = z.object({ note: z.string().trim().max(1000).optional() }).strict();
 
+// Admin only. Edit a doctor's verified identity; a reason is required (audited, shown to the doctor).
+const identityBody = z
+  .object({
+    name: personName.optional(),
+    registrationNumber: trimmed(100).min(1).optional(),
+    medicalCouncil: trimmed(200).min(1).optional(),
+    specialty: specialtyEnum.optional(),
+    qualification: trimmed(200).min(1).optional(),
+    reason: z.string({ required_error: 'reason is required' }).trim().min(3).max(1000),
+  })
+  .strict()
+  .refine((b) => Object.keys(b).some((k) => k !== 'reason'), {
+    message: 'Provide at least one of name, registrationNumber, medicalCouncil, specialty, qualification',
+  });
+
 const monthlyEarningsQuery = z
   .object({ months: z.coerce.number().int().min(1).max(24).default(12) })
   .strict();
@@ -173,6 +189,7 @@ export const doctorBodies = {
   pageQuery,
   suspendBody,
   unsuspendBody,
+  identityBody,
 };
 
 export const doctorValidation = {
@@ -190,4 +207,5 @@ export const doctorValidation = {
   periodListSchema: z.object({ params: idParams, query: pageQuery }),
   suspendSchema: z.object({ params: idParams, body: suspendBody }),
   unsuspendSchema: z.object({ params: idParams, body: unsuspendBody }),
+  identitySchema: z.object({ params: idParams, body: identityBody }),
 };

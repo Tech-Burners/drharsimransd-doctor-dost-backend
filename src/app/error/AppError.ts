@@ -6,6 +6,8 @@ class AppError extends Error {
   public path?: string;
   // Optional stable machine-readable code, reported as meta.code (errorCodes.ts).
   public code?: TErrorCode;
+  // Optional: several fields at once (each reported as its own errorSources entry).
+  public fields?: string[];
 
   constructor(statusCode: number, message: string, stack = '', path?: string, code?: TErrorCode) {
     super(message);

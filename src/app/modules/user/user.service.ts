@@ -19,6 +19,7 @@ import { doctorDocumentService } from '../doctor/doctorDocument.service'
 import { tryDeleteObject } from '../../../shared/storage'
 import { TDoctorSpecialty } from '../doctor/doctor.interface'
 import { phoneClaimService, PHONE_IN_USE_MESSAGE } from '../auth/phoneClaim.service'
+import { assertVerifiedFieldsUnchanged } from '../doctor/verifiedFields'
 
 
 export interface OTPVerifyAndCreateUserProps {
@@ -216,6 +217,9 @@ const updateUser = async (id: string, payload: Partial<TUser>) => {
     throw new AppError(httpStatus.BAD_REQUEST, 'User not found');
   }
 
+  // A verified doctor's name is locked (doctor/verifiedFields.ts). No-op for a patient or admin.
+  await assertVerifiedFieldsUnchanged(id, { name: typeof rest.name === 'string' ? rest.name : undefined });
+
   // A different phone number is a different, unverified number. For a doctor it is also a
   // claim (auth/phoneClaim.service.ts): 409 while another doctor holds it.
   const update: Record<string, unknown> = { ...rest };
@@ -306,6 +310,18 @@ const completeDoctorProfile = async (
   if (!user) {
     throw new AppError(httpStatus.NOT_FOUND, 'User not found');
   }
+
+  // Verified identity fields (doctor/verifiedFields.ts), before any document is stored: a refused
+  // request leaves no file behind.
+  await assertVerifiedFieldsUnchanged(userId, {
+    name: payload.name,
+    qualification: payload.qualification,
+    specialty: payload.speciality,
+    registrationNumber: payload.registrationNumber,
+    medicalCouncil: payload.medicalCouncil,
+    certificateUpload: Boolean(payload.certificateFile),
+    signatureUpload: Boolean(payload.signatureFile),
+  });
 
   // Documents first: a wrong type or size is refused before anything is written. A later failure
   // removes the objects just stored. Earlier ones are kept: a verification attempt may point at them.

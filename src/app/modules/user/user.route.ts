@@ -164,7 +164,7 @@ registerRoute({
   responses: {
     200: ok('The updated account', UserProfileSchema),
     400: { description: 'Validation error' },
-    409: { description: 'The phone number is in use by another doctor' },
+    409: { description: 'The phone number is in use by another doctor; or (doctor) meta.code = verified_field_locked: a doctor tried to change a verified field (name, registrationNumber, medicalCouncil, specialty, qualification, certificates, signature) while verification is pending or approved, or while suspended. One errorSources entry per field (path = field name). Nothing is saved. The same value sent again is not a change. The uploaded image is not kept' },
     422: { description: 'meta.code = unsupported_script: a new name holds characters the prescription PDF cannot print (English / Latin only). errorSources[0].path = "name". An unchanged name already on the account is accepted' },
     ...authErrors,
   },
@@ -204,7 +204,7 @@ registerRoute({
     422: { description: 'meta.code = unsupported_script: a new name holds characters the prescription PDF cannot print (English / Latin only). errorSources[0].path = "name". An unchanged name already on the account is accepted' },
     403: { description: 'Not a doctor' },
     404: { description: 'User not found' },
-    409: { description: 'The phone number is verified or claimed by another doctor' },
+    409: { description: 'The phone number is verified or claimed by another doctor; or meta.code = verified_field_locked: a doctor tried to change a verified field (name, registrationNumber, medicalCouncil, specialty, qualification, certificates, signature) while verification is pending or approved, or while suspended. One errorSources entry per field (path = field name). Nothing is saved. The same value sent again is not a change. Any new certificate or signature upload counts as a change (field certificates / signature; speciality is reported as specialty). No file is kept' },
     401: { description: 'Not authenticated' },
     413: { description: 'A file is too large' },
     415: { description: 'The certificate or signature is not an accepted type (read from the file bytes)' },

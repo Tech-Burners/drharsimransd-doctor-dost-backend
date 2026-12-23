@@ -83,9 +83,10 @@
                   "balance_changed",
                   "period_changed",
                   "idempotency_key_reused",
-                  "request_in_progress"
+                  "request_in_progress",
+                  "verified_field_locked"
                 ],
-                "description": "Stable machine-readable reason, for the apps to branch on (never the message). Present only on errors that carry one. Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required. Prescription submit (POST /calls/{id}/prescription): 409 already_submitted, deadline_passed or not_allowed; 422 unsupported_script (text the PDF cannot print, English only). Names (POST /auth/register, PATCH /users/complete-patient-profile, /users/complete-doctor-profile, /users/update-my-profile): 422 unsupported_script, path name. Withdrawal request (POST /doctor/withdrawals): 400 below_minimum or insufficient_balance, 422 payout_details_missing, 409 balance_changed (retry). Idempotency-Key (every money POST): 409 idempotency_key_reused or request_in_progress."
+                "description": "Stable machine-readable reason, for the apps to branch on (never the message). Present only on errors that carry one. Doctor online eligibility (PUT /doctor/availability): account_inactive, suspended, phone_not_verified, not_approved, consent_required, rates_not_approved. Recording consent missing or stale (POST /calls, PUT /doctor/availability): consent_required. Prescription submit (POST /calls/{id}/prescription): 409 already_submitted, deadline_passed or not_allowed; 422 unsupported_script (text the PDF cannot print, English only). Names (POST /auth/register, PATCH /users/complete-patient-profile, /users/complete-doctor-profile, /users/update-my-profile): 422 unsupported_script, path name. Withdrawal request (POST /doctor/withdrawals): 400 below_minimum or insufficient_balance, 422 payout_details_missing, 409 balance_changed (retry). Idempotency-Key (every money POST): 409 idempotency_key_reused or request_in_progress. Doctor verified identity (PATCH /users/update-my-profile, /users/complete-doctor-profile, PUT /doctor/profile): 409 verified_field_locked, one errorSources entry per locked field."
               },
               "errorSources": {
                 "type": "array",
@@ -1537,6 +1538,22 @@
             ],
             "description": "Verification status (decision 17: attempts are a history; this is the latest)"
           },
+          "lockedFields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "name",
+                "registrationNumber",
+                "medicalCouncil",
+                "specialty",
+                "qualification",
+                "certificates",
+                "signature"
+              ]
+            },
+            "description": "Verified fields the app shows read-only: all seven while verification is pending or approved, or while suspended; [] before the first submission and after a rejection. A change is refused with 409 verified_field_locked; an admin changes them with PATCH /admin/doctors/{id}/identity"
+          },
           "suspended": {
             "type": "boolean",
             "description": "true when approvalStatus is suspended"
@@ -1621,6 +1638,7 @@
           "payoutMode",
           "approvalStatus",
           "verification",
+          "lockedFields",
           "suspended",
           "suspension",
           "isOnline",
@@ -1947,7 +1965,7 @@
             }
           },
           "409": {
-            "description": "The phone number is in use by another doctor",
+            "description": "The phone number is in use by another doctor; or (doctor) meta.code = verified_field_locked: a doctor tried to change a verified field (name, registrationNumber, medicalCouncil, specialty, qualification, certificates, signature) while verification is pending or approved, or while suspended. One errorSources entry per field (path = field name). Nothing is saved. The same value sent again is not a change. The uploaded image is not kept",
             "content": {
               "application/json": {
                 "schema": {
@@ -2319,7 +2337,7 @@
             }
           },
           "409": {
-            "description": "The phone number is verified or claimed by another doctor",
+            "description": "The phone number is verified or claimed by another doctor; or meta.code = verified_field_locked: a doctor tried to change a verified field (name, registrationNumber, medicalCouncil, specialty, qualification, certificates, signature) while verification is pending or approved, or while suspended. One errorSources entry per field (path = field name). Nothing is saved. The same value sent again is not a change. Any new certificate or signature upload counts as a change (field certificates / signature; speciality is reported as specialty). No file is kept",
             "content": {
               "application/json": {
                 "schema": {
@@ -9068,6 +9086,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "meta.code = verified_field_locked: a doctor tried to change a verified field (name, registrationNumber, medicalCouncil, specialty, qualification, certificates, signature) while verification is pending or approved, or while suspended. One errorSources entry per field (path = field name). Nothing is saved. The same value sent again is not a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -9558,6 +9586,196 @@
           },
           "404": {
             "description": "Doctor missing or soft-deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/doctors/{id}/identity": {
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin only. Change a doctor's verified identity: name, registrationNumber, medicalCouncil, specialty, qualification (at least one) with a required reason. In ONE session: the new values, one SettingChangeLog row per changed field (oldValue, newValue, changedBy = admin, reason) and the doctor's in-app notice. A field sent with its current value is ignored. Submitted prescriptions keep their doctor snapshot and PDF. Certificates and the signature are not edited here",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "registrationNumber": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "medicalCouncil": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "specialty": {
+                    "type": "string",
+                    "enum": [
+                      "general_physician",
+                      "pediatrician",
+                      "gynecologist",
+                      "dermatologist",
+                      "cardiologist",
+                      "orthopedic",
+                      "psychiatrist",
+                      "neurologist",
+                      "ent",
+                      "ophthalmologist",
+                      "urologist",
+                      "dentist",
+                      "other"
+                    ]
+                  },
+                  "qualification": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "changes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "type": "string"
+                              },
+                              "oldValue": {
+                                "nullable": true
+                              },
+                              "newValue": {
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "field"
+                            ]
+                          }
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "changedBy": {
+                          "type": "string"
+                        },
+                        "changedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "changes",
+                        "reason",
+                        "changedBy",
+                        "changedAt"
+                      ]
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed, or every value equals the current one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Doctor not found",
             "content": {
               "application/json": {
                 "schema": {

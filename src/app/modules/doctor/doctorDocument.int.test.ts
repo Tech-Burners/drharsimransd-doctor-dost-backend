@@ -101,7 +101,7 @@ describe('doctor documents are private', () => {
   });
 
   it('GET /doctor/me: short-lived signed URLs for the doctor; a legacy path gets none', async () => {
-    const d = await makeDoctor({ online: false });
+    const d = await makeDoctor({ online: false, approved: false });
     await upload(d.auth, { certificate: [PDF, 'cert.pdf'], signature: [PNG, 'sig.png'] });
     const me = await request(app).get('/api/v1/doctor/me').set(d.auth);
     expect(me.status).toBe(200);

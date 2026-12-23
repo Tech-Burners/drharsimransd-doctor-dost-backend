@@ -232,6 +232,18 @@ export const outboxHandlers: OutboxHandlers = {
     });
   },
 
+  [OUTBOX_EVENT_TYPE.DOCTOR_IDENTITY_CHANGED_NOTICE]: async (event) => {
+    const p = event.payload as { userId: string; doctorId: string; fields: string[]; reason: string; changedAt: string };
+    await notificationService.send({
+      userId: p.userId,
+      type: NOTIFICATION_TYPE.SYSTEM,
+      title: 'Profile details updated',
+      body: `An admin updated your verified details (${p.fields.join(', ')}): ${p.reason}. Prescriptions already submitted are not changed.`,
+      data: { kind: 'doctor_identity_changed', ...p },
+      outboxEventId: String(event._id),
+    });
+  },
+
   [OUTBOX_EVENT_TYPE.REFUND_PATIENT_NOTICE]: async (event) => {
     const p = event.payload as {
       userId: string; callId: string; amountPaise: number; status: string; reference: string; refundEntryId: string;

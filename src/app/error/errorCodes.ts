@@ -26,6 +26,9 @@ export const ERROR_CODE = {
   // requireIdempotency 409s (every money POST that uses it).
   IDEMPOTENCY_KEY_REUSED: 'idempotency_key_reused',
   REQUEST_IN_PROGRESS: 'request_in_progress',
+  // A doctor's verified identity fields while verification is pending or approved, or while
+  // suspended (doctor/verifiedFields.ts). errorSources lists one entry per locked field.
+  VERIFIED_FIELD_LOCKED: 'verified_field_locked',
 } as const;
 export type TErrorCode = (typeof ERROR_CODE)[keyof typeof ERROR_CODE];
 export const ERROR_CODES = Object.values(ERROR_CODE) as [TErrorCode, ...TErrorCode[]];

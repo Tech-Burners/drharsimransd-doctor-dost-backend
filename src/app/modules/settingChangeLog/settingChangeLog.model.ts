@@ -23,6 +23,8 @@ const settingChangeLogSchema = new Schema<
     newValue: { type: Schema.Types.Mixed },
     changedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     changedAt: { type: Date, default: Date.now },
+    // The admin's stated reason, where the change requires one (doctor identity edit).
+    reason: { type: String, default: undefined },
   },
   { strict: true },
 );
