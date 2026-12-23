@@ -5373,11 +5373,92 @@
         },
         "responses": {
           "201": {
-            "description": "Earning outcome: action reversed, reversedPaise, recoveredNowPaise, newRecoveryPaise, withdrawal request changes",
+            "description": "The earning outcome (integer paise throughout)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope"
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "callId": {
+                          "type": "string"
+                        },
+                        "action": {
+                          "type": "string",
+                          "description": "reversed for a clawback"
+                        },
+                        "earningId": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "earningNetPaise": {
+                          "type": "integer"
+                        },
+                        "reversedPaise": {
+                          "type": "integer",
+                          "description": "Net removed from what the doctor can be paid"
+                        },
+                        "recoveredNowPaise": {
+                          "type": "integer",
+                          "description": "Part absorbed from money not yet paid out (a pending withdrawal or unclaimed earnings)"
+                        },
+                        "newRecoveryPaise": {
+                          "type": "integer",
+                          "description": "Part already paid out: the doctor owes this back"
+                        },
+                        "totalOutstandingRecoveryPaise": {
+                          "type": "integer",
+                          "description": "Everything the doctor still owes after this clawback"
+                        },
+                        "withdrawalRequestId": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The pending withdrawal request that funded from this earning, if any"
+                        },
+                        "withdrawalRequestReducedByPaise": {
+                          "type": "integer",
+                          "description": "How much that pending request was reduced (0 if none)"
+                        },
+                        "withdrawalRequestCancelled": {
+                          "type": "boolean",
+                          "description": "True when the reduction brought the request to zero: it is now cancelled"
+                        }
+                      },
+                      "required": [
+                        "callId",
+                        "action",
+                        "earningId",
+                        "earningNetPaise",
+                        "reversedPaise",
+                        "recoveredNowPaise",
+                        "newRecoveryPaise",
+                        "totalOutstandingRecoveryPaise",
+                        "withdrawalRequestId",
+                        "withdrawalRequestReducedByPaise",
+                        "withdrawalRequestCancelled"
+                      ]
+                    },
+                    "meta": {
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "meta"
+                  ]
                 }
               }
             }

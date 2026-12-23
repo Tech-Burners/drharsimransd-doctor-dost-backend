@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { authenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
 import { USER_ROLE } from '../user/user.constants';
-import { registerRoute } from '../../../shared/openapi';
+import { z } from 'zod';
+import { ok, registerRoute } from '../../../shared/openapi';
 import { recoveryController } from './recovery.controller';
 import { recoveryBodies, recoveryValidation } from './recovery.validation';
 
@@ -101,7 +102,22 @@ registerRoute({
     body: { required: true, content: { 'application/json': { schema: recoveryBodies.clawbackBody } } },
   },
   responses: {
-    201: { description: 'Earning outcome: action reversed, reversedPaise, recoveredNowPaise, newRecoveryPaise, withdrawal request changes' },
+    201: ok(
+      'The earning outcome (integer paise throughout)',
+      z.object({
+        callId: z.string(),
+        action: z.string().openapi({ description: 'reversed for a clawback' }),
+        earningId: z.string().nullable(),
+        earningNetPaise: z.number().int(),
+        reversedPaise: z.number().int().openapi({ description: 'Net removed from what the doctor can be paid' }),
+        recoveredNowPaise: z.number().int().openapi({ description: 'Part absorbed from money not yet paid out (a pending withdrawal or unclaimed earnings)' }),
+        newRecoveryPaise: z.number().int().openapi({ description: 'Part already paid out: the doctor owes this back' }),
+        totalOutstandingRecoveryPaise: z.number().int().openapi({ description: 'Everything the doctor still owes after this clawback' }),
+        withdrawalRequestId: z.string().nullable().openapi({ description: 'The pending withdrawal request that funded from this earning, if any' }),
+        withdrawalRequestReducedByPaise: z.number().int().openapi({ description: 'How much that pending request was reduced (0 if none)' }),
+        withdrawalRequestCancelled: z.boolean().openapi({ description: 'True when the reduction brought the request to zero: it is now cancelled' }),
+      }),
+    ),
     400: { description: 'Validation error (reason must be fraud or technical_error; note required)' },
     401: { description: 'Not authenticated' },
     403: { description: 'Not an admin' },
