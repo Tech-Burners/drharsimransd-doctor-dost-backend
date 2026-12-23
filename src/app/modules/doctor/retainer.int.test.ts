@@ -26,6 +26,8 @@ import { onlineSessionService } from '../presence/onlineSession.service';
 import { Doctor } from './doctor.model';
 import { retainerService } from './retainer.service';
 import { RetainerPeriod } from './retainerPeriod.model';
+import { IdempotencyKey } from '../idempotencyKey/idempotencyKey.model';
+import { hashRequest } from '../../middleware/requireIdempotency';
 
 describe('Retainer doctors', () => {
   useTestDb();
@@ -531,6 +533,156 @@ describe('Retainer doctors', () => {
       expect(rejected.reason.statusCode).toBe(409);
       expect(await RetainerPeriod.countDocuments({})).toBe(1);
       expect(await SettingChangeLog.countDocuments({ field: 'retainerPeriod.settled' })).toBe(1);
+    });
+
+    // ------------------------------------------ idempotency after a crash / expiry, stale period
+    describe('the key survives a crash and the 24 h expiry; periodStartedAt guards a new key', () => {
+      const ENDPOINT = 'POST /api/v1/admin/doctors/:id/retainer-periods/settle';
+      const STALE = () => new Date(Date.now() - 6 * 60_000); // past the 5 min stale limit
+      const keyDoc = (key: string) => IdempotencyKey.findOne({ key }).lean();
+      /** The process died after the key was taken and before anything was answered. */
+      const crashedKey = (userId: unknown, key: string, body: object, createdAt = STALE()) =>
+        IdempotencyKey.create({ key, userId: String(userId), endpoint: ENDPOINT, requestHash: hashRequest(ENDPOINT, body), createdAt });
+      /** The process died after the transaction committed and before the key was settled. */
+      const unsettle = (key: string, createdAt = STALE()) =>
+        IdempotencyKey.updateOne({ key }, { $unset: { statusCode: 1, responseBody: 1 }, $set: { createdAt } });
+      const worked = (id: unknown, seconds = 600) => Doctor.updateOne({ _id: id }, { $inc: { 'retainerUsage.callSeconds': seconds } });
+
+      it('the stored endpoint and hash are the ones these tests rebuild; usage exposes periodStartedAt', async () => {
+        const admin = await adminAuth();
+        const { doc, start } = await retainerDoctor(admin.auth);
+        await worked(doc.doctor._id);
+        const usage = (await request(app).get(`/api/v1/admin/doctors/${doc.doctor._id}/usage`).set(admin.auth)).body.data;
+        expect(new Date(usage.periodStartedAt).getTime()).toBe(start.getTime());
+        const body = paid({ periodStartedAt: usage.periodStartedAt });
+        expect((await settle(admin.auth, doc.doctor._id, body, 'probe')).status).toBe(201);
+        const probe = (await keyDoc('probe'))!;
+        expect(String(probe.userId)).toBe(String(admin.user._id));
+        expect(probe).toMatchObject({ endpoint: ENDPOINT, requestHash: hashRequest(ENDPOINT, body) });
+        expect(await RetainerPeriod.findOne({}).lean()).toMatchObject({ idempotencyKey: 'probe', requestHash: hashRequest(ENDPOINT, body) });
+      });
+
+      it('crash BEFORE commit: request_in_progress for 5 min, then the retry settles once', async () => {
+        const admin = await adminAuth();
+        const { doc } = await retainerDoctor(admin.auth);
+        await worked(doc.doctor._id);
+        const body = paid();
+        await crashedKey(admin.user._id, 'k-pre', body, new Date(Date.now() - 60_000));
+        const early = await settle(admin.auth, doc.doctor._id, body, 'k-pre');
+        expect(early.status).toBe(409);
+        expect(early.body.meta.code).toBe('request_in_progress');
+        await IdempotencyKey.updateOne({ key: 'k-pre' }, { $set: { createdAt: STALE() } });
+        const retry = await settle(admin.auth, doc.doctor._id, body, 'k-pre');
+        expect(retry.status).toBe(201);
+        expect(await RetainerPeriod.countDocuments({})).toBe(1);
+        expect((await keyDoc('k-pre'))!.statusCode).toBe(201);
+        expect((await settle(admin.auth, doc.doctor._id, body, 'k-pre')).body).toEqual(retry.body);
+      });
+
+      it('crash AFTER commit: under 5 min request_in_progress; then the SAME period as 201, even after the doctor worked again', async () => {
+        const admin = await adminAuth();
+        const { doc } = await retainerDoctor(admin.auth);
+        await worked(doc.doctor._id);
+        const body = paid();
+        const first = await settle(admin.auth, doc.doctor._id, body, 'k-post');
+        expect(first.status).toBe(201);
+        await worked(doc.doctor._id, 300); // the new period is not empty: a re-run would settle it
+        await unsettle('k-post', new Date());
+        expect((await settle(admin.auth, doc.doctor._id, body, 'k-post')).body.meta.code).toBe('request_in_progress');
+        await unsettle('k-post');
+        const retry = await settle(admin.auth, doc.doctor._id, body, 'k-post');
+        expect(retry.status).toBe(201);
+        expect(retry.headers['idempotent-replayed']).toBe('true');
+        expect(retry.body.data).toEqual(first.body.data);
+        expect(await RetainerPeriod.countDocuments({})).toBe(1);
+        expect((await reloadDoctor(doc.doctor._id))!.retainerUsage.callSeconds).toBe(300);
+      });
+
+      it('same key after the 24 h record expired: that period; a different body is key reuse', async () => {
+        const admin = await adminAuth();
+        const { doc } = await retainerDoctor(admin.auth);
+        await worked(doc.doctor._id);
+        const body = paid();
+        const first = await settle(admin.auth, doc.doctor._id, body, 'k-old');
+        await worked(doc.doctor._id, 300);
+        await IdempotencyKey.deleteOne({ key: 'k-old' }); // the TTL index removed it
+        const again = await settle(admin.auth, doc.doctor._id, body, 'k-old');
+        expect(again.status).toBe(201);
+        expect(again.body.data.id).toBe(first.body.data.id);
+        await IdempotencyKey.deleteOne({ key: 'k-old' });
+        const other = await settle(admin.auth, doc.doctor._id, { ...body, amountPaidPaise: 1 }, 'k-old');
+        expect(other.status).toBe(409);
+        expect(other.body.meta.code).toBe('idempotency_key_reused');
+        expect(await RetainerPeriod.countDocuments({})).toBe(1);
+      });
+
+      it('two simultaneous retries of a stale key: one runs, one period', async () => {
+        const admin = await adminAuth();
+        const { doc } = await retainerDoctor(admin.auth);
+        await worked(doc.doctor._id);
+        const body = paid();
+        await crashedKey(admin.user._id, 'k-race', body);
+        const results = await Promise.all([1, 2, 3].map(() => settle(admin.auth, doc.doctor._id, body, 'k-race')));
+        expect(await RetainerPeriod.countDocuments({})).toBe(1);
+        expect(await SettingChangeLog.countDocuments({ field: 'retainerPeriod.settled' })).toBe(1);
+        const id = String((await RetainerPeriod.findOne({}).lean())!._id);
+        for (const r of results) {
+          if (r.status === 201) expect(r.body.data.id).toBe(id);
+          else expect(r.body.meta.code).toBe('request_in_progress');
+        }
+        expect(results.some((r) => r.status === 201)).toBe(true);
+      });
+
+      it('the unique key index catches a run that slipped past the lookup: rolled back, the existing period returned', async () => {
+        const admin = await adminAuth();
+        const { doc } = await retainerDoctor(admin.auth);
+        await worked(doc.doctor._id);
+        const body = paid();
+        const first = await settle(admin.auth, doc.doctor._id, body, 'k-clash');
+        await worked(doc.doctor._id, 300);
+        await unsettle('k-clash');
+        const spy = jest.spyOn(retainerService, 'replayByKey').mockResolvedValueOnce(null);
+        const retry = await settle(admin.auth, doc.doctor._id, body, 'k-clash');
+        spy.mockRestore();
+        expect(retry.status).toBe(201);
+        expect(retry.body.data.id).toBe(first.body.data.id);
+        expect(await RetainerPeriod.countDocuments({})).toBe(1);
+        expect((await reloadDoctor(doc.doctor._id))!.retainerUsage.callSeconds).toBe(300); // the new period untouched
+      });
+
+      it('a NEW key with the old periodStartedAt, after the doctor worked in the new period: 409 period_changed, nothing changes', async () => {
+        const admin = await adminAuth();
+        const { doc, start } = await retainerDoctor(admin.auth);
+        await worked(doc.doctor._id);
+        const seen = start.toISOString();
+        expect((await settle(admin.auth, doc.doctor._id, paid({ periodStartedAt: seen }))).status).toBe(201);
+        await worked(doc.doctor._id, 300);
+        const before = (await reloadDoctor(doc.doctor._id))!.retainerUsage;
+        const again = await settle(admin.auth, doc.doctor._id, paid({ periodStartedAt: seen }), 'a-new-key');
+        expect(again.status).toBe(409);
+        expect(again.body.meta.code).toBe('period_changed');
+        expect(await RetainerPeriod.countDocuments({})).toBe(1);
+        expect(await SettingChangeLog.countDocuments({ field: 'retainerPeriod.settled' })).toBe(1);
+        const after = (await reloadDoctor(doc.doctor._id))!.retainerUsage;
+        expect(after.callSeconds).toBe(300);
+        expect(after.settlementPeriodStartedAt!.getTime()).toBe(before.settlementPeriodStartedAt!.getTime());
+        expect(await keyDoc('a-new-key')).toBeNull(); // released: the admin may retry after a refresh
+        // With the current start it settles.
+        const current = before.settlementPeriodStartedAt!.toISOString();
+        expect((await settle(admin.auth, doc.doctor._id, paid({ periodStartedAt: current }))).status).toBe(201);
+      });
+
+      it('old clients that do not send periodStartedAt settle as before; an invalid one is 400', async () => {
+        const admin = await adminAuth();
+        const { doc } = await retainerDoctor(admin.auth);
+        await worked(doc.doctor._id);
+        expect((await settle(admin.auth, doc.doctor._id, paid({ periodStartedAt: 'last month' }))).status).toBe(400);
+        const res = await settle(admin.auth, doc.doctor._id, paid());
+        expect(res.status).toBe(201);
+        await worked(doc.doctor._id, 300);
+        expect((await settle(admin.auth, doc.doctor._id, paid())).status).toBe(201); // no guard without the field
+        expect(await RetainerPeriod.countDocuments({})).toBe(2);
+      });
     });
 
     it('settled periods are append-only', async () => {

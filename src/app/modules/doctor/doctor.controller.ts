@@ -1,7 +1,8 @@
 import { Request, Response } from 'express';
 import httpStatus from 'http-status';
 import catchAsync from '../../utils/catchAsync';
-import sendResponse from '../../utils/sendResponse';
+import sendResponse, { toEnvelope } from '../../utils/sendResponse';
+import type { IdempotencyLocals, IdempotencyRecovery } from '../../middleware/requireIdempotency';
 import { doctorService } from './doctor.service';
 import { retainerService } from './retainer.service';
 import { suspensionService } from './suspension.service';
@@ -122,13 +123,27 @@ const adminUpdateRates = catchAsync(async (req: Request, res: Response) => {
 });
 
 const settleRetainerPeriod = catchAsync(async (req: Request, res: Response) => {
-  const data = await retainerService.settlePeriod(actorOf(req), req.params.id, {
-    amountPaidPaise: req.body.amountPaidPaise,
-    paidAt: new Date(req.body.paidAt),
-    note: req.body.note ?? null,
-  });
+  const data = await retainerService.settlePeriod(
+    actorOf(req),
+    req.params.id,
+    {
+      amountPaidPaise: req.body.amountPaidPaise,
+      paidAt: new Date(req.body.paidAt),
+      note: req.body.note ?? null,
+      ...(req.body.periodStartedAt !== undefined && { periodStartedAt: new Date(req.body.periodStartedAt) }),
+    },
+    undefined,
+    res.locals.idempotency as IdempotencyLocals | undefined,
+  );
   sendResponse(res, { statusCode: httpStatus.CREATED, success: true, message: 'Retainer period settled', data });
 });
+
+/** requireIdempotency recover: the period already settled under this key, as its 201. */
+const recoverSettleByKey: IdempotencyRecovery = async (req, key, requestHash) => {
+  const found = await retainerService.replayByKey(req.params.id, { key, requestHash });
+  if (found === null || found === 'mismatch') return found;
+  return { statusCode: httpStatus.CREATED, body: toEnvelope({ success: true, message: 'Retainer period settled', data: found }) };
+};
 
 const listRetainerPeriods = catchAsync(async (req: Request, res: Response) => {
   const { rows, meta } = await retainerService.listPeriods(req.params.id, {
@@ -175,5 +190,6 @@ export const doctorController = {
   getRetainerUsage,
   adminUpdateRates,
   settleRetainerPeriod,
+  recoverSettleByKey,
   listRetainerPeriods,
 };

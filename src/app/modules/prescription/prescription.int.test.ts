@@ -26,6 +26,7 @@ import { issueTokenPair } from '../auth/auth.tokens';
 import { User } from '../user/user.model';
 import { IdempotencyKey } from '../idempotencyKey/idempotencyKey.model';
 import { PrescriptionAccessLog } from './prescriptionAccessLog.model';
+import { hashRequest } from '../../middleware/requireIdempotency';
 
 const textOfPdf = (pdf: Buffer): string => {
   const raw = pdf.toString('latin1');
@@ -360,6 +361,126 @@ describe('Phase 7: prescriptions', () => {
       const { doc, call } = await finishedCall();
       d.jobs.fail = true;
       expect((await submit(doc.auth, call._id)).status).toBe(201);
+    });
+  });
+
+  // ============================================ idempotency after a crash / expiry
+  describe('POST /calls/:id/prescription: the key survives a crash and the 24 h expiry', () => {
+    const ENDPOINT = 'POST /api/v1/calls/:id/prescription';
+    const STALE = () => new Date(Date.now() - 6 * 60_000); // past the 5 min stale limit
+    const keyDoc = (key: string) => IdempotencyKey.findOne({ key }).lean();
+    /** The process died after the key was taken and before anything was answered. */
+    const crashedKey = (userId: unknown, key: string, body: object = BODY, createdAt = STALE()) =>
+      IdempotencyKey.create({ key, userId: String(userId), endpoint: ENDPOINT, requestHash: hashRequest(ENDPOINT, body), createdAt });
+    /** The process died after the transaction committed and before the key was settled. */
+    const unsettle = (key: string, createdAt = STALE()) =>
+      IdempotencyKey.updateOne({ key }, { $unset: { statusCode: 1, responseBody: 1 }, $set: { createdAt } });
+
+    it('the stored endpoint and hash are the ones these tests rebuild', async () => {
+      const { doc, call } = await finishedCall();
+      expect((await submit(doc.auth, call._id, BODY, 'probe')).status).toBe(201);
+      const probe = (await keyDoc('probe'))!;
+      expect(String(probe.userId)).toBe(String(doc.user._id));
+      expect(probe).toMatchObject({ endpoint: ENDPOINT, requestHash: hashRequest(ENDPOINT, BODY) });
+      expect(await Prescription.findOne({ callId: call._id }).lean()).toMatchObject({ idempotencyKey: 'probe', requestHash: hashRequest(ENDPOINT, BODY) });
+    });
+
+    it('crash BEFORE commit: request_in_progress for 5 min, then the retry submits once and releases the earning', async () => {
+      const { doc, call } = await finishedCall();
+      await crashedKey(doc.user._id, 'k-pre', BODY, new Date(Date.now() - 60_000));
+      const early = await submit(doc.auth, call._id, BODY, 'k-pre');
+      expect(early.status).toBe(409);
+      expect(early.body.meta.code).toBe('request_in_progress');
+      await IdempotencyKey.updateOne({ key: 'k-pre' }, { $set: { createdAt: STALE() } });
+      const retry = await submit(doc.auth, call._id, BODY, 'k-pre');
+      expect(retry.status).toBe(201);
+      expect(retry.body.data).toMatchObject({ callId: String(call._id), earningReleased: true });
+      expect(await Prescription.countDocuments({})).toBe(1);
+      expect((await earningOf(call._id))!.status).toBe('released');
+      expect((await keyDoc('k-pre'))!.statusCode).toBe(201);
+      expect((await submit(doc.auth, call._id, BODY, 'k-pre')).body).toEqual(retry.body);
+    });
+
+    it('crash AFTER commit: under 5 min request_in_progress; then the SAME prescription as 201, never a second', async () => {
+      const { doc, call } = await finishedCall();
+      const first = await submit(doc.auth, call._id, BODY, 'k-post');
+      expect(first.status).toBe(201);
+      await unsettle('k-post', new Date());
+      expect((await submit(doc.auth, call._id, BODY, 'k-post')).body.meta.code).toBe('request_in_progress');
+      await unsettle('k-post');
+      const retry = await submit(doc.auth, call._id, BODY, 'k-post');
+      expect(retry.status).toBe(201);
+      expect(retry.headers['idempotent-replayed']).toBe('true');
+      expect(retry.body.data).toEqual(first.body.data);
+      expect(await Prescription.countDocuments({})).toBe(1);
+      expect(storage.objects.size).toBe(1);
+      expect(await refundRows(call._id)).toBe(0);
+    });
+
+    it('same key after the 24 h record expired: that prescription; a different body is already_submitted', async () => {
+      const { doc, call } = await finishedCall();
+      const first = await submit(doc.auth, call._id, BODY, 'k-old');
+      await IdempotencyKey.deleteOne({ key: 'k-old' }); // the TTL index removed it
+      const again = await submit(doc.auth, call._id, BODY, 'k-old');
+      expect(again.status).toBe(201);
+      expect(again.body.data).toEqual(first.body.data);
+      await IdempotencyKey.deleteOne({ key: 'k-old' });
+      const other = await submit(doc.auth, call._id, { ...BODY, advice: 'different' }, 'k-old');
+      expect(other.status).toBe(409);
+      expect(other.body.meta.code).toBe('already_submitted');
+      // a stale in-flight record with a different key: the call's prescription is not this request's
+      await crashedKey(doc.user._id, 'k-else');
+      expect((await submit(doc.auth, call._id, BODY, 'k-else')).body.meta.code).toBe('already_submitted');
+      expect(await Prescription.countDocuments({})).toBe(1);
+    });
+
+    it('two simultaneous retries of a stale key: one runs, one prescription, one PDF', async () => {
+      const { doc, call } = await finishedCall();
+      await crashedKey(doc.user._id, 'k-race');
+      const results = await Promise.all([1, 2, 3].map(() => submit(doc.auth, call._id, BODY, 'k-race')));
+      expect(await Prescription.countDocuments({})).toBe(1);
+      expect(storage.objects.size).toBe(1);
+      const id = String((await Prescription.findOne({}).lean())!._id);
+      for (const r of results) {
+        if (r.status === 201) expect(r.body.data.prescriptionId).toBe(id);
+        else expect(r.body.meta.code).toBe('request_in_progress');
+      }
+      expect(results.some((r) => r.status === 201)).toBe(true);
+      expect((await earningOf(call._id))!.status).toBe('released');
+    });
+
+    it('a run that slipped past the lookup meets already_submitted: its PDF removed, the existing prescription returned', async () => {
+      const { doc, call } = await finishedCall();
+      const first = await submit(doc.auth, call._id, BODY, 'k-clash');
+      await unsettle('k-clash');
+      const spy = jest.spyOn(prescriptionService, 'replayByCall').mockResolvedValueOnce(null);
+      const retry = await submit(doc.auth, call._id, BODY, 'k-clash');
+      spy.mockRestore();
+      expect(retry.status).toBe(201);
+      expect(retry.body.data).toEqual(first.body.data);
+      expect(await Prescription.countDocuments({})).toBe(1);
+      expect(storage.objects.size).toBe(1);
+    });
+
+    it('retry AFTER the 2 h deadline: committed -> that prescription (201); not committed -> deadline_passed, earning still held', async () => {
+      const committed = await finishedCall();
+      const first = await submit(committed.doc.auth, committed.call._id, BODY, 'k-late');
+      await unsettle('k-late');
+      await setDeadline(committed.call._id, new Date(Date.now() - 1000));
+      const late = await submit(committed.doc.auth, committed.call._id, BODY, 'k-late');
+      expect(late.status).toBe(201);
+      expect(late.body.data).toEqual(first.body.data);
+      expect((await earningOf(committed.call._id))!.status).toBe('released');
+
+      const lost = await finishedCall();
+      await crashedKey(lost.doc.user._id, 'k-lost');
+      await setDeadline(lost.call._id, new Date(Date.now() - 1000));
+      const res = await submit(lost.doc.auth, lost.call._id, BODY, 'k-lost');
+      expect(res.status).toBe(409);
+      expect(res.body.meta.code).toBe('deadline_passed');
+      expect(await Prescription.countDocuments({ callId: lost.call._id })).toBe(0);
+      expect((await earningOf(lost.call._id))!.status).toBe('held');
+      expect(await keyDoc('k-lost')).toBeNull(); // released like any rejection
     });
   });
 

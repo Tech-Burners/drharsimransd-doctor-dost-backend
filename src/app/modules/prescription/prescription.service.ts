@@ -79,7 +79,48 @@ const ageOf = (dob?: Date | null, now = new Date()): number | null => {
 
 // ------------------------------------------------------------------- submit
 
-const submit = async (actor: Actor, callId: string, input: SubmitPrescriptionInput) => {
+/** The Idempotency-Key of this request and the hash of its body (requireIdempotency). */
+type IdemRef = { key: string; requestHash: string };
+
+const alreadySubmitted = () =>
+  new AppError(httpStatus.CONFLICT, 'A prescription was already submitted for this call', '', undefined, ERROR_CODE.ALREADY_SUBMITTED);
+
+/**
+ * The 201 data of the prescription already submitted for this (own) call under this key with the
+ * same body. null when the call has no prescription; 'other' when it has one from a different
+ * request (another key or body), which is the usual 409 already_submitted.
+ */
+const replayByCall = async (actor: Actor, callId: string, idem: IdemRef) => {
+  if (!Types.ObjectId.isValid(callId)) return null;
+  const doctor = await Doctor.findOne({ userId: actor.userId }).select('_id').lean();
+  if (!doctor) return null;
+  const p = await Prescription.findOne({ callId, doctorId: doctor._id })
+    .select('submittedAt callEndedEarly idempotencyKey requestHash')
+    .lean();
+  if (!p) return null;
+  if (p.idempotencyKey !== idem.key || p.requestHash !== idem.requestHash) return 'other' as const;
+  // A submit releases the earning it finds (it must be held), so one exists iff it was released.
+  const earningReleased = Boolean(await DoctorEarning.exists({ callId }));
+  return { prescriptionId: String(p._id), earningReleased, submittedAt: p.submittedAt, callId, callEndedEarly: p.callEndedEarly };
+};
+
+/**
+ * Submit. When another run of the SAME key committed first (a stale key taken over while the first
+ * run was still alive), the already_submitted it meets becomes that prescription's 201.
+ */
+const submit = async (actor: Actor, callId: string, input: SubmitPrescriptionInput, idem?: IdemRef) => {
+  try {
+    return await submitOnce(actor, callId, input, idem);
+  } catch (err) {
+    if (idem && err instanceof AppError && err.code === ERROR_CODE.ALREADY_SUBMITTED) {
+      const existing = await replayByCall(actor, callId, idem);
+      if (existing && existing !== 'other') return existing;
+    }
+    throw err;
+  }
+};
+
+const submitOnce = async (actor: Actor, callId: string, input: SubmitPrescriptionInput, idem?: IdemRef) => {
   if (!Types.ObjectId.isValid(callId)) throw new AppError(httpStatus.BAD_REQUEST, 'Invalid call id');
   setCallId(callId);
 
@@ -186,6 +227,7 @@ const submit = async (actor: Actor, callId: string, input: SubmitPrescriptionInp
             pdfObjectKey,
             callEndedEarly,
             ...snapshot,
+            ...(idem && { idempotencyKey: idem.key, requestHash: idem.requestHash }),
           },
         ],
         { session },
@@ -216,9 +258,7 @@ const submit = async (actor: Actor, callId: string, input: SubmitPrescriptionInp
     // can never remove the winning attempt's PDF.)
     if (err instanceof AppError || (err as { code?: number })?.code === 11000) {
       await tryDeleteObject(pdfObjectKey);
-      if ((err as { code?: number }).code === 11000) {
-        throw new AppError(httpStatus.CONFLICT, 'A prescription was already submitted for this call', '', undefined, ERROR_CODE.ALREADY_SUBMITTED);
-      }
+      if ((err as { code?: number }).code === 11000) throw alreadySubmitted();
     }
     throw err;
   }
@@ -440,4 +480,5 @@ const sweep = async (now: Date = new Date()) => {
   return stats;
 };
 
-export const prescriptionService = { submit, getForParty, listForAdmin, getForAdmin, sendReminder, expire, sweep };
+export const prescriptionService = {
+  replayByCall, submit, getForParty, listForAdmin, getForAdmin, sendReminder, expire, sweep };

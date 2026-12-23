@@ -133,6 +133,12 @@ const settlePeriodBody = z
       .date({ required_error: 'paidAt is required', invalid_type_error: 'paidAt must be a date' })
       .refine((d) => d.getTime() <= Date.now() + PAID_AT_SKEW_MS, { message: 'paidAt cannot be in the future' }),
     note: z.union([z.string().trim().min(1).max(1000), z.null()]).optional(),
+    // Optional: the start of the period the admin is looking at (usage periodStartedAt). When it
+    // is no longer the current period: 409 period_changed, nothing settled.
+    periodStartedAt: z.coerce
+      .date({ invalid_type_error: 'periodStartedAt must be a date' })
+      .optional()
+      .openapi({ description: 'periodStartedAt of the usage the admin is settling. Omitted: no check (older clients)' }),
   })
   .strict();
 

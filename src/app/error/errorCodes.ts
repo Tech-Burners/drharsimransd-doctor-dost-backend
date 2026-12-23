@@ -20,6 +20,9 @@ export const ERROR_CODE = {
   INSUFFICIENT_BALANCE: 'insufficient_balance',
   PAYOUT_DETAILS_MISSING: 'payout_details_missing',
   BALANCE_CHANGED: 'balance_changed',
+  // Retainer settle (POST /admin/doctors/:id/retainer-periods/settle): the period the admin was
+  // looking at is no longer the current one.
+  PERIOD_CHANGED: 'period_changed',
   // requireIdempotency 409s (every money POST that uses it).
   IDEMPOTENCY_KEY_REUSED: 'idempotency_key_reused',
   REQUEST_IN_PROGRESS: 'request_in_progress',

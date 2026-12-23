@@ -65,6 +65,11 @@ export interface IdempotencyOptions {
   staleAfterMs?: number;
 }
 
+// An in-flight key older than this is a crashed request. withTransaction retries for up to 120 s
+// and one attempt may run up to MongoDB's 60 s transaction lifetime, so a commit can land ~3 min
+// after the start: 5 min clears that. Each route's unique index still holds if it is exceeded.
+export const STALE_IDEMPOTENCY_KEY_MS = 5 * 60_000;
+
 /** Set on res.locals for the handler, so it can store the key with its own record. */
 export type IdempotencyLocals = { key: string; requestHash: string };
 
@@ -81,7 +86,7 @@ export type IdempotencyLocals = { key: string; requestHash: string };
  *                                              before it is sent, any other outcome
  *                                              releases the key so the client can retry
  *
- * With `recover` (POST /doctor/withdrawals only): when the record is missing, or in flight
+ * With `recover` (withdrawals, prescription submit, retainer settle): when the record is missing, or in flight
  * for longer than `staleAfterMs` (the process died), the route's own record decides: found
  * with the same hash -> replayed; different hash -> 409 reused; none -> the stale record is
  * taken over by ONE conditional update, so of two simultaneous retries only one runs.

@@ -23,6 +23,10 @@ export interface TRetainerPeriod {
   /** Threshold notice sent during this period, if any. */
   thresholdNotifiedAt: Date | null;
   settledBy: Types.ObjectId;
+  /** The Idempotency-Key that settled it (absent on periods settled before it was stored). */
+  idempotencyKey?: string;
+  /** Hash of that request (requireIdempotency hashRequest): a retry must match it. */
+  requestHash?: string;
   createdAt?: Date;
 }
 
@@ -50,6 +54,10 @@ const schema = new Schema<TRetainerPeriod, Model<TRetainerPeriod>>(
     note: { type: String, default: null, trim: true, maxlength: 1000 },
     thresholdNotifiedAt: { type: Date, default: null },
     settledBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    // Saved inside the settle transaction, so the outcome of a key survives a crash and the 24 h
+    // expiry of its IdempotencyKey record (requireIdempotency recover).
+    idempotencyKey: { type: String },
+    requestHash: { type: String },
   },
   { strict: true, timestamps: { createdAt: true, updatedAt: false } },
 );
@@ -57,6 +65,12 @@ const schema = new Schema<TRetainerPeriod, Model<TRetainerPeriod>>(
 // One settlement per period start: two concurrent settles of the same period cannot both commit.
 schema.index({ doctorId: 1, periodStartedAt: 1 }, { unique: true });
 schema.index({ doctorId: 1, periodEndedAt: -1 });
+// One settlement per doctor and Idempotency-Key. Partial: periods settled before the key was
+// stored have none and are not indexed. Ensured at API startup (server.ts).
+schema.index(
+  { doctorId: 1, idempotencyKey: 1 },
+  { unique: true, name: 'doctor_idempotency_key', partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+);
 
 const blockOp = (op: string) =>
   function (next: (err?: Error) => void) {

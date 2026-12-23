@@ -89,6 +89,10 @@ const prescriptionSchema = new Schema<TPrescription>(
       type: String,
       default: '',
     },
+    // Saved inside the submit transaction, so a retry of the same key finds its outcome after a
+    // crash or the 24 h expiry of its IdempotencyKey record. callId is already unique: no index.
+    idempotencyKey: { type: String },
+    requestHash: { type: String },
   },
   {
     timestamps: true,

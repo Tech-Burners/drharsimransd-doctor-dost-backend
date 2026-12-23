@@ -16,7 +16,7 @@ describe('openapi.json', () => {
     const code = committed.components.schemas.ErrorEnvelope.properties.meta.properties.code;
     expect(code.enum).toEqual(['account_inactive', 'suspended', 'phone_not_verified', 'not_approved', 'consent_required', 'rates_not_approved',
       'already_submitted', 'deadline_passed', 'not_allowed', 'unsupported_script',
-      'below_minimum', 'insufficient_balance', 'payout_details_missing', 'balance_changed', 'idempotency_key_reused', 'request_in_progress',
+      'below_minimum', 'insufficient_balance', 'payout_details_missing', 'balance_changed', 'period_changed', 'idempotency_key_reused', 'request_in_progress',
     ]);
     expect(code.description).toContain('payout_details_missing');
     expect(code.description).toContain('unsupported_script');

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
-import { requireIdempotency } from '../../middleware/requireIdempotency';
+import { requireIdempotency, STALE_IDEMPOTENCY_KEY_MS } from '../../middleware/requireIdempotency';
 import { USER_ROLE } from '../user/user.constants';
 import { registerRoute } from '../../../shared/openapi';
 import { prescriptionBodies, prescriptionValidation } from './prescription.validation';
@@ -15,7 +15,7 @@ prescriptionCallRoutes.post(
   authenticate,
   requireRole(USER_ROLE.DOCTOR),
   validateRequest(prescriptionValidation.submitSchema),
-  requireIdempotency(),
+  requireIdempotency({ recover: prescriptionController.recoverByCall, staleAfterMs: STALE_IDEMPOTENCY_KEY_MS }),
   prescriptionController.submit,
 );
 
@@ -83,7 +83,7 @@ registerRoute({
   path: '/calls/{id}/prescription',
   tags: ['prescriptions'],
   summary:
-    'Doctor only, own call only, before the deadline. Requires Idempotency-Key. In ONE session: the prescription is stored, the call becomes submitted and the held earning is released. The server sets callEndedEarly and the doctor snapshots; none is accepted from the body',
+    'Doctor only, own call only, before the deadline. Requires Idempotency-Key. The key and body hash are also stored on the prescription: a retry with the same key and body returns that prescription (201, header Idempotent-Replayed) even after the 24 h key record expired, the server crashed mid-request, or the deadline passed; a prescription from any other request is 409 already_submitted. A request still running answers 409 request_in_progress (for up to 5 min after a crash). In ONE session: the prescription is stored, the call becomes submitted and the held earning is released. The server sets callEndedEarly and the doctor snapshots; none is accepted from the body',
   security: bearer,
   request: {
     params: prescriptionBodies.callIdParams,
@@ -95,7 +95,7 @@ registerRoute({
     404: { description: 'Not found, or not your call' },
     409: {
       description:
-        'Cannot submit. meta.code: already_submitted (a prescription exists for this call), deadline_passed (the window closed or the call expired), or not_allowed (free call needing none, call not ended, call refunded, or the state changed: refresh)',
+        'Cannot submit. meta.code: already_submitted (a prescription exists for this call), deadline_passed (the window closed or the call expired), or not_allowed (free call needing none, call not ended, call refunded, or the state changed: refresh); request_in_progress / idempotency_key_reused from the Idempotency-Key',
     },
     422: {
       description:

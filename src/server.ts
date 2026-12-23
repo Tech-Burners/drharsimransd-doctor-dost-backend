@@ -9,6 +9,7 @@ import config from './app/config';
 import createDefaultAdmin from './app/DB/createDefaultAdmin';
 import { migrateUserPhoneIndex } from './app/DB/migrateUserPhoneIndex';
 import { WithdrawalRequest } from './app/modules/withdrawalRequest/withdrawalRequest.model';
+import { RetainerPeriod } from './app/modules/doctor/retainerPeriod.model';
 import { backfillCallPrescriptionStatus } from './app/DB/backfillCallPrescriptionStatus';
 import { initSocketIO } from './socket';
 import { checkCallingReadiness } from './app/modules/call/callReadiness';
@@ -68,6 +69,8 @@ async function main() {
     // Idempotent: the partial unique (doctorId, idempotencyKey) index on withdrawal requests.
     // autoIndex also builds it, but swallows a failure; this one is logged.
     await WithdrawalRequest.createIndexes().catch((err) => logger.error({ err }, 'withdrawal request indexes failed'));
+    // Idempotent: the same partial unique index on retainer periods.
+    await RetainerPeriod.createIndexes().catch((err) => logger.error({ err }, 'retainer period indexes failed'));
     // Idempotent: never-connected calls no longer read as "prescription pending" (dashboard gap 14).
     await backfillCallPrescriptionStatus()
       .then((n) => n && logger.info({ calls: n }, 'calls set to prescriptionStatus not_required'))

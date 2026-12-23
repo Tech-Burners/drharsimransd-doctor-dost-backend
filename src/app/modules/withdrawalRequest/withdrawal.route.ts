@@ -2,18 +2,15 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
-import { requireIdempotency } from '../../middleware/requireIdempotency';
+import { requireIdempotency, STALE_IDEMPOTENCY_KEY_MS } from '../../middleware/requireIdempotency';
 import { USER_ROLE } from '../user/user.constants';
 import { okPage, registerRoute } from '../../../shared/openapi';
 import { WITHDRAWAL_REQUEST_STATUS } from './withdrawalRequest.constants';
 import { withdrawalBodies, withdrawalValidation } from './withdrawal.validation';
 import { withdrawalController } from './withdrawal.controller';
 
-// An in-flight key older than this is a crashed request. withTransaction retries for up to 120 s
-// and one attempt may run up to MongoDB's 60 s transaction lifetime, so a commit can land ~3 min
-// after the start: 5 min clears that. The unique (doctorId, idempotencyKey) index still holds if
-// it is ever exceeded.
-export const WITHDRAWAL_STALE_KEY_MS = 5 * 60_000;
+// An in-flight key older than this is a crashed request (see STALE_IDEMPOTENCY_KEY_MS).
+export const WITHDRAWAL_STALE_KEY_MS = STALE_IDEMPOTENCY_KEY_MS;
 
 // ---- mounted at /doctor -------------------------------------------------------------------------
 export const doctorFinanceRoutes = Router();

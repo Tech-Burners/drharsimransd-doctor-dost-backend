@@ -24,6 +24,10 @@ export interface TPrescription {
   doctorRegistrationNoSnapshot: string;
   doctorQualificationSnapshot: string;
   doctorSignatureSnapshot: string;
+  /** The Idempotency-Key that submitted it (absent on prescriptions submitted before it was stored). */
+  idempotencyKey?: string;
+  /** Hash of that request (requireIdempotency hashRequest): a retry must match it. */
+  requestHash?: string;
   createdAt?: Date;
   updatedAt?: Date;
 }

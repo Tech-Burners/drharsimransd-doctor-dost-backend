@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate, optionalAuthenticate, requireRole } from '../../middleware/auth';
 import validateRequest from '../../middleware/validateRequest';
-import { requireIdempotency } from '../../middleware/requireIdempotency';
+import { requireIdempotency, STALE_IDEMPOTENCY_KEY_MS } from '../../middleware/requireIdempotency';
 import { USER_ROLE } from '../user/user.constants';
 import { ok, registerRoute } from '../../../shared/openapi';
 import { RateRequestSchema } from '../rateRequest/rateRequest.route';
@@ -55,7 +55,7 @@ adminDoctorRoutes.post(
   authenticate,
   requireRole(USER_ROLE.ADMIN),
   validateRequest(doctorValidation.settlePeriodSchema),
-  requireIdempotency(),
+  requireIdempotency({ recover: doctorController.recoverSettleByKey, staleAfterMs: STALE_IDEMPOTENCY_KEY_MS }),
   doctorController.settleRetainerPeriod,
 );
 
@@ -492,7 +492,7 @@ registerRoute({
   path: '/admin/doctors/{id}/retainer-periods/settle',
   tags: ['admin'],
   summary:
-    'Admin only. Record an off-app payment to a RETAINER doctor and close the current period atomically: a RetainerPeriod snapshot (period start/end, callSeconds, onlineSeconds, amountPaidPaise, paidAt, note), the counters restart at zero with a new period starting now (threshold notice re-armed), SettingChangeLog audit. amountPaidPaise is only a record; no money moves in the app. Requires Idempotency-Key',
+    'Admin only. Record an off-app payment to a RETAINER doctor and close the current period atomically: a RetainerPeriod snapshot (period start/end, callSeconds, onlineSeconds, amountPaidPaise, paidAt, note), the counters restart at zero with a new period starting now (threshold notice re-armed), SettingChangeLog audit. amountPaidPaise is only a record; no money moves in the app. Requires Idempotency-Key; the key and body hash are also stored on the period: a retry with the same key and body returns that period (201, header Idempotent-Replayed) even after the 24 h key record expired or the server crashed mid-request; with a different body, 409 idempotency_key_reused; still running, 409 request_in_progress (up to 5 min after a crash). Optional periodStartedAt (the usage periodStartedAt the admin is settling): when that period is no longer the current one, 409 period_changed and nothing is settled, so a retry with a NEW key cannot settle the next period by mistake',
   security: bearer,
   request: {
     headers: z.object({ 'Idempotency-Key': z.string().min(1).max(255) }),
@@ -505,7 +505,7 @@ registerRoute({
     401: { description: 'Not authenticated' },
     403: { description: 'Not an admin' },
     404: { description: 'Doctor not found' },
-    409: { description: 'Doctor not on retainer; nothing to settle (empty period); period already settled; Idempotency-Key reused with a different body' },
+    409: { description: 'Doctor not on retainer; nothing to settle (empty period); period already settled; meta.code period_changed (periodStartedAt is not the current period); meta.code idempotency_key_reused / request_in_progress' },
   },
 });
 

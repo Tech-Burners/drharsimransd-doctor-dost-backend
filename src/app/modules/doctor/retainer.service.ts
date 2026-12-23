@@ -28,6 +28,7 @@
 import httpStatus from 'http-status';
 import { ClientSession, Types } from 'mongoose';
 import AppError from '../../error/AppError';
+import { ERROR_CODE } from '../../error/errorCodes';
 import { logger } from '../../../shared/logger';
 import { runInTransaction } from '../../../shared/transaction';
 import { PlatformSetting } from '../platformSetting/platformSetting.model';
@@ -481,7 +482,17 @@ export interface SettlePeriodInput {
   amountPaidPaise: number;
   paidAt: Date;
   note?: string | null;
+  /** The period the admin is settling (usage periodStartedAt); must still be the current one. */
+  periodStartedAt?: Date;
 }
+
+/** The Idempotency-Key of this request and the hash of its body (requireIdempotency). */
+type IdemRef = { key: string; requestHash: string };
+
+const isKeyClash = (err: unknown) => {
+  const e = err as { code?: number; keyPattern?: Record<string, unknown>; message?: string };
+  return e?.code === 11000 && (Boolean(e.keyPattern?.idempotencyKey) || String(e.message ?? '').includes('doctor_idempotency_key'));
+};
 
 const toPeriodView = (p: {
   _id: Types.ObjectId; doctorId: Types.ObjectId; periodStartedAt: Date; periodEndedAt: Date;
@@ -511,10 +522,14 @@ const toPeriodView = (p: {
  * audit row. A concurrent call end incrementing callSeconds conflicts on the doctor document, so
  * its seconds land wholly in one period or the other.
  *
- * Refused (409): not on retainer; an empty period (nothing to settle, which also stops a double
- * click from settling twice); the same period settled concurrently (unique period start).
+ * Refused (409): not on retainer; period_changed (the period the admin saw was settled since); an
+ * empty period (nothing to settle, which also stops a double click from settling twice); the same
+ * period settled concurrently (unique period start).
+ *
+ * With `idem`, the key and body hash are saved on the RetainerPeriod: a retry of the key finds it
+ * (replayByKey) even after a crash or the 24 h key expiry.
  */
-const settlePeriod = async (actor: Actor, doctorId: string, input: SettlePeriodInput, now: Date = new Date()) => {
+const settlePeriod = async (actor: Actor, doctorId: string, input: SettlePeriodInput, now: Date = new Date(), idem?: IdemRef) => {
   if (!Types.ObjectId.isValid(doctorId)) throw new AppError(httpStatus.NOT_FOUND, 'Doctor not found');
   try {
     return await runInTransaction(async (session) => {
@@ -524,6 +539,9 @@ const settlePeriod = async (actor: Actor, doctorId: string, input: SettlePeriodI
         throw new AppError(httpStatus.CONFLICT, 'Only a doctor on retainer has a period to settle');
       }
       const usage = await computeUsage(doctor as DoctorForUsage, await loadRetainerSettings(session), now, session);
+      if (input.periodStartedAt && usage.periodStartedAt?.getTime() !== input.periodStartedAt.getTime()) {
+        throw new AppError(httpStatus.CONFLICT, 'This period was already settled; refresh to see the current one', '', undefined, ERROR_CODE.PERIOD_CHANGED);
+      }
       if (usage.callSeconds === 0 && usage.onlineSeconds === 0) {
         throw new AppError(httpStatus.CONFLICT, 'Nothing to settle: the current period has no call or online time');
       }
@@ -542,6 +560,7 @@ const settlePeriod = async (actor: Actor, doctorId: string, input: SettlePeriodI
             note: input.note ?? null,
             thresholdNotifiedAt: usage.thresholdNotifiedAt,
             settledBy: new Types.ObjectId(actor.userId),
+            ...(idem && { idempotencyKey: idem.key, requestHash: idem.requestHash }),
           },
         ],
         { session },
@@ -589,11 +608,32 @@ const settlePeriod = async (actor: Actor, doctorId: string, input: SettlePeriodI
       return toPeriodView(period.toObject());
     });
   } catch (err) {
+    // Another run of the same key committed first (a stale key taken over while the first run
+    // was still alive). The transaction was aborted, so nothing of this run was written.
+    if (idem && isKeyClash(err)) {
+      const existing = await replayByKey(doctorId, idem);
+      if (existing === 'mismatch') {
+        throw new AppError(httpStatus.CONFLICT, 'Idempotency-Key was already used with a different request', '', undefined, ERROR_CODE.IDEMPOTENCY_KEY_REUSED);
+      }
+      if (existing) return existing;
+    }
     if ((err as { code?: number }).code === 11000) {
       throw new AppError(httpStatus.CONFLICT, 'This period was already settled');
     }
     throw err;
   }
+};
+
+/**
+ * The period already settled for this doctor under this key, as its 201 view. null when there is
+ * none; 'mismatch' when it was settled with a different body.
+ */
+const replayByKey = async (doctorId: string, idem: IdemRef) => {
+  if (!Types.ObjectId.isValid(doctorId)) return null;
+  const p = await RetainerPeriod.findOne({ doctorId: new Types.ObjectId(doctorId), idempotencyKey: idem.key }).lean();
+  if (!p) return null;
+  if (p.requestHash !== idem.requestHash) return 'mismatch' as const;
+  return toPeriodView(p);
 };
 
 /** Admin: settled periods of one doctor, newest first. */
@@ -622,5 +662,6 @@ export const retainerService = {
   runThresholdCheck,
   runInactivityCheck,
   settlePeriod,
+  replayByKey,
   listPeriods,
 };
